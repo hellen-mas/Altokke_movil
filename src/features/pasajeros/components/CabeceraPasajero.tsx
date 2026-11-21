@@ -212,6 +212,6 @@ const styles = StyleSheet.create({
     width: 32,
     height: 3,
     borderRadius: 999,
-    marginTop: 14,
+    marginTop: 8,
   },
 });

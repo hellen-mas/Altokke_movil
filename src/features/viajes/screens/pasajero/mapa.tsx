@@ -1,55 +1,32 @@
 
+import { useAuth } from "@/features/autenticacion/hooks/useAuth";
+import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
 import { CabeceraPasajero } from "@/features/pasajeros/components/CabeceraPasajero";
-import { IconoMototaxi } from "@/features/viajes/components/IconoMototaxi";
+import { useNombrePasajero } from "@/features/pasajeros/hooks/use-nombre-pasajero";
+import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
+import { pasajeroService } from "@/features/pasajeros/services/pasajeroService";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
-import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
 import {
   CENTRO_BAGUA,
   ORIGEN_EJEMPLO,
 } from "@/features/viajes/constants/pasajero";
-import { useViajeStore, type TipoServicio } from "@/features/viajes/store/viajeStore";
-import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
-import { useNombrePasajero } from "@/features/pasajeros/hooks/use-nombre-pasajero";
-import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
+import { viajeService } from "@/features/viajes/services/viajeService";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import { Alert, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useAuth } from "@/features/autenticacion/hooks/useAuth";
-import { viajeService } from "@/features/viajes/services/viajeService";
-
-const SERVICIOS: {
-  id: TipoServicio;
-  titulo: string;
-  descripcion: string;
-}[] = [
-  {
-    id: "normal",
-    titulo: "Normal",
-    descripcion: "Económico y confiable",
-  },
-  {
-    id: "express",
-    titulo: "Express",
-    descripcion: "Llegas más rápido",
-  },
-  {
-    id: "reserva",
-    titulo: "Reserva",
-    descripcion: "Proximamente",
-  },
-];
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 export default function PantallaMapa() {
   const { colores } = useAltokkeTheme();
   const { userId } = useAuth();
   const { hayNoLeidas } = useNotificaciones();
   const nombre = useNombrePasajero();
-  const { perfil } = usePerfilPasajero();
+  const { perfil, recargar } = usePerfilPasajero();
 
   const tipoServicio = useViajeStore((s) => s.tipoServicio);
-  const setTipoServicio = useViajeStore((s) => s.setTipoServicio);
   const origen = useViajeStore((s) => s.origen);
   const destino = useViajeStore((s) => s.destino);
   const ubicacionActual = useViajeStore((s) => s.ubicacionActual);
@@ -193,6 +170,7 @@ export default function PantallaMapa() {
 
     if (direccionesValidas.length > 0) {
       return direccionesValidas.slice(0, 3).map((d) => ({
+        id: d.id,
         nombre: d.nombre,
         detalle: d.direccion,
         icono: (
@@ -203,11 +181,7 @@ export default function PantallaMapa() {
       }));
     }
     
-    return [
-      { nombre: "Casa", detalle: "Toca para agregar", icono: "home" as const, coordenadas: null, esGuardado: false },
-      { nombre: "Trabajo", detalle: "Toca para agregar", icono: "briefcase" as const, coordenadas: null, esGuardado: false },
-      { nombre: "Universidad", detalle: "Toca para agregar", icono: "school" as const, coordenadas: null, esGuardado: false },
-    ];
+    return [];
   }, [perfil]);
 
   const irADestino = () => {
@@ -220,19 +194,30 @@ export default function PantallaMapa() {
 
     router.push("/destino");
   };
-
-  const seleccionarServicio = (servicio: TipoServicio) => {
+  
+  const opcionesDestinoFrecuente = (item: (typeof destinosFrecuentes)[number]) => {
     if (hayViajeActivo || bloqueandoSolicitud) return;
 
-    if (servicio === "reserva") {
-      Alert.alert(
-        "Próximamente",
-        "La programación de viajes todavía no está disponible. Por ahora puedes solicitar un viaje Normal o Express."
-      );
-      return;
-    }
-
-    setTipoServicio(servicio);
+    Alert.alert(item.nombre, item.detalle, [
+      {
+        text: "Editar",
+        onPress: () => router.push("/cuenta/direcciones"),
+      },
+      {
+        text: "Quitar",
+        style: "destructive",
+        onPress: async () => {
+          if (!userId) return;
+          try {
+            await pasajeroService.eliminarDireccion(userId, item.id);
+            await recargar();
+          } catch (error) {
+            Alert.alert("Aviso", "No se pudo quitar el destino.");
+          }
+        },
+      },
+      {text: "Cancelar", style: "cancel"},
+    ]);
   };
 
   const seleccionarDestinoFrecuente = (item: (typeof destinosFrecuentes)[number]) => {
@@ -287,7 +272,7 @@ export default function PantallaMapa() {
         <CabeceraPasajero
           titulo={nombre ? `Hola, ${nombre} !` : "Hola !"}
           subtitulo="¿A dónde te llevamos hoy?"
-          paddingInferior={12}
+          paddingInferior={4}
           hayNotificaciones={hayNoLeidas}
         />
 
@@ -511,116 +496,6 @@ export default function PantallaMapa() {
           />
         </View>
 
-        {/* Tipo de servicio */}
-        <View style={styles.encabezadoServicios}>
-          <Text
-            style={[
-              styles.seccionTitulo,
-              { color: colores.texto },
-            ]}
-          >
-            Elige cómo viajar
-          </Text>
-
-          <Text
-            style={[
-              styles.seccionDescripcion,
-              { color: colores.secundario },
-            ]}
-          >
-            Selecciona el servicio que prefieras
-          </Text>
-        </View>
-
-          <View style={styles.servicios}>
-            {SERVICIOS.map((servicio) => {
-              const seleccionado = servicio.id === tipoServicio;
-
-              return (
-                <Pressable
-                  key={servicio.id}
-                  onPress={() => seleccionarServicio(servicio.id)}
-                  disabled={hayViajeActivo || bloqueandoSolicitud}
-                  style={[
-                    styles.servicio,
-                    {
-                      backgroundColor: seleccionado
-                        ? colores.exitoFondo
-                        : colores.superficie,
-                      borderColor: seleccionado
-                        ? colores.primario
-                        : colores.linea,
-                    },
-                  ]}
-                >
-                  <View style={styles.servicioIcono}>
-                    {servicio.id === "normal" ? (
-                      <IconoMototaxi
-                        size={27}
-                        color={
-                          seleccionado ? colores.exitoTexto : colores.texto
-                        }
-                      />
-                    ) : (
-                      <Ionicons
-                        name={
-                          servicio.id === "express"
-                            ? "flash-outline"
-                            : "calendar-outline"
-                        }
-                        size={25}
-                        color={
-                          seleccionado
-                            ? colores.exitoTexto
-                            : colores.secundario
-                        }
-                      />
-                    )}
-                  </View>
-
-                  <Text
-                    style={[
-                      styles.servicioTitulo,
-                      {
-                        color: seleccionado
-                          ? colores.exitoTexto
-                          : colores.texto,
-                      },
-                    ]}
-                  >
-                    {servicio.titulo}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.servicioDetalle,
-                      { color: colores.secundario },
-                    ]}
-                  >
-                    {servicio.descripcion}
-                  </Text>
-
-                  {servicio.id === "reserva" && (
-                  <View
-                    style={[
-                      styles.etiquetaProximamente,
-                      { backgroundColor: colores.campo },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.textoProximamente,
-                        { color: colores.secundario },
-                      ]}
-                    >
-                      Pronto
-                    </Text>
-                  </View>
-                )}
-                </Pressable>
-              );
-            })}
-          </View>
-
           {/* Destinos frecuentes */}
           <View style={styles.encabezadoFrecuentes}>
             <View style={styles.tituloFrecuentes}>
@@ -669,63 +544,47 @@ export default function PantallaMapa() {
             </Pressable>
           </View>
           
-          <View style={styles.frecuentes}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.frecuentes}
+          >
             {destinosFrecuentes.map((item) => (
               <Pressable
                 key={item.nombre}
-                onPress={() =>
-                  seleccionarDestinoFrecuente(item)
-                }
+                onPress={() => seleccionarDestinoFrecuente(item)}
+                onLongPress={() => opcionesDestinoFrecuente(item)}
+                delayLongPress={400}
                 disabled={bloqueandoSolicitud}
                 accessibilityRole="button"
                 style={({ pressed }) => [
                   styles.frecuente,
-                  {
-                    backgroundColor: colores.superficie,
-                    borderColor: colores.linea,
-                  },
-                  pressed && { opacity: 0.75 },
+                  {backgroundColor: colores.superficie, borderColor: colores.linea}, pressed && { opacity: 0.75 },
                 ]}
               >
-                <View
-                  style={[
-                    styles.frecuenteIcono,
-                    {
-                      backgroundColor: colores.campo,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={item.icono}
-                    size={21}
-                    color={colores.texto}
-                  />
-                </View>
-
-                <Text
-                  style={[
-                    styles.frecuenteNombre,
-                    { color: colores.texto },
-                  ]}
-                  numberOfLines={1}
-                >
+                <Ionicons name={item.icono} size={18} color={colores.texto}/>
+                <Text style={[styles.frecuenteNombre, { color: colores.texto }]} numberOfLines={1}>
                   {item.nombre}
-                </Text>
-
-                <Text
-                  style={[
-                    styles.frecuenteDetalle,
-                    { color: colores.secundario },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {item.esGuardado
-                    ? item.detalle
-                    : "Configurar"}
                 </Text>
               </Pressable>
             ))}
-          </View>
+
+            {destinosFrecuentes.length < 3 &&(
+              <Pressable
+                onPress={() => router.push("/cuenta/direcciones")}
+                disabled={bloqueandoSolicitud}
+                accessibilityRole="button"
+                accessibilityLabel="Añadir destino frecuente"
+                style={({ pressed }) => [
+                  styles.frecuente,
+                  {backgroundColor: colores.superficie, borderColor: colores.linea}, pressed && { opacity: 0.75 },
+                ]}
+              >
+                <Ionicons name="add" size={18} color={colores.texto}/>
+              </Pressable>
+            )}
+
+          </ScrollView>
 
           {/* Mensaje de seguridad */}
           <View style={styles.seguridad}>
@@ -762,25 +621,24 @@ export default function PantallaMapa() {
               </Text>
             </View>
           </View>
-
-          {/* Acción principal */}
-          <BotonPrincipal
-            titulo={
-              verificandoViajeActivo
-                ? "Verificando viajes..."
-                : hayViajeActivo
-                  ? "Continuar mi viaje"
-                  : "Solicitar mototaxi"
-            }
-            onPress={solicitarMototaxi}
-            cargando={
-              verificandoViajeActivo || abriendoViaje
-            }
-            disabled={bloqueandoSolicitud}
-            mostrarIcono={!bloqueandoSolicitud}
-            icono="arrow-forward"
-            estilo={styles.botonSolicitar}
-          />
+                {/* Acción principal */}
+                <BotonPrincipal
+                  titulo={
+                    verificandoViajeActivo
+                      ? "Verificando viajes..."
+                      : hayViajeActivo
+                        ? "Continuar mi viaje"
+                        : "Solicitar mototaxi"
+                  }
+                  onPress={solicitarMototaxi}
+                  cargando={
+                    verificandoViajeActivo || abriendoViaje
+                  }
+                  disabled={bloqueandoSolicitud}
+                  mostrarIcono={!bloqueandoSolicitud}
+                  icono="arrow-forward"
+                  estilo={styles.botonSolicitar}
+                />
       </ScrollView>
     </View>
   );
@@ -799,16 +657,16 @@ const styles = StyleSheet.create({
 
   tarjetaRuta: {
     marginHorizontal: 16,
-    marginTop: 14,
+    marginTop: 8,
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderRadius: 22,
   },
 
   filaOrigen: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 64,
+    minHeight: 50,
     gap: 10,
   },
 
@@ -856,7 +714,7 @@ const styles = StyleSheet.create({
   },
 
   filaDestino: {
-    minHeight: 62,
+    minHeight: 50,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -924,16 +782,8 @@ const styles = StyleSheet.create({
   },
 
   mapa: {
-    height: 238,
+    height: 225,
     borderRadius: 20,
-  },
-
-  // SERVICIOS
-
-  encabezadoServicios: {
-    marginTop: 22,
-    marginHorizontal: 18,
-    gap: 4,
   },
 
   seccionTitulo: {
@@ -947,62 +797,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
 
-  servicios: {
-    flexDirection: "row",
-    gap: 9,
-    marginTop: 13,
-    marginHorizontal: 16,
-  },
-
-  servicio: {
-    flex: 1,
-    minHeight: 118,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderRadius: 18,
-  },
-
-  servicioIcono: {
-    minHeight: 30,
-    justifyContent: "center",
-    marginBottom: 3,
-  },
-
-  servicioTitulo: {
-    fontSize: 14,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-
-  servicioDetalle: {
-    fontSize: 11,
-    textAlign: "center",
-  },
-
-  indicadorSeleccion: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-  },
-
-  etiquetaProximamente: {
-    position: "absolute",
-    top: 8,
-    right: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-
-  textoProximamente: {
-    fontSize: 9,
-    fontWeight: "700",
-  },
-
   // LUGARES
 
   encabezadoFrecuentes: {
@@ -1010,7 +804,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
-    marginTop: 27,
+    marginTop: 16,
     marginHorizontal: 18,
   },
 
@@ -1033,21 +827,21 @@ const styles = StyleSheet.create({
   },
 
   frecuentes: {
-    flexDirection: "row",
-    gap: 9,
-    marginTop: 13,
+    flexGrow: 1,
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 20,
     marginHorizontal: 16,
   },
 
   frecuente: {
-    flex: 1,
-    minHeight: 116,
     alignItems: "center",
+    flexDirection: "row",
     justifyContent: "center",
-    gap: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 12,
-    borderRadius: 17,
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
   },
 
@@ -1061,9 +855,8 @@ const styles = StyleSheet.create({
   },
 
   frecuenteNombre: {
-    fontSize: 13,
-    fontWeight: "700",
-    textAlign: "center",
+    fontSize: 14,
+    fontWeight: "600",
   },
 
   frecuenteDetalle: {
@@ -1077,7 +870,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    marginTop: 22,
+    marginTop: 16,
     marginHorizontal: 18,
     paddingVertical: 12,
   },
@@ -1108,7 +901,7 @@ const styles = StyleSheet.create({
   // BOTÓN PRINCIPAL
 
   botonSolicitar: {
-    marginTop: 22,
+    marginTop: 16,
     marginHorizontal: 16,
     width: "auto",
     minHeight: 54,
