@@ -10,6 +10,7 @@ import {
   CENTRO_BAGUA,
   ORIGEN_EJEMPLO,
 } from "@/features/viajes/constants/pasajero";
+import { useOrigenActual } from "@/features/viajes/hooks/use-origen-actual";
 import { viajeService } from "@/features/viajes/services/viajeService";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
@@ -25,6 +26,7 @@ export default function PantallaMapa() {
   const { hayNoLeidas } = useNotificaciones();
   const nombre = useNombrePasajero();
   const { perfil, recargar } = usePerfilPasajero();
+  useOrigenActual();
 
   const tipoServicio = useViajeStore((s) => s.tipoServicio);
   const origen = useViajeStore((s) => s.origen);
@@ -48,9 +50,7 @@ export default function PantallaMapa() {
     verificandoViajeActivo || abriendoViaje;
 
   const direccionOrigen = origenConfirmado
-    ? origen.detalle || origen.nombre
-    : ubicacionActual
-      ? "Ubicación GPS disponible"
+    ? origen.nombre
       : "Selecciona tu punto de recojo";
 
   const continuarViaje = async () => {
@@ -195,6 +195,12 @@ export default function PantallaMapa() {
     router.push("/destino");
   };
   
+  const editarRecojo = () => {
+    if (hayViajeActivo || bloqueandoSolicitud) return;
+
+      router.push({ pathname: "/destino", params: { editar: "origen" }});
+  };
+
   const opcionesDestinoFrecuente = (item: (typeof destinosFrecuentes)[number]) => {
     if (hayViajeActivo || bloqueandoSolicitud) return;
 
@@ -309,7 +315,7 @@ export default function PantallaMapa() {
             </View>
 
             <Pressable
-              onPress={irADestino}
+              onPress={editarRecojo}
               disabled={bloqueandoSolicitud}
               hitSlop={8}
               accessibilityRole="button"

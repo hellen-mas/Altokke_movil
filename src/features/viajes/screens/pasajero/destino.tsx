@@ -11,8 +11,8 @@ import { useViaje } from "@/features/viajes/context/ViajeContext";
 import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import { useMemo, useRef, useState } from "react";
 import {
   Alert,
   Keyboard,
@@ -29,6 +29,7 @@ import BottomSheet, {
 } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { useOrigenActual } from "../../hooks/use-origen-actual";
 
 function normalizar(texto: string) {
   return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -49,99 +50,17 @@ function filtrarLugares(busqueda: string, listaBase: Lugar[]) {
 export default function PantallaDestino() {
   const { colores } = useAltokkeTheme();
   const { origen, setOrigen, destino, setDestino } = useViaje();
-  const origenInicialRef = useRef(origen.id);
   const { perfil } = usePerfilPasajero();
   const [busqueda, setBusqueda] = useState(destino?.nombre ?? "");
-  const [editandoOrigen, setEditandoOrigen] = useState(false);
+  const { editar } = useLocalSearchParams<{ editar?: string }>();
+  const [editandoOrigen, setEditandoOrigen] = useState(editar === "origen");
   const [busquedaOrigen, setBusquedaOrigen] = useState("");
   const panelRef = useRef<BottomSheet>(null);
   const expandirPanel = () => {
     panelRef.current?.snapToIndex(2);
   };
 
-  // Obtener la ubicación real del pasajero
-  useEffect(() => {
-    if (origenInicialRef.current !== ORIGEN_EJEMPLO.id) return;
-
-    let activo = true;
-
-    const obtenerUbicacion = async () => {
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== "granted" || !activo) return;
-
-        const ubicacion = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-
-        if (!activo) return;
-
-        const coordenadas = {
-          latitude: ubicacion.coords.latitude,
-          longitude: ubicacion.coords.longitude,
-        };
-
-        setOrigen((anterior) => 
-          anterior.id === ORIGEN_EJEMPLO.id
-            ? {
-                id: "ubicacion-actual",
-                nombre: "Ubicación actual",
-                detalle: "Obteniendo dirección...",
-                coordenadas,
-              }
-            : anterior
-        );
-
-        try {
-          const direcciones = await Location.reverseGeocodeAsync(coordenadas);
-          if (!activo) return;
-
-          const direccion = direcciones[0];
-
-          const calle = direccion?.street?.trim();
-          const numero = direccion?.streetNumber?.trim();
-          const ciudad = direccion?.city || direccion?.subregion || "Bagua";
-          const region = direccion?.region || "Amazonas";
-
-          const nombreDireccion = calle 
-            ? `${calle}${numero ? `${numero}` : ""}`
-            : direccion?.name || "Ubicación actual";
-
-          setOrigen((anterior) =>
-            anterior.id === "ubicacion-actual" &&
-            anterior.coordenadas.latitude === coordenadas.latitude &&
-            anterior.coordenadas.longitude === coordenadas.longitude
-              ? {
-                  ...anterior,
-                  nombre: nombreDireccion,
-                  detalle: `${ciudad}, ${region}`,
-                }
-              : anterior
-          );
-        } catch (error) {
-          console.warn("Error de geocodificación:", error);
-          if (!activo) return;
-
-          setOrigen((anterior) =>
-            anterior.id === "ubicacion-actual"
-              ? {
-                  ...anterior,
-                  detalle: "Coordenadas GPS obtenidas",
-                }
-              : anterior
-          );
-        }
-      } catch (error) {
-        console.warn("No se pudo obtener la ubicación GPS:", error);
-      }
-    };
-
-    void obtenerUbicacion();
-
-    return () => {
-      activo = false;
-    };
-  }, [setOrigen]);
+  useOrigenActual();
 
   const listaLugares = useMemo(() => {
     const guardadas: Lugar[] = (
