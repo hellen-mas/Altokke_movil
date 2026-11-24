@@ -8,7 +8,7 @@ import {
   View,
 } from "react-native";
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
-import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
@@ -34,6 +34,10 @@ const TIEMPO_MAXIMO_BUSQUEDA = 2 * 60 * 1000;
 
 export default function PantallaBuscandoConductor() {
   const { colores } = useAltokkeTheme();
+  // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
+  const [margenMapa, setMargenMapa] = useState(0);
+  // Parte de la lista escondida bajo la pantalla según la posición del panel.
+  const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const resumen = useResumenViaje();
   const { solicitarCancelacion, cancelando, modalVisible, cerrarModal, confirmarCancelación } = useCancelarViaje("buscando");
 
@@ -102,13 +106,13 @@ export default function PantallaBuscandoConductor() {
           conductores={
             conductorEncontrado ? [CONDUCTORES_CERCANOS[0]] : CONDUCTORES_CERCANOS
           }
-          margenInferior={0}
+          margenInferior={margenMapa}
           style={styles.mapaCompleto}
         />
 
         <PanelDeslizableViaje
-          posiciones={["28%", "60%", "90%"]}
-          posicionInicial={1}
+          alCambiarAlturaPanel={setMargenMapa}
+          alCambiarEspacioOculto={setEspacioOculto}
           footer={
             <View
               style={[
@@ -157,7 +161,7 @@ export default function PantallaBuscandoConductor() {
 
           <BottomSheetScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.contenido}
+            contentContainerStyle={[styles.contenido, { paddingBottom: ALTO_PIE_PANEL + espacioOculto }]}
           >
             {conductorEncontrado ? (
               <>
@@ -405,7 +409,6 @@ const styles = StyleSheet.create({
 
   contenido: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
   },
 
   buscando: {

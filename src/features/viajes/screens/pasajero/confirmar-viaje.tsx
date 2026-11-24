@@ -21,7 +21,7 @@ import { formatearSoles } from "@/features/viajes/utils/viaje";
 import { ORIGEN_EJEMPLO } from "@/features/viajes/constants/pasajero";
 import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 
 // Distancia mínima permitida para solicitar un viaje.
 const DISTANCIA_MINIMA_KM = 0.1; // 100 metros
@@ -91,6 +91,10 @@ const METODOS_PAGO: {
 
 export default function PantallaConfirmarViaje() {
   const { colores } = useAltokkeTheme();
+  // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
+  const [margenMapa, setMargenMapa] = useState(0);
+  // Parte de la lista escondida bajo la pantalla según la posición del panel.
+  const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { userId } = useAuth();
   const { 
     tipoServicio, 
@@ -317,13 +321,13 @@ export default function PantallaConfirmarViaje() {
           ubicacionActual={ubicacionActual}
           destino={destino.coordenadas}
           ruta={ruta}
-          margenInferior={0}
+          margenInferior={margenMapa}
           style={styles.mapaCompleto}
         />
 
         <PanelDeslizableViaje
-          posiciones={["35%", "65%", "90%"]}
-          posicionInicial={1}
+          alCambiarAlturaPanel={setMargenMapa}
+          alCambiarEspacioOculto={setEspacioOculto}
           footer={
             <View style={styles.pieFijo}>
               <BotonPrincipal
@@ -339,7 +343,7 @@ export default function PantallaConfirmarViaje() {
         >
           <BottomSheetScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.contenido}
+            contentContainerStyle={[styles.contenido, { paddingBottom: ALTO_PIE_PANEL + espacioOculto }]}
           >
             {/* Origen y destino */}
             <View
@@ -608,7 +612,6 @@ const styles = StyleSheet.create({
 
   contenido: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
   },
 
   titulo: {

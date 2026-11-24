@@ -28,7 +28,7 @@ import BottomSheet, {
   BottomSheetTextInput,
 } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 import { useOrigenActual } from "../../hooks/use-origen-actual";
 
 function normalizar(texto: string) {
@@ -49,6 +49,10 @@ function filtrarLugares(busqueda: string, listaBase: Lugar[]) {
 
 export default function PantallaDestino() {
   const { colores } = useAltokkeTheme();
+  // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
+  const [margenMapa, setMargenMapa] = useState(0);
+  // Parte de la lista escondida bajo la pantalla según la posición del panel.
+  const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { origen, setOrigen, destino, setDestino } = useViaje();
   const { perfil } = usePerfilPasajero();
   const [busqueda, setBusqueda] = useState(destino?.nombre ?? "");
@@ -57,7 +61,7 @@ export default function PantallaDestino() {
   const [busquedaOrigen, setBusquedaOrigen] = useState("");
   const panelRef = useRef<BottomSheet>(null);
   const expandirPanel = () => {
-    panelRef.current?.snapToIndex(2);
+    panelRef.current?.snapToIndex(1);
   };
 
   useOrigenActual();
@@ -262,7 +266,7 @@ export default function PantallaDestino() {
           centro={origen.coordenadas}
           origen={origen.coordenadas}
           destino={destino?.coordenadas}
-          margenInferior={0}
+          margenInferior={margenMapa}
           style={{
             position: "absolute",
             top: 0,
@@ -277,8 +281,9 @@ export default function PantallaDestino() {
 
         {/* Panel deeslizable del mapa */}
         <PanelDeslizableViaje
+          alCambiarAlturaPanel={setMargenMapa}
+          alCambiarEspacioOculto={setEspacioOculto}
           referencia={panelRef}
-          posicionInicial={1}
           footer={destino && !editandoOrigen ? (
             <View style={[styles.pie, { backgroundColor: colores.superficie, borderTopColor: colores.linea }]}>
               <BotonPrincipal
@@ -296,7 +301,7 @@ export default function PantallaDestino() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[
               styles.contenidoPanel,
-              { paddingBottom: destino && !editandoOrigen ? 112 : 24 },
+              { paddingBottom: destino && !editandoOrigen ? ALTO_PIE_PANEL + espacioOculto : espacioOculto + 24 },
             ]}
           >
             <View style={styles.ayudaMapa}>

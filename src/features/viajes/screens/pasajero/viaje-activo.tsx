@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
-import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { ContenidoViajeActivo } from "@/features/viajes/components/ContenidoViajeActivo";
@@ -59,6 +59,10 @@ const REFRESCO_UBICACION_MS = 5000;
 
 export default function PantallaViajeActivo() {
   const { colores } = useAltokkeTheme();
+  // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
+  const [margenMapa, setMargenMapa] = useState(0);
+  // Parte de la lista escondida bajo la pantalla según la posición del panel.
+  const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const viajeActivoId = useViajeStore((s) => s.viajeActivoId);
   const resumen = useResumenViaje();
   const [horaSalida] = useState(() => new Date());
@@ -197,13 +201,13 @@ export default function PantallaViajeActivo() {
           destino={destino.coordenadas}
           ruta={ruta}
           conductores={[posicionMoto]}
-          margenInferior={0}
+          margenInferior={margenMapa}
           style={styles.mapaCompleto}
         />
 
         <PanelDeslizableViaje
-          posiciones={["30%", "65%", "90%"]}
-          posicionInicial={1}
+          alCambiarAlturaPanel={setMargenMapa}
+          alCambiarEspacioOculto={setEspacioOculto}
           footer={
             terminado ? (
               <View style={styles.pieFijo}>
@@ -216,6 +220,7 @@ export default function PantallaViajeActivo() {
           }
         >
           <ContenidoViajeActivo
+            espacioFinal={ALTO_PIE_PANEL + espacioOculto}
             conectado={conectado}
             terminado={terminado}
             ubicacionReal={Boolean(ubicacionReal)}
