@@ -115,7 +115,7 @@ export default function PantallaConfirmarViaje() {
     return <Redirect href="/destino" />;
   }
 
-  const { origen, origenLugar, destino, servicio, kilometros, tarifa, minutos, ruta } =
+  const { origen, origenLugar, destino, servicio, kilometros, tarifa, minutos, ruta, rutaEsRespaldo } =
     resumen;
 
   const confirmarViaje = async () => {
@@ -579,6 +579,20 @@ export default function PantallaConfirmarViaje() {
                 </Text>
               </View>
             </View>
+
+            {/* Aviso cuando OSRM falló y el mapa muestra una línea recta (P-06) */}
+            {rutaEsRespaldo && (
+              <View style={[styles.avisoRuta, { backgroundColor: colores.campo }]}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={18}
+                  color={colores.secundario}
+                />
+                <Text style={[styles.avisoRutaTexto, { color: colores.secundario }]}>
+                  No pudimos calcular la ruta por las calles. Se muestra una línea aproximada.
+                </Text>
+              </View>
+            )}
           </BottomSheetScrollView>
         </PanelDeslizableViaje>
       </View>
@@ -786,5 +800,21 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 30,
     borderTopWidth: 1,
+  },
+
+  avisoRuta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+  },
+
+  avisoRutaTexto: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
   },
 });
