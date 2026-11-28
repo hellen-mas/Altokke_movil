@@ -89,30 +89,36 @@ export default function PantallaLibroReclamaciones() {
     setEnviando(true);
     try {
       const montoNumero = Number.parseFloat(montoReclamado) || 0;
-      const { data, error } = await supabase.functions.invoke("registrar-reclamacion", {
-        body: {
-          tipoReclamo: tipo,
-          nombreCompleto: nombreCompleto.trim(),
-          tipoDoc: tipoDocumento,
-          numDoc: numeroDocumento.trim(),
-          email: email.trim().toLowerCase(),
-          telefono: telefono.trim(),
-          direccion: direccion.trim() || "No especificada",
-          montoReclamado: montoNumero,
-          descripcionHechos: detalle.trim(),
-          pedidoConcreto: pedido.trim(),
-        },
+      const anio = new Date().getFullYear();
+      const sufijo = Math.floor(100000 + Math.random() * 900000);
+      const codigoCorrelativo = `REC-${anio}-${sufijo}`;
+
+      const { error } = await supabase.from("reclamaciones_libro").insert({
+        codigo_correlativo: codigoCorrelativo,
+        tipo_bien: "Servicio de Intermediación Tecnológica en Mototaxi",
+        tipo_reclamo: tipo,
+        consumidor_nombre: nombreCompleto.trim(),
+        consumidor_tipo_doc: tipoDocumento,
+        consumidor_dni: numeroDocumento.trim(),
+        consumidor_email: email.trim().toLowerCase(),
+        consumidor_telefono: telefono.trim() || "No especificado",
+        consumidor_direccion: direccion.trim() || "No especificada",
+        monto_reclamado: montoNumero,
+        descripcion_hechos: detalle.trim(),
+        pedido_concreto: pedido.trim(),
+        estado: "pendiente",
       });
 
-      if (error || !data || !data.ok) {
-        const errorMsg = data?.error || error?.message || "No se pudo registrar la reclamación.";
-        console.error("Error al registrar reclamación:", errorMsg);
-        Alert.alert("No se pudo registrar", errorMsg);
+      if (error) {
+        console.error("Error al registrar reclamación:", error.message);
+        Alert.alert(
+          "No se pudo registrar",
+          error.message || "No se pudo registrar la reclamación.",
+        );
         return;
       }
 
-      // Código correlativo atómico oficial generado por PostgreSQL (e.g. REC-2026-00001)
-      setCodigoGenerado(data.codigo);
+      setCodigoGenerado(codigoCorrelativo);
     } catch (err: unknown) {
       console.error("Error de conectividad en reclamaciones:", err);
       Alert.alert(

@@ -1,20 +1,37 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as TaskManager from "expo-task-manager";
 import * as Location from "expo-location";
 import { Platform } from "react-native";
 import { conductorService } from "./conductorService";
 
 export const TAREA_RASTREO_GPS_CONDUCTOR = "ALTOKKE_RASTREO_GPS_CONDUCTOR";
+const CLAVE_CONDUCTOR_RASTREO = "@altokke:rastreo_conductor_id";
 
 let idConductorActivo: string | null = null;
 
 /**
- * Configura las referencias en memoria para la tarea en segundo plano.
+ * Configura las referencias en memoria y persistencia para soportar Headless JS en Android.
  */
 export function configurarRastreoConductor(conductorId: string | null, _enViaje?: boolean) {
   idConductorActivo = conductorId;
+  if (conductorId) {
+    void AsyncStorage.setItem(CLAVE_CONDUCTOR_RASTREO, conductorId).catch(() => {});
+  } else {
+    void AsyncStorage.removeItem(CLAVE_CONDUCTOR_RASTREO).catch(() => {});
+  }
 }
 
-// Registrar tarea global en segundo plano
+async function resolverConductorActivo(): Promise<string | null> {
+  if (idConductorActivo) return idConductorActivo;
+  try {
+    const guardado = await AsyncStorage.getItem(CLAVE_CONDUCTOR_RASTREO);
+    if (guardado) idConductorActivo = guardado;
+    return guardado;
+  } catch {
+    return null;
+  }
+}
+
 if (!TaskManager.isTaskDefined(TAREA_RASTREO_GPS_CONDUCTOR)) {
   TaskManager.defineTask(TAREA_RASTREO_GPS_CONDUCTOR, async ({ data, error }) => {
     if (error) {
@@ -25,11 +42,12 @@ if (!TaskManager.isTaskDefined(TAREA_RASTREO_GPS_CONDUCTOR)) {
     if (data) {
       const { locations } = data as { locations: Location.LocationObject[] };
       const ultimaUbicacion = locations?.[locations.length - 1];
+      const conductorId = await resolverConductorActivo();
 
-      if (ultimaUbicacion && idConductorActivo) {
+      if (ultimaUbicacion && conductorId) {
         try {
           await conductorService.actualizarUbicacion(
-            idConductorActivo,
+            conductorId,
             ultimaUbicacion.coords.latitude,
             ultimaUbicacion.coords.longitude
           );
@@ -43,7 +61,6 @@ if (!TaskManager.isTaskDefined(TAREA_RASTREO_GPS_CONDUCTOR)) {
 
 /**
  * Inicia el Foreground Service en Android / background updates en iOS durante un viaje activo.
- * Mantiene la telemetría viva incluso si el conductor minimiza la app para ver Waze o Google Maps.
  */
 export async function iniciarRastreoSegundoPlano(conductorId: string): Promise<boolean> {
   if (!conductorId) return false;

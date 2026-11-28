@@ -136,7 +136,7 @@ export default function VerificacionCodigoScreen() {
             }
             ruta={
               esRecuperacionConductor
-                ? "/(conductor)/cuenta/recuperar-contrasena"
+                ? "/conductor/cuenta/recuperar-contrasena"
                 : "/recuperar-cuenta"
             }
           />

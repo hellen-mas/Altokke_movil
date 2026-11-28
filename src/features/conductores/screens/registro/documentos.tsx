@@ -50,7 +50,7 @@ export default function DocumentosConductor() {
             const resultado = await DocumentPicker.getDocumentAsync({
                 type: [
                     "application/pdf",
-                    "image/jpg",
+                    "image/jpeg",
                     "image/png",
                 ],
                 copyToCacheDirectory: true,
@@ -241,6 +241,7 @@ const styles = StyleSheet.create ({
     color: paletaColores.primaryHover,
     fontSize: 13,
     fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   consejo: {
     flexDirection: "row",

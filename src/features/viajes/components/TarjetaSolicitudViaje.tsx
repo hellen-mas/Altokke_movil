@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "rea
 import { type ColoresConductor, useTemaConductor } from "@/features/conductores/theme/temaConductor";
 import { formatearSoles } from "@/shared/utils/formato";
 import { contraofertaService } from "@/features/viajes/services/contraofertaService";
-import { emitirNotificacionPush } from "@/features/notificaciones/services/notificacionesService";
+import { notificarEventoPush } from "@/features/viajes/services/pushNotificacionHelper";
 
 //Se reexporta para que quien use la tarjeta pueda usar el tipo de dato de la solicitud de viaje desde aqui
 export type { SolicitudViajeItem }
@@ -66,7 +66,7 @@ export function TarjetaSolicitudViaje({
       });
 
       if (res.success) {
-        void emitirNotificacionPush({
+        notificarEventoPush({
           evento: "contraoferta",
           viajeId: solicitud.id,
           mensaje: `Un conductor te propuso S/ ${tarifaOfertada.toFixed(2)}`,
@@ -79,8 +79,9 @@ export function TarjetaSolicitudViaje({
       } else {
         Alert.alert("Aviso", res.mensaje || "No se pudo registrar la contraoferta.");
       }
-    } catch (err: any) {
-      Alert.alert("Error", err?.message || "No se pudo enviar la contraoferta.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "No se pudo enviar la contraoferta.";
+      Alert.alert("Error", msg);
     } finally {
       setEnviandoOferta(false);
     }

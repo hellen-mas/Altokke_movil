@@ -17,7 +17,6 @@ import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import {
   useInAppComunicacion,
 } from "@/features/viajes/hooks/useInAppComunicacion";
-import { emitirNotificacionPush } from "@/features/notificaciones/services/notificacionesService";
 
 export interface ModalChatInAppProps {
   visible: boolean;
@@ -65,13 +64,6 @@ export function ModalChatInApp({
     setEnviando(true);
     try {
       await enviarTexto(contenido);
-      if (viajeId) {
-        void emitirNotificacionPush({
-          evento: "chat_mensaje",
-          viajeId,
-          mensaje: contenido,
-        });
-      }
     } finally {
       setEnviando(false);
     }
@@ -82,13 +74,6 @@ export function ModalChatInApp({
     setEnviando(true);
     try {
       await enviarQuickReply(item);
-      if (viajeId) {
-        void emitirNotificacionPush({
-          evento: "chat_mensaje",
-          viajeId,
-          mensaje: item.texto,
-        });
-      }
     } finally {
       setEnviando(false);
     }
@@ -364,6 +349,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 4,
     alignSelf: "flex-end",
+    fontVariant: ["tabular-nums"],
   },
   zonaQuickReplies: {
     paddingVertical: 8,

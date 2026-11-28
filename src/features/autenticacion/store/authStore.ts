@@ -1,13 +1,13 @@
-import { create } from "zustand";
-import type { Session, User } from "@supabase/supabase-js";
-import { supabase } from "@/shared/api/supabase";
-import { eliminarTokenPush } from "@/features/notificaciones/services/pushTokenService";
-import { useViajeStore } from "@/features/viajes/store/viajeStore";
-import { useNotificacionesStore } from "@/features/notificaciones/store/notificacionesStore";
-import { useRegistroConductor } from "@/features/conductores/store/registroConductorStore";
-import { useRegistroPasajero } from "@/features/pasajeros/store/registroPasajeroStore";
 import { detenerRastreoSegundoPlano } from "@/features/conductores/services/rastreoGpsConductor";
+import { useRegistroConductor } from "@/features/conductores/store/registroConductorStore";
+import { eliminarTokenPush } from "@/features/notificaciones/services/pushTokenService";
+import { useNotificacionesStore } from "@/features/notificaciones/store/notificacionesStore";
+import { useRegistroPasajero } from "@/features/pasajeros/store/registroPasajeroStore";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { queryClient } from "@/shared/api/queryClient";
+import { supabase } from "@/shared/api/supabase";
+import type { Session, User } from "@supabase/supabase-js";
+import { create } from "zustand";
 
 // Retira el token del dispositivo antes de cerrar la sesión.
 // Si falla, el cierre de sesión continúa normalmente.
@@ -141,11 +141,17 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
         return;
       }
 
-      // No autorizar la navegación hasta verificar la cuenta.
-      set({
-        isLoading: true,
-        isAuthenticated: false,
-      });
+      const mismaSesionActiva =
+        get().isAuthenticated && get().userId === ses.user.id;
+
+      if (mismaSesionActiva) {
+        get().setSession(ses);
+      } else {
+        set({
+          isLoading: true,
+          isAuthenticated: false,
+        });
+      }
 
       // La consulta se ejecuta fuera del callback de Supabase Auth
       // para evitar bloqueos con operaciones asíncronas.
