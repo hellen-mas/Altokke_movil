@@ -1,5 +1,5 @@
 import { Redirect, router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -22,6 +22,7 @@ import {
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useCancelarViaje } from "@/features/viajes/hooks/use-cancelar-viaje";
+import { useCancelacionConductor } from "@/features/viajes/hooks/useCancelacionConductor";
 import { useViajeEnVivo } from "@/features/viajes/hooks/use-viaje-en-vivo";
 import { usePuntoConLimite } from "@/features/viajes/hooks/use-punto-con-limite";
 import { useRutaReal } from "@/features/viajes/hooks/use-ruta-real";
@@ -96,23 +97,22 @@ export default function PantallaViajeActivo() {
     confirmarCancelación,
   } = useCancelarViaje(estadoViaje);
 
-  // Si el conductor cancela el viaje, este regresa a 'buscando' con cancelado_por.
-  // IMPORTANTE: todos los hooks van ANTES del return temprano de abajo. Si este useEffect
-  // quedara después, al cancelar (resumen = null) React lanzaría "Rendered fewer hooks".
-  useEffect(() => {
-    if (viaje?.estado === "buscando" && viaje.cancelado_por) {
-      Alert.alert(
-        "Conductor canceló la carrera",
-        `El conductor no pudo continuar: "${viaje.motivo_cancelacion || "Problemas en ruta"}". Se ha reabierto la búsqueda de otro mototaxi.`,
-        [
-          {
-            text: "Ver búsqueda",
-            onPress: () => router.replace("/buscando-conductor"),
-          },
-        ]
-      );
-    }
-  }, [viaje?.estado, viaje?.cancelado_por, viaje?.motivo_cancelacion]);
+  // Si el conductor cancela, el viaje vuelve a 'buscando'. El hook de Juan lo detecta en
+  // vivo y también al abrir la app (si pasó con la app cerrada), y avisa una sola vez.
+  // IMPORTANTE: todos los hooks van ANTES del return temprano de abajo; si no, al cancelar
+  // (resumen = null) React lanzaría "Rendered fewer hooks".
+  useCancelacionConductor(viajeActivoId, ({ motivo }) => {
+    Alert.alert(
+      "Conductor canceló la carrera",
+      `El conductor no pudo continuar: "${motivo}". Se ha reabierto la búsqueda de otro mototaxi.`,
+      [
+        {
+          text: "Ver búsqueda",
+          onPress: () => router.replace("/buscando-conductor"),
+        },
+      ]
+    );
+  });
 
   // Posición real del conductor (si la está enviando).
   const ubicacionReal =
