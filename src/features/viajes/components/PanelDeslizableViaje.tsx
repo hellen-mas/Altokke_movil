@@ -106,11 +106,15 @@ export function PanelDeslizableViaje({
         footerComponent={
           footer
             ? (props) => (
-                <BottomSheetFooter
-                  {...props}
-                  bottomInset={Math.max(insets.bottom, 8)}
-                >
-                  <View style={{ backgroundColor: colores.superficie }}>
+                // El pie va pegado al borde inferior y el espacio de la barra del
+                // celular queda DENTRO de su fondo; así nada de la lista se ve debajo.
+                <BottomSheetFooter {...props} bottomInset={0}>
+                  <View
+                    style={{
+                      backgroundColor: colores.superficie,
+                      paddingBottom: Math.max(insets.bottom, 8),
+                    }}
+                  >
                     {footer}
                   </View>
                 </BottomSheetFooter>
