@@ -62,7 +62,7 @@ export function SeccionDestinosFrecuentesMapa({
         </View>
 
         <Pressable
-          onPress={() => router.push("/cuenta/direcciones")}
+          onPress={() => router.push("/cuenta/direcciones", { withAnchor: true })}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Ver direcciones guardadas"
@@ -106,7 +106,7 @@ export function SeccionDestinosFrecuentesMapa({
 
         {destinosFrecuentes.length < MAX_DESTINOS_FRECUENTES && (
           <Pressable
-            onPress={() => router.push("/cuenta/direcciones")}
+            onPress={() => router.push("/cuenta/direcciones", { withAnchor: true })}
             disabled={bloqueandoSolicitud}
             accessibilityRole="button"
             accessibilityLabel="Añadir destino frecuente"
