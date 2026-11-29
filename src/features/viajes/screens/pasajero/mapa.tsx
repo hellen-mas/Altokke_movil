@@ -1,24 +1,32 @@
 
-import { useAuth } from "@/features/autenticacion/hooks/useAuth";
-import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
 import { CabeceraPasajero } from "@/features/pasajeros/components/CabeceraPasajero";
-import { useNombrePasajero } from "@/features/pasajeros/hooks/use-nombre-pasajero";
-import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
-import { pasajeroService } from "@/features/pasajeros/services/pasajeroService";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
+import { TarjetaRutaYEstadoMapa } from "@/features/viajes/components/TarjetaRutaYEstadoMapa";
+import {
+  MAX_DESTINOS_FRECUENTES,
+  SeccionDestinosFrecuentesMapa,
+  type DestinoFrecuenteItem,
+} from "@/features/viajes/components/SeccionDestinosFrecuentesMapa";
+import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
+import { ModalDivulgacionUbicacion } from "@/shared/components/ui/ModalDivulgacionUbicacion";
 import {
   CENTRO_BAGUA,
   ORIGEN_EJEMPLO,
 } from "@/features/viajes/constants/pasajero";
 import { useOrigenActual } from "@/features/viajes/hooks/use-origen-actual";
-import { viajeService } from "@/features/viajes/services/viajeService";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
-import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
+import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
+import { useNombrePasajero } from "@/features/pasajeros/hooks/use-nombre-pasajero";
+import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
+import { pasajeroService } from "@/features/pasajeros/services/pasajeroService";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, Text, View } from "react-native";
+import { useAuth } from "@/features/autenticacion/hooks/useAuth";
+import { viajeService } from "@/features/viajes/services/viajeService";
+import { styles } from "./mapa.styles";
 
 export default function PantallaMapa() {
   const { colores } = useAltokkeTheme();
@@ -26,14 +34,15 @@ export default function PantallaMapa() {
   const { hayNoLeidas } = useNotificaciones();
   const nombre = useNombrePasajero();
   const { perfil, recargar } = usePerfilPasajero();
-  useOrigenActual();
+  const { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion } =
+    useOrigenActual();
 
   const tipoServicio = useViajeStore((s) => s.tipoServicio);
   const origen = useViajeStore((s) => s.origen);
   const destino = useViajeStore((s) => s.destino);
   const ubicacionActual = useViajeStore((s) => s.ubicacionActual);
   const errorUbicacion = useViajeStore((s) => s.errorUbicacion);
-  
+
   const setDestino = useViajeStore((s) => s.setDestino);
   const setOrigen = useViajeStore((s) => s.setOrigen);
   const setMetodoPago = useViajeStore((s) => s.setMetodoPago);
@@ -51,7 +60,7 @@ export default function PantallaMapa() {
 
   const direccionOrigen = origenConfirmado
     ? origen.nombre
-      : "Selecciona tu punto de recojo";
+    : "Selecciona tu punto de recojo";
 
   const continuarViaje = async () => {
     if (!userId || !viajeActivoId || abriendoViaje || verificandoViajeActivo) {
@@ -151,7 +160,7 @@ export default function PantallaMapa() {
     }
   };
 
-  const destinosFrecuentes = useMemo(() => {
+  const destinosFrecuentes = useMemo<DestinoFrecuenteItem[]>(() => {
     const guardadas = perfil?.preferencias?.direcciones || [];
 
     const direccionesValidas = guardadas.filter((d) => {
@@ -168,20 +177,16 @@ export default function PantallaMapa() {
       );
     });
 
-    if (direccionesValidas.length > 0) {
-      return direccionesValidas.slice(0, 3).map((d) => ({
-        id: d.id,
-        nombre: d.nombre,
-        detalle: d.direccion,
-        icono: (
-          (d.icono || "location").replace("-outline", "")
-        ) as keyof typeof Ionicons.glyphMap,
-        coordenadas: d.coordenadas!,
-        esGuardado: true,
-      }));
-    }
-    
-    return [];
+    return direccionesValidas.slice(0, MAX_DESTINOS_FRECUENTES).map((d) => ({
+      id: d.id,
+      nombre: d.nombre,
+      detalle: d.direccion,
+      icono: (
+        (d.icono || "location").replace("-outline", "")
+      ) as keyof typeof Ionicons.glyphMap,
+      coordenadas: d.coordenadas!,
+      esGuardado: true,
+    }));
   }, [perfil]);
 
   const irADestino = () => {
@@ -194,14 +199,15 @@ export default function PantallaMapa() {
 
     router.push("/destino");
   };
-  
+
+  // El lápiz abre la pantalla de destino con el campo de recojo activo
   const editarRecojo = () => {
     if (hayViajeActivo || bloqueandoSolicitud) return;
 
-      router.push({ pathname: "/destino", params: { editar: "origen" }});
+    router.push({ pathname: "/destino", params: { editar: "origen" } });
   };
 
-  const opcionesDestinoFrecuente = (item: (typeof destinosFrecuentes)[number]) => {
+  const opcionesDestinoFrecuente = (item: DestinoFrecuenteItem) => {
     if (hayViajeActivo || bloqueandoSolicitud) return;
 
     Alert.alert(item.nombre, item.detalle, [
@@ -217,16 +223,16 @@ export default function PantallaMapa() {
           try {
             await pasajeroService.eliminarDireccion(userId, item.id);
             await recargar();
-          } catch (error) {
+          } catch {
             Alert.alert("Aviso", "No se pudo quitar el destino.");
           }
         },
       },
-      {text: "Cancelar", style: "cancel"},
+      { text: "Cancelar", style: "cancel" },
     ]);
   };
 
-  const seleccionarDestinoFrecuente = (item: (typeof destinosFrecuentes)[number]) => {
+  const seleccionarDestinoFrecuente = (item: DestinoFrecuenteItem) => {
     if (hayViajeActivo) {
       void continuarViaje();
       return;
@@ -282,204 +288,24 @@ export default function PantallaMapa() {
           hayNotificaciones={hayNoLeidas}
         />
 
-        {/* Origen y destino */}
-        <View
-          style={[
-            styles.tarjetaRuta,
-            {
-              backgroundColor: colores.superficie,
-            },
-          ]}
-        >
-          <View style={styles.filaOrigen}>
-            <View style={styles.indicadorOrigen}>
-              <View
-                style={[
-                  styles.puntoOrigen,
-                  { backgroundColor: colores.exitoTexto },
-                ]}
-              />
-            </View>
-
-            <View style={styles.textoOrigen}>
-              <Text style={[styles.etiquetaUbicacion, { color: colores.secundario }]}>
-                PUNTO DE RECOJO
-              </Text>
-
-              <Text
-                style={[styles.origenDetalle, { color: colores.texto }]}
-                numberOfLines={2}
-              >
-                {direccionOrigen}
-              </Text>
-            </View>
-
-            <Pressable
-              onPress={editarRecojo}
-              disabled={bloqueandoSolicitud}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Cambiar punto de recojo"
-              style={styles.botonEditar}
-            >
-              <Ionicons
-                name="create-outline"
-                size={20}
-                color={colores.secundario}
-              />
-            </Pressable>
-          </View>
-
-          <View
-            style={[
-              styles.divisorRuta,
-              { backgroundColor: colores.linea },
-            ]}
-          />
-
-          <Pressable
-            onPress={irADestino}
-            disabled={bloqueandoSolicitud}
-            accessibilityRole="button"
-            accessibilityLabel="Seleccionar destino"
-            style={({ pressed }) => [
-              styles.filaDestino,
-              pressed && { opacity: 0.65 },
-            ]}
-          >
-            <View style={styles.indicadorDestino}>
-              <Ionicons
-                name="location-sharp"
-                size={20}
-                color={colores.error}
-              />
-            </View>
-
-            <Text
-              style={[
-                styles.destinoTexto,
-                {
-                  color: destino ? colores.texto : colores.secundario,
-                },
-              ]}
-              numberOfLines={1}
-            >
-              {destino?.nombre || "¿A dónde vamos?"}
-            </Text>
-
-            {destino && !hayViajeActivo ? (
-              <Pressable
-                onPress={(event) => {
-                  event.stopPropagation();
-                  setDestino(null);
-                }}
-                disabled={bloqueandoSolicitud}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Quitar destino"
-              >
-                <Ionicons
-                  name="close-circle"
-                  size={21}
-                  color={colores.secundario}
-                />
-              </Pressable>
-            ) : (
-              <Ionicons
-                name="chevron-forward"
-                size={19}
-                color={colores.secundario}
-              />
-            )}
-          </Pressable>
-        </View>
-
-        {errorUbicacion && !origenConfirmado && (
-          <View style={styles.avisoUbicacion}>
-            <Ionicons
-              name="information-circle-outline"
-              size={17}
-              color={colores.secundario}
-            />
-            <Text
-              style={[
-                styles.avisoTexto,
-                { color: colores.secundario },
-              ]}
-            >
-              {errorUbicacion}
-            </Text>
-          </View>
-        )}
-        
-        {/* Tarjeta de viaje activo */}
-        {verificandoViajeActivo ? (
-          <View
-            style={[
-              styles.viajeActivo,
-              {
-                backgroundColor: colores.campo
-              },
-            ]}
-          >
-            <ActivityIndicator
-              size="small"
-              color={colores.exitoTexto}
-            />
-            <Text style={{ color: colores.secundario }}>Verificando tus viajes activos...</Text>
-          </View>
-        ) : viajeActivoId ? (
-          <Pressable
-            onPress={() => void continuarViaje()}
-            disabled={abriendoViaje}
-            accessibilityRole="button"
-            style={({ pressed }) => [
-              styles.viajeActivo,
-              { backgroundColor: colores.exitoFondo },
-              pressed && { opacity: 0.8 },
-            ]}
-          >
-            <Ionicons
-              name="car-sport-outline"
-              size={28}
-              color={colores.exitoTexto}
-            />
-
-            <View style={styles.viajeActivoTextos}>
-              <Text
-                style={[
-                  styles.viajeActivoTitulo,
-                  { color: colores.texto },
-                ]}
-              >
-                Tienes un viaje en curso
-              </Text>
-
-              <Text
-                style={[
-                  styles.textoPequeno,
-                  { color: colores.secundario },
-                ]}
-              >
-                {abriendoViaje
-                  ? "Recuperando tu viaje..."
-                  : "Toca para continuar"}
-              </Text>
-            </View>
-            
-            {abriendoViaje ? (
-              <ActivityIndicator
-                color={colores.exitoTexto}
-              />
-            ) : (
-              <Ionicons
-                name="arrow-forward"
-                size={20}
-                color={colores.exitoTexto}
-              />
-            )}
-          </Pressable>
-        ): null}
+        {/* Origen, destino y viaje activo */}
+        <TarjetaRutaYEstadoMapa
+          colores={colores}
+          direccionOrigen={direccionOrigen}
+          destinoNombre={destino?.nombre}
+          hayDestino={Boolean(destino)}
+          hayViajeActivo={hayViajeActivo}
+          bloqueandoSolicitud={bloqueandoSolicitud}
+          errorUbicacion={errorUbicacion}
+          origenConfirmado={origenConfirmado}
+          verificandoViajeActivo={verificandoViajeActivo}
+          viajeActivoId={viajeActivoId}
+          abriendoViaje={abriendoViaje}
+          onIrADestino={irADestino}
+          onEditarRecojo={editarRecojo}
+          onLimpiarDestino={() => setDestino(null)}
+          onContinuarViaje={() => void continuarViaje()}
+        />
 
         {/* Mapa */}
         <View style={styles.seccionMapa}>
@@ -502,414 +328,76 @@ export default function PantallaMapa() {
           />
         </View>
 
-          {/* Destinos frecuentes */}
-          <View style={styles.encabezadoFrecuentes}>
-            <View style={styles.tituloFrecuentes}>
-              <Text
-                style={[
-                  styles.seccionTitulo,
-                  { color: colores.texto },
-                ]}
-              >
-                Destinos frecuentes
-              </Text>
+        {/* Destinos frecuentes en burbujas */}
+        <SeccionDestinosFrecuentesMapa
+          colores={colores}
+          bloqueandoSolicitud={bloqueandoSolicitud}
+          destinosFrecuentes={destinosFrecuentes}
+          onSeleccionarDestino={seleccionarDestinoFrecuente}
+          onOpcionesDestino={opcionesDestinoFrecuente}
+        />
 
-              <Text
-                style={[
-                  styles.seccionDescripcion,
-                  { color: colores.secundario },
-                ]}
-              >
-                Tus lugares habituales
-              </Text>
-            </View>
-
-            <Pressable 
-              onPress={() =>
-                router.push("/cuenta/direcciones")
-              }
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Ver direcciones guardadas"
-              style={styles.verTodos}
-            >
-              <Text
-                style={[
-                  styles.verTodosTexto,
-                  { color: colores.texto },
-                ]}
-              >
-                Ver todos
-              </Text>
-
-              <Ionicons
-                name="chevron-forward"
-                size={15}
-                color={colores.secundario}
-              />
-            </Pressable>
-          </View>
-          
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.frecuentes}
+        {/* Mensaje de seguridad */}
+        <View style={styles.seguridad}>
+          <View
+            style={[
+              styles.seguridadIcono,
+              { backgroundColor: colores.campo },
+            ]}
           >
-            {destinosFrecuentes.map((item) => (
-              <Pressable
-                key={item.nombre}
-                onPress={() => seleccionarDestinoFrecuente(item)}
-                onLongPress={() => opcionesDestinoFrecuente(item)}
-                delayLongPress={400}
-                disabled={bloqueandoSolicitud}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.frecuente,
-                  {backgroundColor: colores.superficie, borderColor: colores.linea}, pressed && { opacity: 0.75 },
-                ]}
-              >
-                <Ionicons name={item.icono} size={18} color={colores.texto}/>
-                <Text style={[styles.frecuenteNombre, { color: colores.texto }]} numberOfLines={1}>
-                  {item.nombre}
-                </Text>
-              </Pressable>
-            ))}
+            <Ionicons
+              name="shield-checkmark-outline"
+              size={23}
+              color={colores.exitoTexto}
+            />
+          </View>
 
-            {destinosFrecuentes.length < 3 &&(
-              <Pressable
-                onPress={() => router.push("/cuenta/direcciones")}
-                disabled={bloqueandoSolicitud}
-                accessibilityRole="button"
-                accessibilityLabel="Añadir destino frecuente"
-                style={({ pressed }) => [
-                  styles.frecuente,
-                  {backgroundColor: colores.superficie, borderColor: colores.linea}, pressed && { opacity: 0.75 },
-                ]}
-              >
-                <Ionicons name="add" size={18} color={colores.texto}/>
-              </Pressable>
-            )}
-
-          </ScrollView>
-
-          {/* Mensaje de seguridad */}
-          <View style={styles.seguridad}>
-            <View
+          <View style={styles.seguridadTextos}>
+            <Text
               style={[
-                styles.seguridadIcono,
-                { backgroundColor: colores.campo },
+                styles.seguridadTitulo,
+                { color: colores.texto },
               ]}
             >
-              <Ionicons
-                name="shield-checkmark-outline"
-                size={23}
-                color={colores.exitoTexto}
-              />
-            </View>
+              Viaja con tranquilidad
+            </Text>
 
-            <View style={styles.seguridadTextos}>
-              <Text
-                style={[
-                  styles.seguridadTitulo,
-                  { color: colores.texto },
-                ]}
-              >
-                Viaja con tranquilidad
-              </Text>
-
-              <Text
-                style={[
-                  styles.seguridadDetalle,
-                  { color: colores.secundario },
-                ]}
-              >
-                Revisa los datos de tu conductor antes de viajar.
-              </Text>
-            </View>
+            <Text
+              style={[
+                styles.seguridadDetalle,
+                { color: colores.secundario },
+              ]}
+            >
+              Revisa los datos de tu conductor antes de viajar.
+            </Text>
           </View>
-                {/* Acción principal */}
-                <BotonPrincipal
-                  titulo={
-                    verificandoViajeActivo
-                      ? "Verificando viajes..."
-                      : hayViajeActivo
-                        ? "Continuar mi viaje"
-                        : "Solicitar mototaxi"
-                  }
-                  onPress={solicitarMototaxi}
-                  cargando={
-                    verificandoViajeActivo || abriendoViaje
-                  }
-                  disabled={bloqueandoSolicitud}
-                  mostrarIcono={!bloqueandoSolicitud}
-                  icono="arrow-forward"
-                  estilo={styles.botonSolicitar}
-                />
+        </View>
+
+        {/* Acción principal */}
+        <BotonPrincipal
+          titulo={
+            verificandoViajeActivo
+              ? "Verificando viajes..."
+              : hayViajeActivo
+                ? "Continuar mi viaje"
+                : "Solicitar mototaxi"
+          }
+          onPress={solicitarMototaxi}
+          cargando={
+            verificandoViajeActivo || abriendoViaje
+          }
+          disabled={bloqueandoSolicitud}
+          mostrarIcono={!bloqueandoSolicitud}
+          icono="arrow-forward"
+          estilo={styles.botonSolicitar}
+        />
       </ScrollView>
+
+      <ModalDivulgacionUbicacion
+        visible={mostrarDivulgacion}
+        onAceptar={aceptarDivulgacion}
+        onRechazar={rechazarDivulgacion}
+      />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  pantalla: {
-    flex: 1,
-  },
-
-  contenido: {
-    paddingBottom: 28,
-  },
-
-  // ORIGEN Y DESTINO
-
-  tarjetaRuta: {
-    marginHorizontal: 16,
-    marginTop: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 22,
-  },
-
-  filaOrigen: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 50,
-    gap: 10,
-  },
-
-  indicadorOrigen: {
-    width: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  puntoOrigen: {
-    width: 11,
-    height: 11,
-    borderRadius: 6,
-    borderWidth: 3,
-    borderColor: "#FFFFFF",
-  },
-
-  textoOrigen: {
-    flex: 1,
-    gap: 4,
-  },
-
-  etiquetaUbicacion: {
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-  },
-
-  origenDetalle: {
-    fontSize: 14,
-    fontWeight: "600",
-    lineHeight: 19,
-  },
-
-  botonEditar: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  divisorRuta: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 34,
-  },
-
-  filaDestino: {
-    minHeight: 50,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-
-  indicadorDestino: {
-    width: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  destinoTexto: {
-    flex: 1,
-    fontSize: 16,
-    fontWeight: "600",
-  },
-
-  avisoUbicacion: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 10,
-    marginHorizontal: 20,
-  },
-
-  avisoTexto: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-
-  // VIAJE ACTIVO
-
-  viajeActivo: {
-    minHeight: 72,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginTop: 14,
-    marginHorizontal: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 18,
-  },
-
-  viajeActivoTextos: {
-    flex: 1,
-    gap: 4,
-  },
-
-  viajeActivoTitulo: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-
-  textoPequeno: {
-    fontSize: 12,
-  },
-
-  // MAPA
-
-  seccionMapa: {
-    marginTop: 16,
-    marginHorizontal: 16,
-  },
-
-  mapa: {
-    height: 225,
-    borderRadius: 20,
-  },
-
-  seccionTitulo: {
-    fontSize: 17,
-    fontWeight: "800",
-    letterSpacing: -0.35,
-  },
-
-  seccionDescripcion: {
-    fontSize: 12,
-    lineHeight: 18,
-  },
-
-  // LUGARES
-
-  encabezadoFrecuentes: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    marginTop: 16,
-    marginHorizontal: 18,
-  },
-
-  tituloFrecuentes: {
-    flex: 1,
-    gap: 4,
-  },
-
-  verTodos: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    paddingVertical: 10,
-    paddingLeft: 8,
-  },
-
-  verTodosTexto: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-
-  frecuentes: {
-    flexGrow: 1,
-    justifyContent: "center",
-    gap: 8,
-    marginTop: 20,
-    marginHorizontal: 16,
-  },
-
-  frecuente: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 15,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-
-  frecuenteIcono: {
-    width: 38,
-    height: 38,
-    borderRadius: 13,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 2,
-  },
-
-  frecuenteNombre: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-
-  frecuenteDetalle: {
-    fontSize: 10,
-    textAlign: "center",
-  },
-
-  // SEGURIDAD
-
-  seguridad: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginTop: 16,
-    marginHorizontal: 18,
-    paddingVertical: 12,
-  },
-
-  seguridadIcono: {
-    width: 42,
-    height: 42,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 14,
-  },
-
-  seguridadTextos: {
-    flex: 1,
-    gap: 3,
-  },
-
-  seguridadTitulo: {
-    fontSize: 14,
-    fontWeight: "700",
-  },
-
-  seguridadDetalle: {
-    fontSize: 12,
-    lineHeight: 17,
-  },
-
-  // BOTÓN PRINCIPAL
-
-  botonSolicitar: {
-    marginTop: 16,
-    marginHorizontal: 16,
-    width: "auto",
-    minHeight: 54,
-  },
-});

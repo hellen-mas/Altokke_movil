@@ -294,6 +294,7 @@ export const conductorService = {
   ): Promise<{ ok: boolean; viaje_id: string; estado_anterior: string; estado_nuevo: string }> {
     const { data, error } = await supabase.rpc("cambiar_estado_viaje", { p_viaje_id: viajeId, p_nuevo_estado: nuevoEstado });
     if (error) throw error;
+
     return data;
   },
 

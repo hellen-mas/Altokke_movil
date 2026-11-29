@@ -175,22 +175,23 @@ export async function eliminarTokenPush(
   const tokenActual =
     await SecureStore.getItemAsync(claveToken);
 
-  // No eliminamos los tokens de otros dispositivos.
   if (!tokenActual) return;
 
-  const { error } = await supabase
-    .from("push_tokens")
-    .delete()
-    .eq("usuario_id", usuarioId)
-    .eq("token", tokenActual);
+  try {
+    const { error } = await supabase
+      .from("push_tokens")
+      .delete()
+      .eq("usuario_id", usuarioId)
+      .eq("token", tokenActual);
 
-  if (error) {
-    throw new Error(
-      `No se pudo retirar el dispositivo: ${error.message}`
-    );
+    if (error) {
+      throw new Error(
+        `No se pudo retirar el dispositivo: ${error.message}`
+      );
+    }
+  } finally {
+    await SecureStore.deleteItemAsync(claveToken);
   }
-
-  await SecureStore.deleteItemAsync(claveToken);
 }
 
 

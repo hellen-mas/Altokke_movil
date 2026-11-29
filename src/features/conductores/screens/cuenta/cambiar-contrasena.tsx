@@ -1,3 +1,13 @@
+import { useCambiarPassword } from "@/features/autenticacion/hooks/useCambiarPassword";
+import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
+import {
+  AvisoInformativo,
+  BotonPrincipal,
+  CampoTexto,
+} from "@/shared/components/ui";
+import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import React, { useState } from "react";
 import {
   Alert,
@@ -7,16 +17,6 @@ import {
   Text,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
-import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
-import {
-  AvisoInformativo,
-  BotonPrincipal,
-  CampoTexto,
-} from "@/shared/components/ui";
-import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import { useCambiarPassword } from "@/features/autenticacion/hooks/useCambiarPassword";
 
 export default function CambiarContrasena() {
   const { colores } = useAltokkeTheme();
@@ -102,7 +102,7 @@ export default function CambiarContrasena() {
           />
           <Pressable
             style={styles.enlaceRecuperacion}
-            onPress={() => router.push("/(conductor)/cuenta/recuperar-contrasena")}
+            onPress={() => router.push("/conductor/cuenta/recuperar-contrasena")}
             hitSlop={8}
           >
             <Ionicons

@@ -304,6 +304,75 @@ export type Database = {
         }
         Relationships: []
       }
+      reclamaciones_libro: {
+        Row: {
+          apoderado_dni: string | null
+          apoderado_nombre: string | null
+          atendido_en: string | null
+          codigo_correlativo: string
+          consumidor_direccion: string
+          consumidor_dni: string
+          consumidor_email: string
+          consumidor_menor_edad: boolean | null
+          consumidor_nombre: string
+          consumidor_telefono: string
+          consumidor_tipo_doc: string
+          creado_en: string
+          descripcion_hechos: string
+          estado: string
+          id: string
+          monto_reclamado: number
+          pedido_concreto: string
+          respuesta_oficial: string | null
+          tipo_bien: string
+          tipo_reclamo: string
+        }
+        Insert: {
+          apoderado_dni?: string | null
+          apoderado_nombre?: string | null
+          atendido_en?: string | null
+          codigo_correlativo: string
+          consumidor_direccion: string
+          consumidor_dni: string
+          consumidor_email: string
+          consumidor_menor_edad?: boolean | null
+          consumidor_nombre: string
+          consumidor_telefono: string
+          consumidor_tipo_doc?: string
+          creado_en?: string
+          descripcion_hechos: string
+          estado?: string
+          id?: string
+          monto_reclamado?: number
+          pedido_concreto: string
+          respuesta_oficial?: string | null
+          tipo_bien?: string
+          tipo_reclamo: string
+        }
+        Update: {
+          apoderado_dni?: string | null
+          apoderado_nombre?: string | null
+          atendido_en?: string | null
+          codigo_correlativo?: string
+          consumidor_direccion?: string
+          consumidor_dni?: string
+          consumidor_email?: string
+          consumidor_menor_edad?: boolean | null
+          consumidor_nombre?: string
+          consumidor_telefono?: string
+          consumidor_tipo_doc?: string
+          creado_en?: string
+          descripcion_hechos?: string
+          estado?: string
+          id?: string
+          monto_reclamado?: number
+          pedido_concreto?: string
+          respuesta_oficial?: string | null
+          tipo_bien?: string
+          tipo_reclamo?: string
+        }
+        Relationships: []
+      }
       contraofertas_viaje: {
         Row: {
           conductor_id: string
@@ -630,6 +699,7 @@ export type Database = {
       viajes: {
         Row: {
           aceptado_en: string | null
+          actualizado_en: string | null
           conductor_id: string | null
           creado_en: string
           destino_lat: number
@@ -653,6 +723,7 @@ export type Database = {
         }
         Insert: {
           aceptado_en?: string | null
+          actualizado_en?: string | null
           conductor_id?: string | null
           creado_en?: string
           destino_lat: number
@@ -676,6 +747,7 @@ export type Database = {
         }
         Update: {
           aceptado_en?: string | null
+          actualizado_en?: string | null
           conductor_id?: string | null
           creado_en?: string
           destino_lat?: number

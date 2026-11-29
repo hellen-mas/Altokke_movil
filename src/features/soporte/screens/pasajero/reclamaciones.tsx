@@ -1,7 +1,6 @@
-import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
 import { supabase } from "@/shared/api/supabase";
-import BotonPrincipal from "@/shared/components/ui/BotonPrincipal";
+import { BotonPrincipal } from "@/shared/components/ui";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -25,7 +24,6 @@ type TipoReclamacion = "reclamo" | "queja";
 export default function PantallaLibroReclamaciones() {
   const insets = useSafeAreaInsets();
   const { colores } = useAltokkeTheme();
-  const { userId } = useAuth();
   const { perfil } = usePerfilPasajero();
 
   const [nombreCompleto, setNombreCompleto] = useState(
@@ -44,13 +42,6 @@ export default function PantallaLibroReclamaciones() {
   const [codigoGenerado, setCodigoGenerado] = useState<string | null>(null);
 
   const validar = (): boolean => {
-    if (!userId) {
-      Alert.alert(
-        "Sesión requerida",
-        "Inicia sesión para registrar una reclamación.",
-      );
-      return false;
-    }
     if (!nombreCompleto.trim()) {
       Alert.alert("Campo requerido", "Por favor ingresa tu nombre completo.");
       return false;
@@ -94,39 +85,40 @@ export default function PantallaLibroReclamaciones() {
   };
 
   const enviarReclamacion = async () => {
-    const usuarioId = userId;
-    if (!validar() || enviando || !usuarioId) return;
+    if (!validar() || enviando) return;
     setEnviando(true);
-    const fechaHoy = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const sufijoAleatorio = Math.floor(1000 + Math.random() * 9000);
-    const codigo = `REC-${fechaHoy}-${sufijoAleatorio}`;
     try {
       const montoNumero = Number.parseFloat(montoReclamado) || 0;
-      const { error } = await supabase.from("reclamaciones").insert({
-        codigo_reclamacion: codigo,
-        usuario_id: usuarioId,
-        nombre_completo: nombreCompleto.trim(),
-        tipo_documento: tipoDocumento,
-        numero_documento: numeroDocumento.trim(),
-        telefono: telefono.trim(),
-        email: email.trim().toLowerCase(),
-        direccion: direccion.trim() || null,
-        tipo,
+      const anio = new Date().getFullYear();
+      const sufijo = Math.floor(100000 + Math.random() * 900000);
+      const codigoCorrelativo = `REC-${anio}-${sufijo}`;
+
+      const { error } = await supabase.from("reclamaciones_libro").insert({
+        codigo_correlativo: codigoCorrelativo,
+        tipo_bien: "Servicio de Intermediación Tecnológica en Mototaxi",
+        tipo_reclamo: tipo,
+        consumidor_nombre: nombreCompleto.trim(),
+        consumidor_tipo_doc: tipoDocumento,
+        consumidor_dni: numeroDocumento.trim(),
+        consumidor_email: email.trim().toLowerCase(),
+        consumidor_telefono: telefono.trim() || "No especificado",
+        consumidor_direccion: direccion.trim() || "No especificada",
         monto_reclamado: montoNumero,
-        descripcion_bien_contratado:
-          "Servicio de transporte urbano en mototaxi - Altokke",
-        detalle_reclamacion: detalle.trim(),
-        pedido_consumidor: pedido.trim(),
+        descripcion_hechos: detalle.trim(),
+        pedido_concreto: pedido.trim(),
+        estado: "pendiente",
       });
+
       if (error) {
-        console.error("Error al guardar reclamación en BD:", error);
+        console.error("Error al registrar reclamación:", error.message);
         Alert.alert(
           "No se pudo registrar",
-          "Inténtalo nuevamente. Si el problema continúa, comunícate con soporte.",
+          error.message || "No se pudo registrar la reclamación.",
         );
         return;
       }
-      setCodigoGenerado(codigo);
+
+      setCodigoGenerado(codigoCorrelativo);
     } catch (err: unknown) {
       console.error("Error de conectividad en reclamaciones:", err);
       Alert.alert(

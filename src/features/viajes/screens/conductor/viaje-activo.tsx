@@ -1,349 +1,392 @@
-import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
-import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
-import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
-import { useAuth } from "@/features/autenticacion/hooks/useAuth";
-import { conductorService } from "@/features/conductores/services/conductorService";
-import { formatearSoles } from "@/features/viajes/utils/viaje";
-import { CENTRO_BAGUA } from "@/features/viajes/constants/pasajero";
-import { MapaBase } from "@/features/viajes/components/MapaBase";
-import { ModalCancelarViaje } from "@/features/viajes/components/ModalCancelarViaje";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, ScrollView, View } from "react-native";
 import { supabase } from "@/shared/api/supabase";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { useAuth } from "@/features/autenticacion/hooks/useAuth";
+import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
+import { conductorService } from "@/features/conductores/services/conductorService";
+import {
+  iniciarRastreoSegundoPlano,
+  detenerRastreoSegundoPlano,
+} from "@/features/conductores/services/rastreoGpsConductor";
+import * as Location from "expo-location";
+import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
+import { ModalCancelarViaje } from "@/features/viajes/components/ModalCancelarViaje";
+import { ModalChatInApp } from "@/features/viajes/components/ModalChatInApp";
+import { formatearSoles } from "@/shared/utils/formato";
+import { crearEstilos } from "./viaje-activo.styles";
+import {
+  ACCION_POR_ESTADO,
+  AccionesViajeConductor,
+  CabeceraYMapaViajeConductor,
+  DetallesViajeConductor,
+  ESTADOS_CANCELABLES,
+  TITULO_POR_ESTADO,
+  VistaCargaViajeConductor,
+  VistaSinViajeConductor,
+} from "./viaje-activo.componentes";
 
-type EtapaViaje = "en_camino_origen" | "esperando_pasajero" | "en_viaje";
+// El tipo del viaje sale directo de lo que devuelve el servicio 
+type ViajeConductor = NonNullable<
+  Awaited<ReturnType<typeof conductorService.obtenerViajeActivoConductor>>
+>;
 
-interface ViajeActivoConductor {
-  id: string;
-  estado: EtapaViaje;
-  origenTexto: string;
-  destinoTexto: string;
-  tarifaEstimada: number;
-  metodoPago: string;
-  pagaCon: number | null;
-  vueltoEstimado: number | null;
-  pasajeroNombre: string;
-  pasajeroCalificacion: number;
+// Columnas del "vuelto inteligente" (migración de Juan); aún no están en los tipos generados
+type DatosVuelto = { paga_con?: number | null; vuelto_estimado?: number | null };
+
+/** Saca el texto de un error, venga de JavaScript o de Supabase (que NO es instancia de Error) */
+function mensajeDeError(error: unknown, porDefecto: string): string {
+  return (error as { message?: string } | null)?.message ?? porDefecto;
 }
 
-export default function ViajeActivoConductorScreen() {
+export default function ViajeActivoConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const { userId } = useAuth();
-  const [viaje, setViaje] = useState<ViajeActivoConductor | null>(null);
-  const [cargando, setCargando] = useState(true);
-  const [finalizando, setFinalizando] = useState(false);
-  const [cancelando, setCancelando] = useState(false);
+  const [viaje, setViaje] = useState<ViajeConductor | null>(null);
+  const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null } | null>(null);
+  const [cargandoViaje, setCargandoViaje] = useState(true);
+  const [avanzando, setAvanzando] = useState(false);
   const [modalCancelarVisible, setModalCancelarVisible] = useState(false);
-  const [actualizandoFsm, setActualizandoFsm] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
+  const [chatVisible, setChatVisible] = useState(false);
 
-  const cargarDatos = async () => {
-    if (!userId) return;
-    try {
-      const { data: viajeDb } = await supabase
-        .from("viajes")
-        .select("id, estado, origen_texto, destino_texto, tarifa_estimada, metodo_pago, pasajero_id")
-        .eq("conductor_id", userId)
-        .in("estado", ["aceptado", "en_camino_origen", "esperando_pasajero", "en_viaje"])
-        .order("creado_en", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+  // 1. Cargar el viaje activo CADA VEZ que se entra a la pantalla.
+  //    Es una pestaña: queda montada, así que un useEffect normal solo cargaría la primera vez
+  //    y al aceptar un segundo viaje se vería el anterior.
+  useFocusEffect(
+    useCallback(() => {
+      let componenteActivo = true;
 
-      if (!viajeDb) {
-        setViaje(null);
-        return;
-      }
-
-      let nombrePasajero = "Pasajero Altokke";
-      let calificacionPasajero = 5.0;
-      if (viajeDb.pasajero_id) {
-        const { data: usuarioP } = await supabase
-          .from("usuarios")
-          .select("nombre, apellidos")
-          .eq("id", viajeDb.pasajero_id)
-          .maybeSingle();
-        const { data: perfilP } = await supabase
-          .from("pasajeros_perfil")
-          .select("calificacion_promedio")
-          .eq("usuario_id", viajeDb.pasajero_id)
-          .maybeSingle();
-        if (usuarioP) {
-          nombrePasajero = `${usuarioP.nombre || ""} ${usuarioP.apellidos || ""}`.trim() || nombrePasajero;
+      const cargarViajeActivo = async () => {
+        if (!userId) {
+          setViaje(null);
+          setCargandoViaje(false);
+          return;
         }
-        if (perfilP) {
-          calificacionPasajero = perfilP.calificacion_promedio ?? 5.0;
-        }
-      }
-
-      const estadoNormalizado: EtapaViaje =
-        viajeDb.estado === "esperando_pasajero" || viajeDb.estado === "en_viaje"
-          ? viajeDb.estado
-          : "en_camino_origen";
-
-      setViaje({
-        id: viajeDb.id,
-        estado: estadoNormalizado,
-        origenTexto: viajeDb.origen_texto,
-        destinoTexto: viajeDb.destino_texto,
-        tarifaEstimada: Number(viajeDb.tarifa_estimada),
-        metodoPago: viajeDb.metodo_pago ?? "efectivo",
-        pagaCon: null,
-        vueltoEstimado: null,
-        pasajeroNombre: nombrePasajero,
-        pasajeroCalificacion: calificacionPasajero,
-      });
-    } catch (error: unknown) {
-      console.warn("Aviso al cargar viaje activo de conductor:", error);
-      setViaje(null);
-    } finally {
-      setCargando(false);
-    }
-  };
-
-  useEffect(() => {
-    queueMicrotask(() => void cargarDatos());
-    if (!userId) return;
-    const canal = supabase
-      .channel(`conductor_viaje_canal_${userId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "viajes" }, () => void cargarDatos())
-      .subscribe();
-    return () => { void supabase.removeChannel(canal); };
-  }, [userId]);
-
-  const cambiarEtapaFsm = async (nuevoEstado: EtapaViaje) => {
-    if (!viaje?.id || actualizandoFsm) return;
-    setActualizandoFsm(true);
-    try {
-      await conductorService.cambiarEstadoViaje(viaje.id, nuevoEstado);
-      setViaje((prev) => (prev ? { ...prev, estado: nuevoEstado } : null));
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "No se pudo actualizar el estado";
-      Alert.alert("Aviso", msg);
-    } finally {
-      setActualizandoFsm(false);
-    }
-  };
-
-  const ejecutarFinalizarViaje = () => {
-    if (!viaje?.id || finalizando) return;
-    Alert.alert("Finalizar carrera", "¿Confirmas que el pasajero llegó a su destino y recibiste el pago?", [
-      { text: "Cancelar", style: "cancel" },
-      {
-        text: "Sí, finalizar carrera",
-        onPress: async () => {
-          setFinalizando(true);
-          try {
-            await conductorService.finalizarViaje(viaje.id);
-            Alert.alert("¡Carrera completada!", "El viaje ha sido registrado como finalizado.", [
-              { text: "Aceptar", onPress: () => router.replace("/(conductor)/solicitudes") },
-            ]);
-          } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : "Error al finalizar el viaje";
-            Alert.alert("Aviso", msg);
-          } finally {
-            setFinalizando(false);
+        try {
+          const datos = await conductorService.obtenerViajeActivoConductor(userId);
+          // Si ya se muestra la tarjeta de cobro, no se borra al volver a la pantalla
+          if (componenteActivo) {
+            setViaje((anterior) => (anterior?.estado === "finalizado" && !datos ? anterior : datos));
           }
+        } catch (error) {
+          console.error("Error al recuperar el viaje del conductor:", error);
+          if (componenteActivo) setViaje(null);
+        } finally {
+          if (componenteActivo) setCargandoViaje(false);
+        }
+      };
+
+      void cargarViajeActivo();
+      return () => {
+        componenteActivo = false;
+      };
+    }, [userId])
+  );
+
+  // 2. Nombre del pasajero (RPC obtener_pasajero_viaje de Juan; si falla, se muestra "Pasajero")
+  //    Se guarda junto con el id del viaje: así nunca se muestra el nombre de un viaje anterior.
+  const viajeId = viaje?.id ?? null;
+  useEffect(() => {
+    if (!viajeId) return;
+    let activo = true;
+    void conductorService.obtenerPasajeroViaje(viajeId).then((pasajero) => {
+      if (activo) setPasajeroCargado({ viajeId, nombre: pasajero?.nombreCompleto || null });
+    });
+    return () => {
+      activo = false;
+    };
+  }, [viajeId]);
+  const nombrePasajero = pasajeroCargado?.viajeId === viajeId ? pasajeroCargado.nombre : null;
+
+  // 2.3 Suscripción Supabase Realtime a cambios en el viaje activo (cancelación por pasajero, etc.)
+  useEffect(() => {
+    if (!viajeId) return;
+
+    let canalActivo = true;
+    const canalViaje = supabase
+      .channel(`viaje_activo_conductor_${viajeId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "viajes",
+          filter: `id=eq.${viajeId}`,
         },
-      },
-    ]);
+        async (payload) => {
+          if (!canalActivo) return;
+          const nuevo = payload.new as Record<string, unknown>;
+          const nuevoEstado = String(nuevo.estado);
+
+          if (nuevoEstado === "cancelado_pasajero") {
+            await detenerRastreoSegundoPlano();
+            useViajeStore.getState().limpiarViaje();
+            setViaje(null);
+            Alert.alert(
+              "Viaje Cancelado",
+              "El pasajero ha cancelado la solicitud de viaje.",
+              [
+                {
+                  text: "Entendido",
+                  onPress: () => router.replace("/conductor/solicitudes"),
+                },
+              ]
+            );
+          } else if (nuevoEstado === "finalizado") {
+            await detenerRastreoSegundoPlano();
+            setViaje((prev) => (prev ? ({ ...prev, estado: "finalizado" } as ViajeConductor) : null));
+          } else {
+            setViaje((prev) => (prev ? ({ ...prev, ...nuevo, estado: nuevoEstado } as ViajeConductor) : null));
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      canalActivo = false;
+      void supabase.removeChannel(canalViaje);
+    };
+  }, [viajeId]);
+
+  // 2.5 Telemetría GPS en tiempo real (primer y segundo plano con Foreground Service)
+  useEffect(() => {
+    if (!userId || !viaje || viaje.estado === "finalizado") {
+      void detenerRastreoSegundoPlano();
+      return;
+    }
+
+    let activo = true;
+    let subscripcionGps: Location.LocationSubscription | null = null;
+
+    const iniciarTelemetria = async () => {
+      try {
+        // Iniciar servicio en segundo plano persistente (Android Foreground Service)
+        await iniciarRastreoSegundoPlano(userId);
+
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (!activo || status !== Location.PermissionStatus.GRANTED) return;
+
+        // Watcher de alta precisión en primer plano (5s o 15m)
+        const sub = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.High,
+            timeInterval: 5000,
+            distanceInterval: 15,
+          },
+          (posicion) => {
+            if (!activo) return;
+            void conductorService.actualizarUbicacion(
+              userId,
+              posicion.coords.latitude,
+              posicion.coords.longitude
+            );
+          }
+        );
+
+        if (!activo) {
+          sub.remove();
+          return;
+        }
+
+        subscripcionGps = sub;
+      } catch (err) {
+        console.warn("Aviso al iniciar telemetría de viaje activo:", err);
+      }
+    };
+
+    void iniciarTelemetria();
+
+    return () => {
+      activo = false;
+      subscripcionGps?.remove();
+      subscripcionGps = null;
+    };
+  }, [userId, viaje]);
+
+  // 3. Avanzar a la siguiente etapa con los RPC
+  const ejecutarAvance = async () => {
+    if (!viaje) return;
+    const accion = ACCION_POR_ESTADO[viaje.estado ?? ""];
+    if (!accion) return;
+
+    setAvanzando(true);
+    try {
+      if (accion.siguiente === "finalizado") {
+        // La tarifa final la fija el servidor; aquí no se envía ningún monto
+        await conductorService.finalizarViaje(viaje.id);
+        void detenerRastreoSegundoPlano();
+        setViaje({ ...viaje, estado: "finalizado" });
+      } else {
+        const resultado = await conductorService.cambiarEstadoViaje(viaje.id, accion.siguiente);
+        setViaje({ ...viaje, estado: resultado.estado_nuevo as ViajeConductor["estado"] });
+      }
+    } catch (error) {
+      console.error("Error al avanzar la etapa del viaje:", error);
+      Alert.alert("No se pudo actualizar el viaje", mensajeDeError(error, "Inténtalo de nuevo."));
+    } finally {
+      setAvanzando(false);
+    }
   };
+
+  const avanzarEtapa = () => {
+    if (!viaje || avanzando) return;
+    // Finalizar no tiene vuelta atrás: se pide confirmación
+    if (viaje.estado === "en_viaje") {
+      Alert.alert("Finalizar carrera", "¿Confirmas que llegaste al destino?", [
+        { text: "Todavía no", style: "cancel" },
+        { text: "Finalizar", onPress: () => void ejecutarAvance() },
+      ]);
+      return;
+    }
+    void ejecutarAvance();
+  };
+
+  // 4. Cancelación con motivo
+  const puedeCancelar = Boolean(viaje) && ESTADOS_CANCELABLES.includes(viaje?.estado ?? "");
 
   const confirmarCancelacionConductor = async (motivo: string) => {
-    if (!viaje?.id || cancelando) return;
+    if (!viaje || cancelando) return;
+    if (!motivo.trim()) {
+      Alert.alert("Motivo requerido", "Debes seleccionar un motivo de cancelación.");
+      return;
+    }
     setCancelando(true);
     try {
-      const res = await conductorService.cancelarViajeConductor(viaje.id, motivo.trim());
+      const resultado = await conductorService.cancelarViajeConductor(viaje.id, motivo.trim());
+      void detenerRastreoSegundoPlano();
       setModalCancelarVisible(false);
       setViaje(null);
-      Alert.alert("Viaje cancelado", res.reabierto ? "Solicitud reabierta." : "Viaje cancelado.", [
-        { text: "Aceptar", onPress: () => router.replace("/(conductor)/solicitudes") },
-      ]);
-    } catch (error: unknown) {
-      Alert.alert("Error", error instanceof Error ? error.message : "Error al cancelar");
+      Alert.alert(
+        "Viaje cancelado",
+        resultado.reabierto
+          ? "La solicitud volvió a estar disponible para otros conductores."
+          : "El viaje fue cancelado correctamente.",
+        [{ text: "Aceptar", onPress: () => router.replace("/conductor/solicitudes") }]
+      );
+    } catch (error) {
+      console.error("Error al cancelar el viaje del conductor:", error);
+      Alert.alert(
+        "No se pudo cancelar",
+        mensajeDeError(error, "Ocurrió un problema al cancelar el viaje.")
+      );
     } finally {
       setCancelando(false);
     }
   };
 
-  const abrirNavegacionGps = () => {
-    if (!viaje) return;
-    const destinoEncoded = encodeURIComponent(`${viaje.destinoTexto}, Bagua, Amazonas, Peru`);
-    void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${destinoEncoded}`);
-  };
-
-  if (cargando) {
-    return (
-      <View style={[styles.pantalla, styles.centro]}>
-        <ActivityIndicator size="large" color={c.primario} />
-        <Text style={styles.textoCargando}>Cargando viaje activo...</Text>
-      </View>
-    );
+  // ESTADO: cargando
+  if (cargandoViaje) {
+    return <VistaCargaViajeConductor styles={styles} colores={c} />;
   }
 
+  // ESTADO: no hay viaje activo
   if (!viaje) {
-    return (
-      <View style={[styles.pantalla, styles.centro]}>
-        <Ionicons name="car-outline" size={64} color={c.textoSec} />
-        <Text style={styles.sinViajeTitulo}>Sin viaje activo</Text>
-        <Text style={styles.sinViajeDesc}>No tienes ninguna carrera en curso en este momento.</Text>
-        <Pressable style={styles.botonIrSolicitudes} onPress={() => router.replace("/(conductor)/solicitudes")}>
-          <Text style={styles.botonIrSolicitudesTexto}>Ver solicitudes disponibles</Text>
-        </Pressable>
-      </View>
-    );
+    return <VistaSinViajeConductor styles={styles} colores={c} />;
   }
+
+  // ESTADO: viaje en curso
+  const accion = ACCION_POR_ESTADO[viaje.estado ?? ""];
+  const encabezado = TITULO_POR_ESTADO[viaje.estado ?? ""] ?? TITULO_POR_ESTADO.aceptado;
+  const origen = { latitude: viaje.origen_lat, longitude: viaje.origen_lng };
+  const destino = { latitude: viaje.destino_lat, longitude: viaje.destino_lng };
+  const distancia = viaje.distancia_km != null ? `${Number(viaje.distancia_km).toFixed(1)} km` : "—";
+  const metodoPago = viaje.metodo_pago === "efectivo" || !viaje.metodo_pago ? "Pago en efectivo" : viaje.metodo_pago;
+
+  // Datos para la tarjeta de cobro (HU-7.2): la tarifa final la fija el servidor al finalizar
+  const montoCobro = Number(viaje.tarifa_final ?? viaje.tarifa_estimada);
+  const { paga_con: pagaCon, vuelto_estimado: vueltoEstimado } = viaje as ViajeConductor & DatosVuelto;
+  const vuelto =
+    vueltoEstimado != null
+      ? Number(vueltoEstimado)
+      : pagaCon != null
+        ? Math.max(Number(pagaCon) - montoCobro, 0)
+        : null;
+
+  const confirmarEfectivoRecibido = () => {
+    Alert.alert(
+      "Confirmar cobro",
+      `¿Recibiste ${formatearSoles(montoCobro)} en efectivo?`,
+      [
+        { text: "Todavía no", style: "cancel" },
+        {
+          text: "Sí, recibido",
+          onPress: () => {
+            void detenerRastreoSegundoPlano();
+            setViaje(null);
+            router.replace("/conductor/solicitudes");
+          },
+        },
+      ]
+    );
+  };
 
   return (
     <View style={styles.pantalla}>
-      <CabeceraConductor titulo="Viaje en curso" mostrarMarca mostrarAtras={false} compacta />
-      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <View style={styles.mapaContainer}>
-          <MapaBase centro={CENTRO_BAGUA} interactivo={false} style={styles.mapa} />
-        </View>
+      <CabeceraConductor titulo="Viaje activo" mostrarMarca mostrarAtras={false} compacta />
 
-        <View style={styles.estadoBanner}>
-          <View style={styles.puntoPulso} />
-          <Text style={styles.estadoBannerTexto}>
-            {viaje.estado === "en_camino_origen"
-              ? "EN CAMINO AL RECOJO"
-              : viaje.estado === "esperando_pasajero"
-                ? "ESPERANDO AL PASAJERO"
-                : "EN VIAJE HACIA EL DESTINO"}
-          </Text>
-        </View>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <CabeceraYMapaViajeConductor
+          styles={styles}
+          encabezado={encabezado}
+          estadoViaje={viaje.estado ?? ""}
+          viajeId={viaje.id}
+          origen={origen}
+          destino={destino}
+        />
 
-        <View style={styles.card}>
-          <View style={styles.pasajeroHeader}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarTexto}>{viaje.pasajeroNombre.slice(0, 2).toUpperCase()}</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.pasajeroNombre}>{viaje.pasajeroNombre}</Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 }}>
-                <Ionicons name="star" size={15} color={c.ambar} />
-                <Text style={{ fontSize: 13, color: c.textoSec, fontWeight: "600" }}>{viaje.pasajeroCalificacion.toFixed(1)}</Text>
-              </View>
-            </View>
-            <Pressable style={styles.botonGps} onPress={abrirNavegacionGps}>
-              <Ionicons name="navigate-circle" size={32} color={c.primario} />
-              <Text style={{ fontSize: 10, fontWeight: "800", color: c.primario }}>GPS</Text>
-            </Pressable>
-          </View>
+        <DetallesViajeConductor
+          styles={styles}
+          colores={c}
+          nombrePasajero={nombrePasajero}
+          metodoPago={metodoPago}
+          origenTexto={viaje.origen_texto}
+          destinoTexto={viaje.destino_texto}
+          tarifaEstimada={Number(viaje.tarifa_estimada)}
+          distancia={distancia}
+          onAbrirChat={() => setChatVisible(true)}
+        />
 
-          <View style={styles.divisor} />
-          <Text style={styles.rutaEtiqueta}>Recojo</Text>
-          <Text style={styles.rutaNombre}>{viaje.origenTexto}</Text>
-          <View style={{ height: 8 }} />
-          <Text style={styles.rutaEtiqueta}>Destino</Text>
-          <Text style={styles.rutaNombre}>{viaje.destinoTexto}</Text>
-
-          <View style={styles.divisor} />
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <View>
-              <Text style={styles.rutaEtiqueta}>Total a cobrar</Text>
-              <Text style={styles.tarifaMonto}>{formatearSoles(viaje.tarifaEstimada)}</Text>
-            </View>
-            <Text style={{ fontSize: 14, fontWeight: "700", color: c.texto }}>{viaje.metodoPago.toUpperCase()}</Text>
-          </View>
-        </View>
-
-        {viaje.estado === "en_camino_origen" && (
-          <Pressable
-            style={[styles.botonFsm, actualizandoFsm && { opacity: 0.6 }]}
-            onPress={() => void cambiarEtapaFsm("esperando_pasajero")}
-            disabled={actualizandoFsm}
-          >
-            <Text style={styles.botonFsmTexto}>Ya llegué al punto de recojo</Text>
-          </Pressable>
-        )}
-
-        {viaje.estado === "esperando_pasajero" && (
-          <Pressable
-            style={[styles.botonFsm, actualizandoFsm && { opacity: 0.6 }]}
-            onPress={() => void cambiarEtapaFsm("en_viaje")}
-            disabled={actualizandoFsm}
-          >
-            <Text style={styles.botonFsmTexto}>Iniciar viaje con pasajero a bordo</Text>
-          </Pressable>
-        )}
-
-        {viaje.estado === "en_viaje" && (
-          <Pressable
-            style={[styles.botonFinalizar, finalizando && { opacity: 0.6 }]}
-            onPress={ejecutarFinalizarViaje}
-            disabled={finalizando}
-          >
-            <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
-            <Text style={styles.botonFinalizarTexto}>{finalizando ? "Finalizando..." : "Finalizar carrera"}</Text>
-          </Pressable>
-        )}
-
-        <Pressable style={styles.botonCancelar} onPress={() => setModalCancelarVisible(true)}>
-          <Text style={styles.botonCancelarTexto}>Cancelar carrera</Text>
-        </Pressable>
+        <AccionesViajeConductor
+          styles={styles}
+          colores={c}
+          accion={accion}
+          avanzando={avanzando}
+          cancelando={cancelando}
+          puedeCancelar={puedeCancelar}
+          estadoViaje={viaje.estado}
+          montoCobro={montoCobro}
+          distancia={distancia}
+          pagaCon={pagaCon}
+          vuelto={vuelto}
+          onAvanzarEtapa={avanzarEtapa}
+          onConfirmarEfectivo={confirmarEfectivoRecibido}
+          onAbrirCancelar={() => setModalCancelarVisible(true)}
+        />
       </ScrollView>
 
       <ModalCancelarViaje
         visible={modalCancelarVisible}
         rol="conductor"
         onConfirmar={confirmarCancelacionConductor}
-        onCerrar={() => setModalCancelarVisible(false)}
+        onCerrar={() => {
+          if (!cancelando) setModalCancelarVisible(false);
+        }}
         cargando={cancelando}
+      />
+
+      <ModalChatInApp
+        visible={chatVisible}
+        onCerrar={() => setChatVisible(false)}
+        viajeId={viaje.id}
+        usuarioActualId={userId}
+        rolUsuario="conductor"
       />
     </View>
   );
 }
-
-const crearEstilos = (c: ColoresConductor) =>
-  StyleSheet.create({
-    pantalla: { flex: 1, backgroundColor: c.fondo },
-    centro: { alignItems: "center", justifyContent: "center", padding: 24 },
-    textoCargando: { marginTop: 16, fontSize: 15, color: c.textoSec },
-    sinViajeTitulo: { fontSize: 20, fontWeight: "700", color: c.texto, marginTop: 16, marginBottom: 8 },
-    sinViajeDesc: { fontSize: 14, color: c.textoSec, textAlign: "center", marginBottom: 24 },
-    botonIrSolicitudes: { backgroundColor: c.primario, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 10 },
-    botonIrSolicitudesTexto: { color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
-    container: { flex: 1 },
-    scrollContent: { padding: 16, paddingBottom: 36 },
-    mapaContainer: { height: 180, borderRadius: 14, overflow: "hidden", marginBottom: 14 },
-    mapa: { flex: 1 },
-    estadoBanner: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      backgroundColor: c.superficie,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      borderRadius: 10,
-      marginBottom: 14,
-      borderWidth: 1,
-      borderColor: c.borde,
-    },
-    puntoPulso: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.primario },
-    estadoBannerTexto: { fontSize: 12, fontWeight: "800", color: c.primario, letterSpacing: 0.5 },
-    card: { backgroundColor: c.superficie, borderRadius: 14, padding: 16, marginBottom: 14, borderWidth: 1, borderColor: c.borde },
-    pasajeroHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
-    avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.primarioSuave, alignItems: "center", justifyContent: "center" },
-    avatarTexto: { fontSize: 16, fontWeight: "700", color: c.primario },
-    pasajeroNombre: { fontSize: 16, fontWeight: "700", color: c.texto },
-    botonGps: { alignItems: "center" },
-    divisor: { height: StyleSheet.hairlineWidth, backgroundColor: c.borde, marginVertical: 12 },
-    rutaEtiqueta: { fontSize: 11, textTransform: "uppercase", fontWeight: "600", color: c.textoSec },
-    rutaNombre: { fontSize: 14, fontWeight: "600", color: c.texto, marginTop: 2 },
-    tarifaMonto: { fontSize: 22, fontWeight: "800", color: c.texto, fontVariant: ["tabular-nums"] },
-    botonFsm: { backgroundColor: c.primario, paddingVertical: 14, borderRadius: 10, alignItems: "center", marginBottom: 12 },
-    botonFsmTexto: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
-    botonFinalizar: { backgroundColor: c.primario, paddingVertical: 14, borderRadius: 10, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8, marginBottom: 12 },
-    botonFinalizarTexto: { color: "#FFFFFF", fontSize: 16, fontWeight: "800" },
-    botonCancelar: { paddingVertical: 10, alignItems: "center" },
-    botonCancelarTexto: { color: c.error, fontSize: 14, fontWeight: "600" },
-  });
