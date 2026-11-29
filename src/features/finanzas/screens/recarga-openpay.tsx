@@ -295,6 +295,7 @@ const styles = StyleSheet.create({
     marginBottom: 18,
     fontSize: 15,
     color: "#172B22",
+    fontVariant: ["tabular-nums"],
   },
   fila: {
     flexDirection: "row",

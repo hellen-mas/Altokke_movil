@@ -59,15 +59,15 @@ module.exports = ({ config }) => {
 
     android: {
       ...config.android,
-
       // Configuración de Firebase para Android.
       googleServicesFile: "./google-services.json",
-
       config: {
         ...config.android?.config,
         googleMaps: {
           apiKey:
-            process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || "",
+            process.env.GOOGLE_MAPS_API_KEY ||
+            process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ||
+            "",
         },
       },
     },

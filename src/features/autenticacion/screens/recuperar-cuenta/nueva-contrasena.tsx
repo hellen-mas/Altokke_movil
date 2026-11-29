@@ -111,7 +111,7 @@ export default function NuevoPasswordScreen() {
             }
             ruta={
               esRecuperacionConductor
-                ? "/(conductor)/cuenta"
+                ? "/conductor/cuenta"
                 : "/login"
             }
           />

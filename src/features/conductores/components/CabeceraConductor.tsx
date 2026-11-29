@@ -203,6 +203,7 @@ const crearEstilos = (c: ColoresConductor) =>
       fontSize: 28,
       fontWeight: "800",
       letterSpacing: -0.3,
+      fontVariant: ["tabular-nums"],
     },
     tituloCompacto: { fontSize: 24 },
     subtitulo: {

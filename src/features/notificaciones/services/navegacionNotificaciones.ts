@@ -38,14 +38,14 @@ export function obtenerRutaNotificacion(
   if (categoria === "viajes") {
     if (rol === "conductor") {
       return contenido.destino === "viaje-activo"
-        ? "/(conductor)/viaje-activo"
-        : "/(conductor)/solicitudes";
+        ? "/conductor/viaje-activo"
+        : "/conductor/solicitudes";
     }
 
     if (rol === "pasajero") {
       return contenido.destino === "buscando-conductor"
-        ? "/(pasajero)/buscando-conductor"
-        : "/(pasajero)/viaje-activo";
+        ? "/buscando-conductor"
+        : "/viaje-activo";
     }
   }
 
@@ -55,22 +55,22 @@ export function obtenerRutaNotificacion(
     contenido.tipo === "recarga_fallida" 
   ) {
     return rol === "conductor"
-      ? "/(conductor)/billetera"
+      ? "/conductor/billetera"
       : null;
   }
 
   // Pagos y movimientos económicos
   if (categoria === "pagos") {
     return rol === "conductor"
-      ? "/(conductor)/ganancias"
-      : "/(pasajero)/notificaciones";
+      ? "/conductor/ganancias"
+      : "/notificaciones";
   }
 
   // Seguridad y cambios de cuenta
   if (categoria === "cuenta") {
-    return rol === "conductor" 
-      ? "/(conductor)/cuenta"
-      : "/(pasajero)/(tabs)/cuenta";
+    return rol === "conductor"
+      ? "/conductor/cuenta"
+      : "/cuenta";
   }
 
   return null;

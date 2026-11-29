@@ -33,8 +33,12 @@ export function useViajeEnVivo(viajeId: string | null) {
         setViaje((prev) => {
           if (!prev) return data;
           if (!data) return null;
-          const fechaPrev = new Date(prev.finalizado_en ?? prev.aceptado_en ?? prev.creado_en ?? 0).getTime();
-          const fechaData = new Date(data.finalizado_en ?? data.aceptado_en ?? data.creado_en ?? 0).getTime();
+          const fechaPrev = new Date(
+            prev.actualizado_en ?? prev.finalizado_en ?? prev.aceptado_en ?? prev.creado_en ?? 0
+          ).getTime();
+          const fechaData = new Date(
+            data.actualizado_en ?? data.finalizado_en ?? data.aceptado_en ?? data.creado_en ?? 0
+          ).getTime();
           return fechaData >= fechaPrev ? data : prev;
         });
       } catch (err: unknown) {
@@ -66,8 +70,12 @@ export function useViajeEnVivo(viajeId: string | null) {
           const nuevo = payload.new as ViajeEnVivo;
           setViaje((prev) => {
             if (!prev) return nuevo;
-            const fechaPrev = new Date(prev.finalizado_en ?? prev.aceptado_en ?? prev.creado_en ?? 0).getTime();
-            const fechaNuevo = new Date(nuevo.finalizado_en ?? nuevo.aceptado_en ?? nuevo.creado_en ?? 0).getTime();
+            const fechaPrev = new Date(
+              prev.actualizado_en ?? prev.finalizado_en ?? prev.aceptado_en ?? prev.creado_en ?? 0
+            ).getTime();
+            const fechaNuevo = new Date(
+              nuevo.actualizado_en ?? nuevo.finalizado_en ?? nuevo.aceptado_en ?? nuevo.creado_en ?? 0
+            ).getTime();
             return fechaNuevo >= fechaPrev ? nuevo : prev;
           });
         }

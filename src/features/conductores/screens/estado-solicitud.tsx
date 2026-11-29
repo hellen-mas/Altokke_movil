@@ -1,8 +1,8 @@
 import { authService } from "@/features/autenticacion/services/authService";
 import {
+  conductorService,
   EstadoConductor,
   obtenerEstadoConductor,
-  conductorService,
 } from "@/features/conductores/services/conductorService";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,11 +14,11 @@ import {
   Alert,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { styles } from "./estado-solicitud.styles";
 
 type Icono = keyof typeof Ionicons.glyphMap;
 
@@ -27,7 +27,7 @@ const ESTADOS: Record<
   { 
     titulo: string; 
     descripcion: string; 
-    etiqueta: string;
+    etiqueta: string; 
     icono: Icono;
   }
 > = {
@@ -94,47 +94,25 @@ export default function EstadoSolicitudScreen() {
     }
   }, [error]);
 
+  const continuarComoConductor = async () => {
+    try {
+      setMarcandoAprobacion(true);
+      await conductorService.marcarPantallaAprobacionVista();
+      router.replace("/conductor/inicio");
+    } catch (err) {
+      console.error("Error al actualizar la solicitud:", err);
+      router.replace("/conductor/inicio");
+    } finally {
+      setMarcandoAprobacion(false);
+    }
+  };
+
   const cerrarSesion = async () => {
     try {
       await authService.cerrarSesion();
       router.replace("/login");
     } catch {
       Alert.alert("Error", "No se pudo cerrar la sesión.");
-    }
-  };
-
-  const continuarComoConductor = async () => {
-    if (marcandoAprobacion) return;
-
-    setMarcandoAprobacion(true);
-
-    try {
-      const resultado =
-        await conductorService.marcarPantallaAprobacionVista();
-
-      if (!resultado) {
-        Alert.alert(
-          "No se pudo completar la operación",
-          "No pudimos registrar que ya viste tu aprobación. Comprueba tu conexión e inténtalo nuevamente."
-        );
-
-        setMarcandoAprobacion(false);
-        return;
-      }
-
-      router.replace("/inicio");
-    } catch (error) {
-      console.error(
-        "Error al registrar la aprobación visualizada:",
-        error
-      );
-
-      Alert.alert(
-        "Error",
-        "Ocurrió un problema al activar tu acceso. Inténtalo nuevamente."
-      );
-
-      setMarcandoAprobacion(false);
     }
   };
 
@@ -231,8 +209,8 @@ export default function EstadoSolicitudScreen() {
 
                 <View style={styles.filaEstado}>
                   <Ionicons
-                    name="ellipse"
-                    size={11}
+                    name={configuracion.icono}
+                    size={20}
                     color={colorEstado}
                   />
 
@@ -346,101 +324,3 @@ export default function EstadoSolicitudScreen() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  pantalla: {
-    flex: 1,
-  },
-  scroll: {
-    flexGrow: 1,
-    paddingHorizontal: 26,
-    paddingTop: 22,
-    paddingBottom: 30,
-  },
-  marca: {
-    fontSize: 15,
-    fontWeight: "800",
-    letterSpacing: 2.5,
-  },
-  contenido: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingVertical: 50,
-  },
-  centro: {
-    alignItems: "center",
-    gap: 18,
-  },
-  iconoContenedor: {
-    width: 76,
-    height: 76,
-    borderRadius: 24,
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 28,
-  },
-  titulo: {
-    fontSize: 27,
-    lineHeight: 34,
-    fontWeight: "800",
-    letterSpacing: -0.7,
-    textAlign: "center",
-    marginBottom: 14,
-  },
-  descripcion: {
-    fontSize: 15,
-    lineHeight: 24,
-    textAlign: "center",
-    maxWidth: 330,
-  },
-  tarjeta: {
-    width: "100%",
-    borderWidth: 1,
-    borderRadius: 18,
-    paddingHorizontal: 20,
-    paddingVertical: 20,
-    marginTop: 36,
-  },
-  etiqueta: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-  },
-  filaEstado: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginTop: 12,
-  },
-  valorEstado: {
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  acciones: {
-    gap: 10,
-  },
-  botonPrincipal: {
-    minHeight: 56,
-    borderRadius: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    paddingHorizontal: 18,
-  },
-  textoPrincipal: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-  botonSecundario: {
-    minHeight: 48,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  textoSecundario: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-});
-

@@ -1,59 +1,16 @@
 
-import "jsr:@supabase/functions-js@^2.119.0/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
-interface Payload {
-  token_id?: unknown;
-  amount?: unknown;
-  order_id?: unknown;
-  device_session_id?: unknown;
-}
-
-interface OpenpayCharge {
-  id?: string;
-  status?: string;
-  amount?: number;
-  currency?: string;
-  order_id?: string;
-  error_message?: string | null;
-}
-
-interface OpenpayError {
-  error_code?: number;
-  description?: string;
-  category?: string;
-  http_code?: number;
-  error_message?: string;
-}
-
-function responder(
-  datos: Record<string, unknown>,
-  status = 200,
-): Response {
-  return Response.json(datos, {
-    status,
-    headers: corsHeaders,
-  });
-}
-
-function validarMonto(monto: unknown): monto is number {
-  if (typeof monto !== "number" || !Number.isFinite(monto)) {
-    return false;
-  }
-
-  return (
-    monto >= 1 &&
-    monto <= 99999 &&
-    Math.round(monto * 100) / 100 === monto
-  );
-}
+/// <reference path="../deno.d.ts" />
+import { createClient } from "@supabase/supabase-js";
+import {
+  consultarCargoOpenpay,
+  corsHeaders,
+  responder,
+  validarCamposPayload,
+  verificarConductorAutorizado,
+  type OpenpayCharge,
+  type OpenpayError,
+  type Payload,
+} from "./helpers.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -81,72 +38,26 @@ Deno.serve(async (req: Request) => {
   const privateKey = Deno.env.get("OPENPAY_PRIVATE_KEY");
 
   if (!supabaseUrl || !anonKey || !serviceKey) {
-    return responder({
-      ok: false,
-      error: "Configuración de Supabase incompleta.",
-    }, 500);
+    return responder({ ok: false, error: "Configuración de Supabase incompleta." }, 500);
   }
-
-  if (
-    !merchantId ||
-    !privateKey?.startsWith("sk_")
-  ) {
-    return responder({
-      ok: false,
-      error: "Configuración de Openpay incompleta.",
-    }, 500);
+  if (!merchantId || !privateKey?.startsWith("sk_")) {
+    return responder({ ok: false, error: "Configuración de Openpay incompleta." }, 500);
   }
-
   let payload: Payload;
-
   try {
     payload = await req.json();
   } catch {
-    return responder({
-      ok: false,
-      error: "Solicitud JSON inválida.",
-    }, 400);
+    return responder({ ok: false, error: "Solicitud JSON inválida." }, 400);
   }
 
-  const { token_id, amount, order_id, device_session_id } = payload;
-
-  if (
-    typeof token_id !== "string" ||
-    token_id.length < 10 ||
-    token_id.length > 45
-  ) {
+  const validacion = validarCamposPayload(payload);
+  if (!validacion.valido || !validacion.token_id || !validacion.amount || !validacion.order_id || !validacion.device_session_id) {
     return responder({
       ok: false,
-      error: "Token de Openpay inválido.",
+      error: validacion.error ?? "Datos inválidos.",
     }, 400);
   }
-
-  if (!validarMonto(amount)) {
-    return responder({
-      ok: false,
-      error: "El monto debe estar entre S/ 1.00 y S/ 99,999.00.",
-    }, 400);
-  }
-
-  if (
-    typeof order_id !== "string" ||
-    !/^[A-Za-z0-9_-]{10,100}$/.test(order_id)
-  ) {
-    return responder({
-      ok: false,
-      error: "Identificador de orden inválido.",
-    }, 400);
-  }
-
-  if (
-    typeof device_session_id !== "string" ||
-    device_session_id.length !== 32
-  ) {
-    return responder({
-      ok: false,
-      error: "Identificador de dispositivo inválido.",
-    }, 400);
-  }
+  const { token_id, amount, order_id, device_session_id } = validacion;
 
   // Openpay exige la IP del dispositivo para sus controles antifraude.
   // Se utiliza la IP recibida por el gateway, no una IP enviada en el JSON.
@@ -201,62 +112,11 @@ Deno.serve(async (req: Request) => {
       },
     );
 
-    // 3. Verificar rol, estado y datos del conductor.
-    const [usuarioResult, perfilResult] = await Promise.all([
-      supabaseAdmin
-        .from("usuarios")
-        .select("rol, nombre, apellidos, telefono, estado_cuenta")
-        .eq("id", user.id)
-        .maybeSingle(),
-
-      supabaseAdmin
-        .from("conductores_perfil")
-        .select("estado")
-        .eq("usuario_id", user.id)
-        .maybeSingle(),
-    ]);
-
-    if (usuarioResult.error || perfilResult.error) {
-      return responder({
-        ok: false,
-        error: "No se pudo verificar el perfil del conductor.",
-      }, 500);
+    const checkConductor = await verificarConductorAutorizado(supabaseAdmin, user.id, user.email);
+    if (!checkConductor.ok) {
+      return responder({ ok: false, error: checkConductor.error }, checkConductor.status);
     }
-
-    const usuario = usuarioResult.data;
-    const perfil = perfilResult.data;
-
-    if (
-      usuario?.rol !== "conductor" ||
-      usuario.estado_cuenta !== "activo" ||
-      String(perfil?.estado) !== "aprobado"
-    ) {
-      return responder({
-        ok: false,
-        error: "El conductor no está autorizado para recargar.",
-      }, 403);
-    }
-
-    if (
-      !user.email ||
-      !usuario.nombre ||
-      !usuario.apellidos ||
-      !usuario.telefono
-    ) {
-      return responder({
-        ok: false,
-        error: "Faltan datos del conductor para procesar el pago.",
-      }, 400);
-    }
-
-    const telefono = usuario.telefono.replace(/\D/g, "");
-
-    if (telefono.length < 7 || telefono.length > 15) {
-      return responder({
-        ok: false,
-        error: "El teléfono registrado no es válido.",
-      }, 400);
-    }
+    const { telefono, ...usuario } = checkConductor;
 
     // 4. Registrar el intento antes de llamar a Openpay.
     const { data: intento, error: intentoError } =
@@ -290,28 +150,7 @@ Deno.serve(async (req: Request) => {
       "X-Forwarded-For": deviceIp,
     };
 
-    // Consultar una orden previamente registrada.
-    const consultarCargo = async (): Promise<OpenpayCharge | null> => {
-      const response = await fetch(
-        `${baseUrl}/charges?order_id=${encodeURIComponent(order_id)}&limit=10`,
-        {
-          method: "GET",
-          headers,
-        },
-      );
-
-      if (!response.ok) return null;
-
-      const data: unknown = await response.json();
-
-      if (!Array.isArray(data)) return null;
-
-      return (
-        data.find(
-          (item: OpenpayCharge) => item.order_id === order_id,
-        ) ?? null
-      );
-    };
+    const consultarCargo = () => consultarCargoOpenpay(baseUrl, order_id, headers);
 
     let cargo: OpenpayCharge | null = null;
 
@@ -355,28 +194,21 @@ Deno.serve(async (req: Request) => {
     } else {
       // 6. Procesar el cargo en Openpay.
       try {
-        const chargeResponse = await fetch(
-          `${baseUrl}/charges`,
-          {
-            method: "POST",
-            headers,
-            body: JSON.stringify({
-              source_id: token_id,
-              method: "card",
-              amount: Number(amount.toFixed(2)),
-              currency: "PEN",
-              description: "Recarga de billetera ALTOKKE",
-              order_id,
-              device_session_id,
-              customer: {
-                name: usuario.nombre,
-                last_name: usuario.apellidos,
-                phone_number: telefono,
-                email: user.email,
-              },
-            }),
+        const chargeResponse = await fetch(`${baseUrl}/charges`, { method: "POST", signal: AbortSignal.timeout(10000), headers, body: JSON.stringify({
+          source_id: token_id,
+          method: "card",
+          amount: Number(amount.toFixed(2)),
+          currency: "PEN",
+          description: "Recarga de billetera ALTOKKE",
+          order_id,
+          device_session_id,
+          customer: {
+            name: usuario.nombre,
+            last_name: usuario.apellidos,
+            phone_number: telefono,
+            email: user.email,
           },
-        );
+        }) });
 
         const chargeData: unknown = await chargeResponse.json();
 
