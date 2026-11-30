@@ -26,6 +26,7 @@ interface TarjetaRutaYEstadoMapaProps {
   viajeActivoId: string | null;
   abriendoViaje: boolean;
   onIrADestino: () => void;
+  onEditarRecojo: () => void;
   onLimpiarDestino: () => void;
   onContinuarViaje: () => void;
 }
@@ -43,6 +44,7 @@ export function TarjetaRutaYEstadoMapa({
   viajeActivoId,
   abriendoViaje,
   onIrADestino,
+  onEditarRecojo,
   onLimpiarDestino,
   onContinuarViaje,
 }: TarjetaRutaYEstadoMapaProps) {
@@ -73,7 +75,7 @@ export function TarjetaRutaYEstadoMapa({
           </View>
 
           <Pressable
-            onPress={onIrADestino}
+            onPress={onEditarRecojo}
             disabled={bloqueandoSolicitud}
             hitSlop={8}
             accessibilityRole="button"

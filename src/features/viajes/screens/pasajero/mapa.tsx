@@ -2,16 +2,23 @@
 import { CabeceraPasajero } from "@/features/pasajeros/components/CabeceraPasajero";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { TarjetaRutaYEstadoMapa } from "@/features/viajes/components/TarjetaRutaYEstadoMapa";
-import { SeccionServiciosYDestinosMapa, type DestinoFrecuenteItem } from "@/features/viajes/components/SeccionServiciosYDestinosMapa";
+import {
+  MAX_DESTINOS_FRECUENTES,
+  SeccionDestinosFrecuentesMapa,
+  type DestinoFrecuenteItem,
+} from "@/features/viajes/components/SeccionDestinosFrecuentesMapa";
 import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
+import { ModalDivulgacionUbicacion } from "@/shared/components/ui/ModalDivulgacionUbicacion";
 import {
   CENTRO_BAGUA,
   ORIGEN_EJEMPLO,
 } from "@/features/viajes/constants/pasajero";
-import { useViajeStore, type TipoServicio } from "@/features/viajes/store/viajeStore";
+import { useOrigenActual } from "@/features/viajes/hooks/use-origen-actual";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
 import { useNombrePasajero } from "@/features/pasajeros/hooks/use-nombre-pasajero";
 import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
+import { pasajeroService } from "@/features/pasajeros/services/pasajeroService";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -26,15 +33,16 @@ export default function PantallaMapa() {
   const { userId } = useAuth();
   const { hayNoLeidas } = useNotificaciones();
   const nombre = useNombrePasajero();
-  const { perfil } = usePerfilPasajero();
+  const { perfil, recargar } = usePerfilPasajero();
+  const { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion } =
+    useOrigenActual();
 
   const tipoServicio = useViajeStore((s) => s.tipoServicio);
-  const setTipoServicio = useViajeStore((s) => s.setTipoServicio);
   const origen = useViajeStore((s) => s.origen);
   const destino = useViajeStore((s) => s.destino);
   const ubicacionActual = useViajeStore((s) => s.ubicacionActual);
   const errorUbicacion = useViajeStore((s) => s.errorUbicacion);
-  
+
   const setDestino = useViajeStore((s) => s.setDestino);
   const setOrigen = useViajeStore((s) => s.setOrigen);
   const setMetodoPago = useViajeStore((s) => s.setMetodoPago);
@@ -51,10 +59,8 @@ export default function PantallaMapa() {
     verificandoViajeActivo || abriendoViaje;
 
   const direccionOrigen = origenConfirmado
-    ? origen.detalle || origen.nombre
-    : ubicacionActual
-      ? "Ubicación GPS disponible"
-      : "Selecciona tu punto de recojo";
+    ? origen.nombre
+    : "Selecciona tu punto de recojo";
 
   const continuarViaje = async () => {
     if (!userId || !viajeActivoId || abriendoViaje || verificandoViajeActivo) {
@@ -171,23 +177,16 @@ export default function PantallaMapa() {
       );
     });
 
-    if (direccionesValidas.length > 0) {
-      return direccionesValidas.slice(0, 3).map((d) => ({
-        nombre: d.nombre,
-        detalle: d.direccion,
-        icono: (
-          (d.icono || "location").replace("-outline", "")
-        ) as keyof typeof Ionicons.glyphMap,
-        coordenadas: d.coordenadas!,
-        esGuardado: true,
-      }));
-    }
-    
-    return [
-      { nombre: "Casa", detalle: "Toca para agregar", icono: "home" as const, coordenadas: null, esGuardado: false },
-      { nombre: "Trabajo", detalle: "Toca para agregar", icono: "briefcase" as const, coordenadas: null, esGuardado: false },
-      { nombre: "Universidad", detalle: "Toca para agregar", icono: "school" as const, coordenadas: null, esGuardado: false },
-    ];
+    return direccionesValidas.slice(0, MAX_DESTINOS_FRECUENTES).map((d) => ({
+      id: d.id,
+      nombre: d.nombre,
+      detalle: d.direccion,
+      icono: (
+        (d.icono || "location").replace("-outline", "")
+      ) as keyof typeof Ionicons.glyphMap,
+      coordenadas: d.coordenadas!,
+      esGuardado: true,
+    }));
   }, [perfil]);
 
   const irADestino = () => {
@@ -201,21 +200,39 @@ export default function PantallaMapa() {
     router.push("/destino");
   };
 
-  const seleccionarServicio = (servicio: TipoServicio) => {
+  // El lápiz abre la pantalla de destino con el campo de recojo activo
+  const editarRecojo = () => {
     if (hayViajeActivo || bloqueandoSolicitud) return;
 
-    if (servicio === "reserva") {
-      Alert.alert(
-        "Servicio temporalmente no disponible",
-        "Por ahora puedes solicitar viajes inmediatos en modalidad Normal o Express."
-      );
-      return;
-    }
-
-    setTipoServicio(servicio);
+    router.push({ pathname: "/destino", params: { editar: "origen" } });
   };
 
-  const seleccionarDestinoFrecuente = (item: (typeof destinosFrecuentes)[number]) => {
+  const opcionesDestinoFrecuente = (item: DestinoFrecuenteItem) => {
+    if (hayViajeActivo || bloqueandoSolicitud) return;
+
+    Alert.alert(item.nombre, item.detalle, [
+      {
+        text: "Editar",
+        onPress: () => router.push("/cuenta/direcciones", { withAnchor: true }),
+      },
+      {
+        text: "Quitar",
+        style: "destructive",
+        onPress: async () => {
+          if (!userId) return;
+          try {
+            await pasajeroService.eliminarDireccion(userId, item.id);
+            await recargar();
+          } catch {
+            Alert.alert("Aviso", "No se pudo quitar el destino.");
+          }
+        },
+      },
+      { text: "Cancelar", style: "cancel" },
+    ]);
+  };
+
+  const seleccionarDestinoFrecuente = (item: DestinoFrecuenteItem) => {
     if (hayViajeActivo) {
       void continuarViaje();
       return;
@@ -224,7 +241,7 @@ export default function PantallaMapa() {
     if (bloqueandoSolicitud) return;
 
     if (!item.esGuardado || !item.coordenadas) {
-      router.push("/cuenta/direcciones");
+      router.push("/cuenta/direcciones", { withAnchor: true });
       return;
     }
 
@@ -267,10 +284,11 @@ export default function PantallaMapa() {
         <CabeceraPasajero
           titulo={nombre ? `Hola, ${nombre} !` : "Hola !"}
           subtitulo="¿A dónde te llevamos hoy?"
-          paddingInferior={12}
+          paddingInferior={4}
           hayNotificaciones={hayNoLeidas}
         />
 
+        {/* Origen, destino y viaje activo */}
         <TarjetaRutaYEstadoMapa
           colores={colores}
           direccionOrigen={direccionOrigen}
@@ -284,6 +302,7 @@ export default function PantallaMapa() {
           viajeActivoId={viajeActivoId}
           abriendoViaje={abriendoViaje}
           onIrADestino={irADestino}
+          onEditarRecojo={editarRecojo}
           onLimpiarDestino={() => setDestino(null)}
           onContinuarViaje={() => void continuarViaje()}
         />
@@ -309,71 +328,76 @@ export default function PantallaMapa() {
           />
         </View>
 
-        <SeccionServiciosYDestinosMapa
+        {/* Destinos frecuentes en burbujas */}
+        <SeccionDestinosFrecuentesMapa
           colores={colores}
-          tipoServicio={tipoServicio}
-          hayViajeActivo={hayViajeActivo}
           bloqueandoSolicitud={bloqueandoSolicitud}
           destinosFrecuentes={destinosFrecuentes}
-          onSeleccionarServicio={seleccionarServicio}
           onSeleccionarDestino={seleccionarDestinoFrecuente}
+          onOpcionesDestino={opcionesDestinoFrecuente}
         />
 
-          {/* Mensaje de seguridad */}
-          <View style={styles.seguridad}>
-            <View
-              style={[
-                styles.seguridadIcono,
-                { backgroundColor: colores.campo },
-              ]}
-            >
-              <Ionicons
-                name="shield-checkmark-outline"
-                size={23}
-                color={colores.exitoTexto}
-              />
-            </View>
-
-            <View style={styles.seguridadTextos}>
-              <Text
-                style={[
-                  styles.seguridadTitulo,
-                  { color: colores.texto },
-                ]}
-              >
-                Viaja con tranquilidad
-              </Text>
-
-              <Text
-                style={[
-                  styles.seguridadDetalle,
-                  { color: colores.secundario },
-                ]}
-              >
-                Revisa los datos de tu conductor antes de viajar.
-              </Text>
-            </View>
+        {/* Mensaje de seguridad */}
+        <View style={styles.seguridad}>
+          <View
+            style={[
+              styles.seguridadIcono,
+              { backgroundColor: colores.campo },
+            ]}
+          >
+            <Ionicons
+              name="shield-checkmark-outline"
+              size={23}
+              color={colores.exitoTexto}
+            />
           </View>
 
-          {/* Acción principal */}
-          <BotonPrincipal
-            titulo={
-              verificandoViajeActivo
-                ? "Verificando viajes..."
-                : hayViajeActivo
-                  ? "Continuar mi viaje"
-                  : "Solicitar mototaxi"
-            }
-            onPress={solicitarMototaxi}
-            cargando={
-              verificandoViajeActivo || abriendoViaje
-            }
-            disabled={bloqueandoSolicitud}
-            mostrarIcono={!bloqueandoSolicitud}
-            icono="arrow-forward"
-            estilo={styles.botonSolicitar}
-          />
+          <View style={styles.seguridadTextos}>
+            <Text
+              style={[
+                styles.seguridadTitulo,
+                { color: colores.texto },
+              ]}
+            >
+              Viaja con tranquilidad
+            </Text>
+
+            <Text
+              style={[
+                styles.seguridadDetalle,
+                { color: colores.secundario },
+              ]}
+            >
+              Revisa los datos de tu conductor antes de viajar.
+            </Text>
+          </View>
+        </View>
+
+        {/* Acción principal */}
+        <BotonPrincipal
+          titulo={
+            verificandoViajeActivo
+              ? "Verificando viajes..."
+              : hayViajeActivo
+                ? "Continuar mi viaje"
+                : "Solicitar mototaxi"
+          }
+          onPress={solicitarMototaxi}
+          cargando={
+            verificandoViajeActivo || abriendoViaje
+          }
+          disabled={bloqueandoSolicitud}
+          mostrarIcono={!bloqueandoSolicitud}
+          icono="arrow-forward"
+          estilo={styles.botonSolicitar}
+        />
       </ScrollView>
+
+      <ModalDivulgacionUbicacion
+        visible={mostrarDivulgacion}
+        onAceptar={aceptarDivulgacion}
+        onRechazar={rechazarDivulgacion}
+      />
     </View>
   );
 }

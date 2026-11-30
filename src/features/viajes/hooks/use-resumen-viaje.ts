@@ -1,11 +1,18 @@
-import type { PuntoMapa } from "@/features/viajes/types/tiposMapa";
 import { TipoServicio, useViaje } from "@/features/viajes/context/ViajeContext";
+import { useRutaReal } from "@/features/viajes/hooks/use-ruta-real";
 import { calcularMinutos, calcularTarifa, distanciaKm } from "@/features/viajes/utils/viaje";
 
 export type ServicioViaje = Exclude<TipoServicio, "reserva">;
 
 export function useResumenViaje() {
   const { origen, destino, tipoServicio, metodoPago } = useViaje();
+
+  // La ruta por las calles se pide antes del "return null": los hooks se llaman
+  // siempre, en el mismo orden, aunque todavía no haya destino.
+  const { ruta, esRespaldo: rutaEsRespaldo, cargando: cargandoRuta } = useRutaReal(
+    origen.coordenadas,
+    destino?.coordenadas
+  );
 
   if (!destino) return null;
 
@@ -14,15 +21,6 @@ export function useResumenViaje() {
 
   const coordenadasOrigen = origen.coordenadas;
   const kilometros = distanciaKm(coordenadasOrigen, destino.coordenadas);
-
-  const ruta: PuntoMapa[] = [
-    coordenadasOrigen,
-    { 
-      latitude: destino.coordenadas.latitude, 
-      longitude: coordenadasOrigen.longitude,
-    },
-    destino.coordenadas,
-  ];
 
   return {
     origen: coordenadasOrigen,
@@ -34,5 +32,7 @@ export function useResumenViaje() {
     tarifa: calcularTarifa(kilometros, servicio),
     minutos: calcularMinutos(kilometros, servicio),
     ruta,
+    rutaEsRespaldo,
+    cargandoRuta,
   };
 }

@@ -22,7 +22,6 @@ export const styles = StyleSheet.create({
   },
   contenido: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
   },
   buscando: {
     alignItems: "center",

@@ -35,6 +35,8 @@ export interface ContenidoViajeActivoProps {
   onReportarProblema?: () => void;
   formatearHora: (fecha: Date) => string;
   formatearSoles: (monto: number) => string;
+  // Espacio al final de la lista para que el botón fijo no tape el contenido.
+  espacioFinal: number;
 }
 
 export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
@@ -57,11 +59,12 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
   onReportarProblema,
   formatearHora,
   formatearSoles,
+  espacioFinal,
 }) => {
   return (
     <BottomSheetScrollView
       showsVerticalScrollIndicator={false}
-      contentContainerStyle={styles.contenido}
+      contentContainerStyle={[styles.contenido, { paddingBottom: espacioFinal }]}
     >
       {!conectado && (
         <View style={[styles.avisoSinConexion, { backgroundColor: colores.errorFondo }]}>
@@ -215,7 +218,6 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
 const styles = StyleSheet.create({
   contenido: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
   },
   avisoLlegada: {
     flexDirection: "row",

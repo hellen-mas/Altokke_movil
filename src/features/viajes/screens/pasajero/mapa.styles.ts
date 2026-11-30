@@ -4,27 +4,34 @@ export const styles = StyleSheet.create({
   pantalla: {
     flex: 1,
   },
+
   contenido: {
     paddingBottom: 28,
   },
+
+  // ORIGEN Y DESTINO
+
   tarjetaRuta: {
     marginHorizontal: 16,
-    marginTop: 14,
+    marginTop: 8,
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderRadius: 22,
   },
+
   filaOrigen: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 64,
+    minHeight: 50,
     gap: 10,
   },
+
   indicadorOrigen: {
     width: 24,
     alignItems: "center",
     justifyContent: "center",
   },
+
   puntoOrigen: {
     width: 11,
     height: 11,
@@ -32,46 +39,55 @@ export const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: "#FFFFFF",
   },
+
   textoOrigen: {
     flex: 1,
     gap: 4,
   },
+
   etiquetaUbicacion: {
     fontSize: 10,
     fontWeight: "700",
     letterSpacing: 0.8,
   },
+
   origenDetalle: {
     fontSize: 14,
     fontWeight: "600",
     lineHeight: 19,
   },
+
   botonEditar: {
     width: 40,
     height: 40,
     alignItems: "center",
     justifyContent: "center",
   },
+
   divisorRuta: {
     height: StyleSheet.hairlineWidth,
     marginLeft: 34,
   },
+
   filaDestino: {
-    minHeight: 62,
+    minHeight: 50,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
   },
+
   indicadorDestino: {
     width: 24,
     alignItems: "center",
     justifyContent: "center",
   },
+
   destinoTexto: {
     flex: 1,
     fontSize: 16,
     fontWeight: "600",
   },
+
   avisoUbicacion: {
     flexDirection: "row",
     alignItems: "center",
@@ -79,11 +95,15 @@ export const styles = StyleSheet.create({
     marginTop: 10,
     marginHorizontal: 20,
   },
+
   avisoTexto: {
     flex: 1,
     fontSize: 12,
     lineHeight: 17,
   },
+
+  // VIAJE ACTIVO
+
   viajeActivo: {
     minHeight: 72,
     flexDirection: "row",
@@ -95,99 +115,60 @@ export const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 18,
   },
+
   viajeActivoTextos: {
     flex: 1,
     gap: 4,
   },
+
   viajeActivoTitulo: {
     fontSize: 15,
     fontWeight: "700",
   },
+
   textoPequeno: {
     fontSize: 12,
   },
+
+  // MAPA
+
   seccionMapa: {
     marginTop: 16,
     marginHorizontal: 16,
   },
+
   mapa: {
-    height: 238,
+    height: 225,
     borderRadius: 20,
   },
-  encabezadoServicios: {
-    marginTop: 22,
-    marginHorizontal: 18,
-    gap: 4,
-  },
+
   seccionTitulo: {
     fontSize: 17,
     fontWeight: "800",
     letterSpacing: -0.35,
   },
+
   seccionDescripcion: {
     fontSize: 12,
     lineHeight: 18,
   },
-  servicios: {
-    flexDirection: "row",
-    gap: 9,
-    marginTop: 13,
-    marginHorizontal: 16,
-  },
-  servicio: {
-    flex: 1,
-    minHeight: 118,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderRadius: 18,
-  },
-  servicioIcono: {
-    minHeight: 30,
-    justifyContent: "center",
-    marginBottom: 3,
-  },
-  servicioTitulo: {
-    fontSize: 14,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  servicioDetalle: {
-    fontSize: 11,
-    textAlign: "center",
-  },
-  indicadorSeleccion: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-  },
-  etiquetaProximamente: {
-    position: "absolute",
-    top: 8,
-    right: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  textoProximamente: {
-    fontSize: 9,
-    fontWeight: "700",
-  },
+
+  // LUGARES
+
   encabezadoFrecuentes: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
-    marginTop: 27,
+    marginTop: 16,
     marginHorizontal: 18,
   },
+
   tituloFrecuentes: {
     flex: 1,
     gap: 4,
   },
+
   verTodos: {
     flexDirection: "row",
     alignItems: "center",
@@ -195,27 +176,31 @@ export const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingLeft: 8,
   },
+
   verTodosTexto: {
     fontSize: 13,
     fontWeight: "600",
   },
+
   frecuentes: {
-    flexDirection: "row",
-    gap: 9,
-    marginTop: 13,
+    flexGrow: 1,
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 20,
     marginHorizontal: 16,
   },
+
   frecuente: {
-    flex: 1,
-    minHeight: 116,
     alignItems: "center",
+    flexDirection: "row",
     justifyContent: "center",
-    gap: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 12,
-    borderRadius: 17,
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
   },
+
   frecuenteIcono: {
     width: 38,
     height: 38,
@@ -224,23 +209,28 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 2,
   },
+
   frecuenteNombre: {
-    fontSize: 13,
-    fontWeight: "700",
-    textAlign: "center",
+    fontSize: 14,
+    fontWeight: "600",
   },
+
   frecuenteDetalle: {
     fontSize: 10,
     textAlign: "center",
   },
+
+  // SEGURIDAD
+
   seguridad: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    marginTop: 22,
+    marginTop: 16,
     marginHorizontal: 18,
     paddingVertical: 12,
   },
+
   seguridadIcono: {
     width: 42,
     height: 42,
@@ -248,20 +238,26 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 14,
   },
+
   seguridadTextos: {
     flex: 1,
     gap: 3,
   },
+
   seguridadTitulo: {
     fontSize: 14,
     fontWeight: "700",
   },
+
   seguridadDetalle: {
     fontSize: 12,
     lineHeight: 17,
   },
+
+  // BOTÓN PRINCIPAL
+
   botonSolicitar: {
-    marginTop: 22,
+    marginTop: 16,
     marginHorizontal: 16,
     width: "auto",
     minHeight: 54,

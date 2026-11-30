@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import MapView, { Marker, Polyline } from "react-native-maps";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { IconoMototaxi } from "./IconoMototaxi";
 import type { MapaBaseProps } from "@/features/viajes/types/tiposMapa";
@@ -26,6 +27,13 @@ export function MapaGoogle({
   const mapaRef = useRef<MapView>(null);
   const [mapaCargado, setMapaCargado] = useState(false);
   const posicionPasajero = ubicacionActual ?? origen ?? centro;
+  const insets = useSafeAreaInsets();
+  // En iPhone el mapa de Apple ya suma solo la barra inferior del sistema;
+  // se resta para que el texto legal quede pegado al panel.
+  const margenMapa =
+    Platform.OS === "ios"
+      ? Math.max(margenInferior - insets.bottom, 0)
+      : margenInferior;
 
   // Timeout para detectar fallo de carga de Google Maps
   useEffect(() => {
@@ -81,7 +89,7 @@ export function MapaGoogle({
           longitudeDelta: ZOOM_INICIAL,
         }}
         // Sube el logo del mapa y centra el contenido en la parte que sí se ve
-        mapPadding={{ top: 0, left: 0, right: 0, bottom: margenInferior }}
+        mapPadding={{ top: 0, left: 0, right: 0, bottom: margenMapa }}
         scrollEnabled={interactivo}
         zoomEnabled={interactivo}
         rotateEnabled={false}

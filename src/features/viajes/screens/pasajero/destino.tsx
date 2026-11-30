@@ -13,7 +13,7 @@ import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajer
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { buscarLugares } from "@/features/viajes/services/geocodingService";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -31,7 +31,8 @@ import BottomSheet, {
   BottomSheetTextInput,
 } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { useOrigenActual } from "../../hooks/use-origen-actual";
 
 function normalizar(texto: string) {
   return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -51,130 +52,25 @@ function filtrarLugares(busqueda: string, listaBase: Lugar[]) {
 
 export default function PantallaDestino() {
   const { colores } = useAltokkeTheme();
+  // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
+  const [margenMapa, setMargenMapa] = useState(0);
+  // Parte de la lista escondida bajo la pantalla según la posición del panel.
+  const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { origen, setOrigen, destino, setDestino } = useViaje();
-  const origenInicialRef = useRef(origen.id);
   const { perfil } = usePerfilPasajero();
   const [busqueda, setBusqueda] = useState(destino?.nombre ?? "");
-  const [editandoOrigen, setEditandoOrigen] = useState(false);
+  const { editar } = useLocalSearchParams<{ editar?: string }>();
+  const [editandoOrigen, setEditandoOrigen] = useState(editar === "origen");
   const [busquedaOrigen, setBusquedaOrigen] = useState("");
   const [lugaresRemotos, setLugaresRemotos] = useState<Lugar[]>([]);
   const [buscandoRemoto, setBuscandoRemoto] = useState(false);
-  const [mostrarDivulgacionUbicacion, setMostrarDivulgacionUbicacion] = useState(false);
   const panelRef = useRef<BottomSheet>(null);
   const expandirPanel = () => {
-    panelRef.current?.snapToIndex(2);
+    panelRef.current?.snapToIndex(1);
   };
 
-  // lógica reutilizable de obtención de ubicación tras permiso concedido
-  const ejecutarObtencionUbicacion = async (activo: { current: boolean }) => {
-    try {
-      const ubicacion = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-
-      if (!activo.current) return;
-
-      const coordenadas = {
-        latitude: ubicacion.coords.latitude,
-        longitude: ubicacion.coords.longitude,
-      };
-
-      setOrigen((anterior) => 
-        anterior.id === ORIGEN_EJEMPLO.id
-          ? {
-              id: "ubicacion-actual",
-              nombre: "Ubicación actual",
-              detalle: "Obteniendo dirección...",
-              coordenadas,
-            }
-          : anterior
-      );
-
-      try {
-        const direcciones = await Location.reverseGeocodeAsync(coordenadas);
-        if (!activo.current) return;
-
-        const direccion = direcciones[0];
-
-        const calle = direccion?.street?.trim();
-        const numero = direccion?.streetNumber?.trim();
-        const ciudad = direccion?.city || direccion?.subregion || "Bagua";
-        const region = direccion?.region || "Amazonas";
-
-        const nombreDireccion = calle 
-          ? `${calle}${numero ? ` ${numero}` : ""}`
-          : direccion?.name || "Ubicación actual";
-
-        setOrigen((anterior) =>
-          anterior.id === "ubicacion-actual" &&
-          anterior.coordenadas.latitude === coordenadas.latitude &&
-          anterior.coordenadas.longitude === coordenadas.longitude
-            ? {
-                ...anterior,
-                nombre: nombreDireccion,
-                detalle: `${ciudad}, ${region}`,
-              }
-            : anterior
-        );
-      } catch (error) {
-        console.warn("Error de geocodificación:", error);
-        if (!activo.current) return;
-
-        setOrigen((anterior) =>
-          anterior.id === "ubicacion-actual"
-            ? {
-                ...anterior,
-                detalle: "Coordenadas GPS obtenidas",
-              }
-            : anterior
-        );
-      }
-    } catch (error) {
-      console.warn("No se pudo obtener la ubicación GPS:", error);
-    }
-  };
-
-  // callback que se ejecuta al aceptar la divulgación prominente
-  const handleAceptarDivulgacion = async () => {
-    setMostrarDivulgacionUbicacion(false);
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status === "granted") {
-        await ejecutarObtencionUbicacion({ current: true });
-      }
-    } catch (e) {
-      console.warn("Error tras divulgación de ubicación:", e);
-    }
-  };
-
-  // verifica permisos previos; si ya están concedidos, obtiene ubicación directamente;
-  // si no, muestra Prominent Disclosure antes del diálogo nativo del SO
-  useEffect(() => {
-    if (origenInicialRef.current !== ORIGEN_EJEMPLO.id) return;
-
-    const activo = { current: true };
-
-    const verificarYObtener = async () => {
-      try {
-        const { status } = await Location.getForegroundPermissionsAsync();
-        if (!activo.current) return;
-        if (status === "granted") {
-          await ejecutarObtencionUbicacion(activo);
-        } else {
-          setMostrarDivulgacionUbicacion(true);
-        }
-      } catch (error) {
-        console.warn("Error al comprobar permisos de ubicación:", error);
-      }
-    };
-
-    void verificarYObtener();
-
-    return () => {
-      activo.current = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ejecutarObtencionUbicacion usa setOrigen que ya está en deps
-  }, [setOrigen]);
+  const { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion } =
+    useOrigenActual();
 
   const listaLugares = useMemo(() => {
     const guardadas: Lugar[] = (
@@ -425,7 +321,7 @@ export default function PantallaDestino() {
           centro={origen.coordenadas}
           origen={origen.coordenadas}
           destino={destino?.coordenadas}
-          margenInferior={0}
+          margenInferior={margenMapa}
           style={{
             position: "absolute",
             top: 0,
@@ -440,8 +336,9 @@ export default function PantallaDestino() {
 
         {/* Panel deeslizable del mapa */}
         <PanelDeslizableViaje
+          alCambiarAlturaPanel={setMargenMapa}
+          alCambiarEspacioOculto={setEspacioOculto}
           referencia={panelRef}
-          posicionInicial={1}
           footer={destino && !editandoOrigen ? (
             <View style={[styles.pie, { backgroundColor: colores.superficie, borderTopColor: colores.linea }]}>
               <BotonPrincipal
@@ -459,7 +356,7 @@ export default function PantallaDestino() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[
               styles.contenidoPanel,
-              { paddingBottom: destino && !editandoOrigen ? 112 : 24 },
+              { paddingBottom: destino && !editandoOrigen ? ALTO_PIE_PANEL + espacioOculto : espacioOculto + 24 },
             ]}
           >
             <View style={styles.ayudaMapa}>
@@ -685,9 +582,9 @@ export default function PantallaDestino() {
       </View>
 
       <ModalDivulgacionUbicacion
-        visible={mostrarDivulgacionUbicacion}
-        onAceptar={handleAceptarDivulgacion}
-        onRechazar={() => setMostrarDivulgacionUbicacion(false)}
+        visible={mostrarDivulgacion}
+        onAceptar={aceptarDivulgacion}
+        onRechazar={rechazarDivulgacion}
       />
     </GestureHandlerRootView>
   );

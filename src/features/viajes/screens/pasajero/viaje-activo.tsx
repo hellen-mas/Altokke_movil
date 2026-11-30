@@ -1,5 +1,5 @@
 import { Redirect, router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
-import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { ContenidoViajeActivo } from "@/features/viajes/components/ContenidoViajeActivo";
@@ -22,7 +22,10 @@ import {
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useCancelarViaje } from "@/features/viajes/hooks/use-cancelar-viaje";
+import { useCancelacionConductor } from "@/features/viajes/hooks/useCancelacionConductor";
 import { useViajeEnVivo } from "@/features/viajes/hooks/use-viaje-en-vivo";
+import { usePuntoConLimite } from "@/features/viajes/hooks/use-punto-con-limite";
+import { useRutaReal } from "@/features/viajes/hooks/use-ruta-real";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
@@ -42,6 +45,9 @@ const ESTADOS_PROGRESO = [
   "finalizado",
 ];
 
+// Etapas en las que el conductor todavía va hacia el punto de recojo del pasajero
+const ETAPAS_HACIA_RECOJO = ["aceptado", "en_camino_origen", "esperando_pasajero"];
+
 const ETAPAS = ["Aceptado", "En camino", "Te espera", "En viaje", "Llegaste"];
 
 const SUBTITULOS_ETAPA = [
@@ -60,6 +66,10 @@ const REFRESCO_UBICACION_MS = 5000;
 
 export default function PantallaViajeActivo() {
   const { colores } = useAltokkeTheme();
+  // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
+  const [margenMapa, setMargenMapa] = useState(0);
+  // Parte de la lista escondida bajo la pantalla según la posición del panel.
+  const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { userId } = useAuth();
   const viajeActivoId = useViajeStore((s) => s.viajeActivoId);
   const verificandoViajeActivo = useViajeStore((s) => s.verificandoViajeActivo);
@@ -87,23 +97,41 @@ export default function PantallaViajeActivo() {
     confirmarCancelación,
   } = useCancelarViaje(estadoViaje);
 
-  // Si el conductor cancela el viaje, este regresa a 'buscando' con cancelado_por.
-  // IMPORTANTE: todos los hooks van ANTES del return temprano de abajo. Si este useEffect
-  // quedara después, al cancelar (resumen = null) React lanzaría "Rendered fewer hooks".
-  useEffect(() => {
-    if (viaje?.estado === "buscando" && viaje.cancelado_por) {
-      Alert.alert(
-        "Conductor canceló la carrera",
-        `El conductor no pudo continuar: "${viaje.motivo_cancelacion || "Problemas en ruta"}". Se ha reabierto la búsqueda de otro mototaxi.`,
-        [
-          {
-            text: "Ver búsqueda",
-            onPress: () => router.replace("/buscando-conductor"),
-          },
-        ]
-      );
-    }
-  }, [viaje?.estado, viaje?.cancelado_por, viaje?.motivo_cancelacion]);
+  // Si el conductor cancela, el viaje vuelve a 'buscando'. El hook de Juan lo detecta en
+  // vivo y también al abrir la app (si pasó con la app cerrada), y avisa una sola vez.
+  // IMPORTANTE: todos los hooks van ANTES del return temprano de abajo; si no, al cancelar
+  // (resumen = null) React lanzaría "Rendered fewer hooks".
+  useCancelacionConductor(viajeActivoId, ({ motivo }) => {
+    Alert.alert(
+      "Conductor canceló la carrera",
+      `El conductor no pudo continuar: "${motivo}". Se ha reabierto la búsqueda de otro mototaxi.`,
+      [
+        {
+          text: "Ver búsqueda",
+          onPress: () => router.replace("/buscando-conductor"),
+        },
+      ]
+    );
+  });
+
+  // Posición real del conductor (si la está enviando).
+  const ubicacionReal =
+    conductor?.lat != null && conductor?.lng != null
+      ? { latitude: conductor.lat, longitude: conductor.lng }
+      : null;
+
+  // Tramo restante (P-06): del conductor al punto de recojo mientras va a buscar al
+  // pasajero, y del conductor al destino durante el viaje. La posición se limita
+  // (50 m y 15 s) para no consultar OSRM con cada actualización del GPS.
+  const anclaConductor = usePuntoConLimite(terminado ? null : ubicacionReal);
+  const yendoAlRecojo = ETAPAS_HACIA_RECOJO.includes(estadoViaje);
+  const objetivoConductor = yendoAlRecojo
+    ? resumen?.origen
+    : resumen?.destino.coordenadas;
+  const { ruta: rutaRestante } = useRutaReal(
+    anclaConductor,
+    terminado ? null : objetivoConductor
+  );
 
   // Si se está verificando o rehidratando el viaje activo, mostrar skeleton de carga
   if (!resumen) {
@@ -122,11 +150,11 @@ export default function PantallaViajeActivo() {
 
   const { origen, origenLugar, destino, tarifa, minutos, ruta } = resumen;
 
+  // Con posición real se dibuja solo lo que falta recorrer; si no, la ruta completa.
+  const rutaMapa =
+    anclaConductor && !terminado && rutaRestante.length >= 2 ? rutaRestante : ruta;
+
   // Si el conductor envía su ubicación se usa esa; si no, una posición aproximada sobre la ruta
-  const ubicacionReal =
-    conductor?.lat != null && conductor?.lng != null
-      ? { latitude: conductor.lat, longitude: conductor.lng }
-      : null;
   const posicionMoto =
     ubicacionReal ?? interpolarRuta(ruta, AVANCE_POR_ETAPA[etapa]);
 
@@ -209,9 +237,9 @@ export default function PantallaViajeActivo() {
           centro={CENTRO_BAGUA}
           origen={origen}
           destino={destino.coordenadas}
-          ruta={ruta}
+          ruta={rutaMapa}
           conductores={[posicionMoto]}
-          margenInferior={0}
+          margenInferior={margenMapa}
           style={styles.mapaCompleto}
         />
 
@@ -228,8 +256,8 @@ export default function PantallaViajeActivo() {
         </View>
 
         <PanelDeslizableViaje
-          posiciones={["30%", "65%", "90%"]}
-          posicionInicial={1}
+          alCambiarAlturaPanel={setMargenMapa}
+          alCambiarEspacioOculto={setEspacioOculto}
           footer={
             terminado ? (
               <View style={styles.pieFijo}>
@@ -242,6 +270,7 @@ export default function PantallaViajeActivo() {
           }
         >
           <ContenidoViajeActivo
+            espacioFinal={ALTO_PIE_PANEL + espacioOculto}
             conectado={conectado}
             terminado={terminado}
             ubicacionReal={Boolean(ubicacionReal)}
