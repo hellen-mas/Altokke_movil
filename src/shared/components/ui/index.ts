@@ -1,3 +1,4 @@
+export * from "./AvatarPerfil";
 export * from "./AvisoInformativo";
 export * from "./AvisoLegalTerminos";
 export * from "./BarraSuperiorNavegacion";
