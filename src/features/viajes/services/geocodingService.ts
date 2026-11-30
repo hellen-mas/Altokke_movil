@@ -6,7 +6,7 @@ export interface DireccionGeocodificada {
   coordenadas: { lat: number; lon: number };
 }
 
-const USER_AGENT = "AltokkeMovil-Bagua/1.0 (contacto@altokke.pe)";
+const USER_AGENT = "AltokkeMovil/1.0 (contacto@altokke.pe)";
 
 type PhotonLugar = {
   geometry?: { coordinates?: number[] };
@@ -17,6 +17,7 @@ type PhotonLugar = {
     district?: string;
     suburb?: string;
     city?: string;
+    state?: string;
   };
 };
 
@@ -27,6 +28,8 @@ type LugarNominatim = {
   lat?: string;
   lon?: string;
 };
+
+type UbicacionBusqueda = { latitude: number; longitude: number };
 
 // Caché en memoria para evitar saturar peticiones en sitios frecuentes
 const geocodeCache = new Map<string, DireccionGeocodificada>();
@@ -61,12 +64,13 @@ export async function obtenerDireccionInversa(
       if (data?.features && data.features.length > 0) {
         const props = data.features[0].properties || {};
         const calle = props.street || props.name || "Calle sin nombre";
-        const barrio = props.district || props.suburb || "Bagua";
+        const ciudad = props.city || props.state || "";
+        const barrio = props.district || props.suburb || ciudad || "Zona sin nombre";
         const resultado: DireccionGeocodificada = {
           nombreLegible: `${calle}, ${barrio}`,
           calle,
           barrio,
-          ciudad: props.city || "Bagua",
+          ciudad,
           coordenadas: { lat, lon },
         };
         geocodeCache.set(claveCache, resultado);
@@ -96,13 +100,18 @@ export async function obtenerDireccionInversa(
     if (res.ok) {
       const data = await res.json();
       const addr = data.address || {};
-      const calle = addr.road || addr.pedestrian || addr.suburb || (data.display_name ? data.display_name.split(",")[0] : "Punto en Bagua");
-      const barrio = addr.neighbourhood || addr.suburb || "Bagua";
+      const ciudad =
+        addr.city || addr.town || addr.village || addr.municipality ||
+        addr.county || addr.state || addr.country || "";
+      const calle =
+        addr.road || addr.pedestrian || addr.suburb ||
+        (data.display_name ? data.display_name.split(",")[0] : "Ubicación sin calle");
+      const barrio = addr.neighbourhood || addr.suburb || ciudad || "Zona sin nombre";
       const resultado: DireccionGeocodificada = {
         nombreLegible: `${calle}, ${barrio}`,
-        calle: calle || "Bagua",
+        calle,
         barrio,
-        ciudad: addr.city || addr.town || "Bagua",
+        ciudad,
         coordenadas: { lat, lon },
       };
       geocodeCache.set(claveCache, resultado);
@@ -116,10 +125,10 @@ export async function obtenerDireccionInversa(
 
   // Fallback garantizado sin red
   return {
-    nombreLegible: `Punto GPS (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
+    nombreLegible: `Ubicación GPS (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
     calle: "Ubicación en mapa",
-    barrio: "Bagua",
-    ciudad: "Bagua",
+    barrio: "Zona sin nombre",
+    ciudad: "",
     coordenadas: { lat, lon },
   };
 }
@@ -135,20 +144,32 @@ export interface LugarBuscado {
 }
 
 /**
- * Búsqueda directa de lugares y direcciones para Bagua y alrededores.
- * Usa Photon Komoot (OSM) con sesgo a coordenadas de Bagua y fallback Nominatim.
+ * Busca lugares sin limitar el resultado a Bagua ni a un país concreto.
+ * La ubicación actual solo se usa como preferencia en los resultados cercanos.
  */
-export async function buscarLugares(termino: string): Promise<LugarBuscado[]> {
+export async function buscarLugares(
+  termino: string,
+  ubicacion?: UbicacionBusqueda
+): Promise<LugarBuscado[]> {
   const query = termino.trim();
   if (!query || query.length < 2) return [];
 
-  // 1. Intento primario: Photon con sesgo de lat/lon hacia Bagua (-5.6397, -78.5311)
+  // 1. Photon ordena cerca de la ubicación actual, pero permite resultados globales.
   const controllerPhoton = new AbortController();
   const timeoutPhoton = setTimeout(() => controllerPhoton.abort(), 4000);
 
   try {
+    const parametrosPhoton = new URLSearchParams({ q: query, limit: "8" });
+    if (
+      ubicacion &&
+      Number.isFinite(ubicacion.latitude) &&
+      Number.isFinite(ubicacion.longitude)
+    ) {
+      parametrosPhoton.set("lat", String(ubicacion.latitude));
+      parametrosPhoton.set("lon", String(ubicacion.longitude));
+    }
     const res = await fetch(
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lat=-5.6397&lon=-78.5311&limit=8`,
+      `https://photon.komoot.io/api/?${parametrosPhoton.toString()}`,
       {
         headers: { Accept: "application/json" },
         signal: controllerPhoton.signal,
@@ -162,9 +183,9 @@ export async function buscarLugares(termino: string): Promise<LugarBuscado[]> {
           if (!Array.isArray(coords) || !Number.isFinite(coords[0]) || !Number.isFinite(coords[1])) return [];
           const props = f.properties || {};
           const nombre = props.name || props.street || query;
-          const detalle = [props.street, props.district || props.suburb, props.city || "Bagua"]
+          const detalle = [props.street, props.district || props.suburb, props.city || props.state]
             .filter(Boolean)
-            .join(", ") || "Bagua, Amazonas";
+            .join(", ") || "Ubicación seleccionada";
 
           return [{
             id: `photon-${props.osm_id || idx}-${coords[0]}`,
@@ -190,14 +211,27 @@ export async function buscarLugares(termino: string): Promise<LugarBuscado[]> {
   const timeoutNominatim = setTimeout(() => controllerNominatim.abort(), 4000);
 
   try {
-    const queryNominatim = query.toLowerCase().includes("bagua")
-      ? query
-      : `${query}, Bagua, Amazonas, Peru`;
+    const parametrosNominatim = new URLSearchParams({
+      format: "jsonv2",
+      q: query,
+      limit: "8",
+      addressdetails: "1",
+    });
+    if (
+      ubicacion &&
+      Number.isFinite(ubicacion.latitude) &&
+      Number.isFinite(ubicacion.longitude)
+    ) {
+      const delta = 0.25;
+      parametrosNominatim.set(
+        "viewbox",
+        `${ubicacion.longitude - delta},${ubicacion.latitude + delta},${ubicacion.longitude + delta},${ubicacion.latitude - delta}`
+      );
+      parametrosNominatim.set("bounded", "0");
+    }
 
     const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
-        queryNominatim
-      )}&limit=8&countrycodes=pe`,
+      `https://nominatim.openstreetmap.org/search?${parametrosNominatim.toString()}`,
       {
         headers: {
           "User-Agent": USER_AGENT,
@@ -212,7 +246,7 @@ export async function buscarLugares(termino: string): Promise<LugarBuscado[]> {
         return data.map((item, idx) => {
           const partes = (item.display_name || "").split(",");
           const nombre = item.name || partes[0]?.trim() || query;
-          const detalle = partes.slice(1, 4).join(",").trim() || "Bagua, Amazonas";
+          const detalle = partes.slice(1, 4).join(",").trim() || "Ubicación seleccionada";
 
           return {
             id: `nominatim-${item.place_id || idx}`,

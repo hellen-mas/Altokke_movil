@@ -105,18 +105,24 @@ export default function Seguridad() {
         onRequestClose={cerrarModal}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={styles.modalFondo}
         >
-          <View
-            style={[
-              styles.modalCaja,
-              {
-                backgroundColor: colores.superficie,
-                borderColor: colores.linea,
-              },
-            ]}
+          <ScrollView
+            contentContainerStyle={styles.modalScroll}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            showsVerticalScrollIndicator={false}
           >
+            <View
+              style={[
+                styles.modalCaja,
+                {
+                  backgroundColor: colores.superficie,
+                  borderColor: colores.linea,
+                },
+              ]}
+            >
             <View style={styles.modalCabecera}>
               <Text style={[styles.modalTitulo, { color: colores.texto }]}>
                 Cambiar contraseña
@@ -202,7 +208,8 @@ export default function Seguridad() {
                 </Text>
               )}
             </Pressable>
-          </View>
+            </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
     </View>
@@ -255,6 +262,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     gap: 15,
   },
+  modalScroll: { flexGrow: 1, justifyContent: "center", paddingVertical: 16 },
   modalCabecera: {
     flexDirection: "row",
     alignItems: "center",

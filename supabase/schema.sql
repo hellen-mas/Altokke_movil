@@ -731,7 +731,7 @@ $$;
 REVOKE ALL ON FUNCTION public.procesar_transaccion_billetera(UUID, public.tipo_transaccion, NUMERIC, UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.procesar_transaccion_billetera(UUID, public.tipo_transaccion, NUMERIC, UUID) TO service_role;
 
--- 19. Creación segura de viaje con bypass para revisores de tiendas
+-- 19. Creación segura de viaje con coordenadas geográficas válidas
 CREATE OR REPLACE FUNCTION public.solicitar_viaje(
     p_origen_texto TEXT,
     p_destino_texto TEXT,
@@ -756,8 +756,6 @@ DECLARE
     v_tarifa_maxima NUMERIC := 100.00;
     v_vuelto_estimado NUMERIC := NULL;
     v_viaje_existente UUID;
-    v_es_revisor BOOLEAN := false;
-    v_user_email TEXT;
 BEGIN
     v_pasajero_id := (SELECT auth.uid());
     IF v_pasajero_id IS NULL THEN
@@ -765,9 +763,10 @@ BEGIN
     END IF;
 
     -- Validar que la cuenta de usuario esté activa (no suspendida ni eliminada)
-    IF NOT EXISTS (
+    PERFORM 1 FROM public.pasajeros_perfil WHERE usuario_id = v_pasajero_id FOR UPDATE;
+    IF NOT FOUND OR NOT EXISTS (
         SELECT 1 FROM public.usuarios
-        WHERE id = v_pasajero_id AND estado_cuenta = 'activo'
+        WHERE id = v_pasajero_id AND rol = 'pasajero' AND estado_cuenta = 'activo'
     ) THEN
         RAISE EXCEPTION 'Tu cuenta de usuario no está activa o se encuentra suspendida o eliminada' USING ERRCODE = '42501';
     END IF;
@@ -776,40 +775,17 @@ BEGIN
         RAISE EXCEPTION 'Coordenadas geograficas no pueden ser nulas' USING ERRCODE = 'P0001';
     END IF;
 
+    IF p_origen_lat NOT BETWEEN -90 AND 90 OR p_destino_lat NOT BETWEEN -90 AND 90
+        OR p_origen_lng NOT BETWEEN -180 AND 180 OR p_destino_lng NOT BETWEEN -180 AND 180
+        OR nullif(trim(p_origen_texto), '') IS NULL OR nullif(trim(p_destino_texto), '') IS NULL
+        OR p_metodo_pago IS NULL OR p_metodo_pago NOT IN ('efectivo', 'yape', 'plin') THEN
+        RAISE EXCEPTION 'Origen, destino o método de pago inválido';
+    END IF;
+
     SELECT COALESCE(tarifa_minima, 3.00), COALESCE(tarifa_maxima, 100.00)
     INTO v_tarifa_minima, v_tarifa_maxima
     FROM public.configuracion_app
     WHERE id = 1;
-
-    SELECT email INTO v_user_email FROM auth.users WHERE id = v_pasajero_id;
-
-    -- Comprobación estricta de bypass contra configuracion_app o app_metadata (cero user_metadata manipulable)
-    SELECT COALESCE(
-      EXISTS (
-        SELECT 1
-        FROM public.configuracion_app cfg
-        WHERE cfg.id = 1
-          AND (
-            (v_user_email IS NOT NULL AND v_user_email = ANY(ARRAY(SELECT jsonb_array_elements_text(cfg.cuentas_revisoras))))
-            OR (COALESCE((SELECT auth.jwt() -> 'app_metadata' ->> 'es_revisor'), 'false'))::boolean = true
-            OR (v_user_email ILIKE '%@apple.com')
-            OR (v_user_email ILIKE '%@google.com')
-            OR (v_user_email ILIKE 'revisor%@altokke.pe')
-          )
-      ),
-      false
-    ) INTO v_es_revisor;
-
-    IF NOT v_es_revisor THEN
-        IF (p_origen_lat NOT BETWEEN -5.75 AND -5.50) OR (p_origen_lng NOT BETWEEN -78.60 AND -78.40) THEN
-            RAISE EXCEPTION 'Punto de recojo fuera del area de cobertura de Bagua' USING ERRCODE = 'P0001';
-        END IF;
-
-        IF (p_destino_lat NOT BETWEEN -5.75 AND -5.50) OR (p_destino_lng NOT BETWEEN -78.60 AND -78.40) THEN
-            RAISE EXCEPTION 'Destino fuera del area de cobertura de Bagua' USING ERRCODE = 'P0001';
-        END IF;
-    END IF;
-
     SELECT id INTO v_viaje_existente
     FROM public.viajes
     WHERE pasajero_id = v_pasajero_id
@@ -861,7 +837,8 @@ BEGIN
         v_pasajero_id, p_origen_texto, p_destino_texto,
         p_origen_lat, p_origen_lng, p_destino_lat, p_destino_lng,
         v_distancia_km, v_tarifa_calculada, p_metodo_pago,
-        p_paga_con, v_vuelto_estimado, 'buscando'::public.estado_viaje
+        CASE WHEN p_metodo_pago = 'efectivo' THEN p_paga_con END,
+        v_vuelto_estimado, 'buscando'::public.estado_viaje
     ) RETURNING id INTO v_viaje_id;
 
     RETURN jsonb_build_object(
@@ -869,11 +846,11 @@ BEGIN
         'viaje_id', v_viaje_id,
         'distancia_km', v_distancia_km,
         'tarifa_estimada', v_tarifa_calculada,
-        'vuelto_estimado', v_vuelto_estimado,
-        'modo_revisor', v_es_revisor
+        'vuelto_estimado', v_vuelto_estimado
     );
 END;
 $$;
+
 REVOKE ALL ON FUNCTION public.solicitar_viaje(TEXT, TEXT, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, NUMERIC) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.solicitar_viaje(TEXT, TEXT, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, NUMERIC) TO authenticated;
 

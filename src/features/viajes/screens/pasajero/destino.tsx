@@ -5,6 +5,7 @@ import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
 import { ModalDivulgacionUbicacion } from "@/shared/components/ui/ModalDivulgacionUbicacion";
 import {
   Lugar,
+  CENTRO_BAGUA,
   LUGARES_BAGUA,
   ORIGEN_EJEMPLO,
 } from "@/features/viajes/constants/pasajero";
@@ -36,6 +37,7 @@ import BottomSheet, {
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 import { useOrigenActual } from "../../hooks/use-origen-actual";
+import { distanciaKm } from "@/features/viajes/utils/viaje";
 
 function normalizar(texto: string) {
   return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -95,10 +97,15 @@ export default function PantallaDestino() {
         },
     }));
 
+    const mostrarLugaresBagua =
+      origen.id === ORIGEN_EJEMPLO.id ||
+      distanciaKm(origen.coordenadas, CENTRO_BAGUA) <= 35;
     const nombresExistentes = new Set(guardadas.map((g) => g.nombre.toLowerCase()));
-    const unicos = LUGARES_BAGUA.filter((l) => !nombresExistentes.has(l.nombre.toLowerCase()));
+    const unicos = (mostrarLugaresBagua ? LUGARES_BAGUA : []).filter(
+      (l) => !nombresExistentes.has(l.nombre.toLowerCase())
+    );
     return [...guardadas, ...unicos];
-  }, [perfil]);
+  }, [perfil, origen]);
 
   const textoABuscar = editandoOrigen ? busquedaOrigen : busqueda;
   const esTextoDestinoElegido = !editandoOrigen && destino !== null && destino.nombre === busqueda;
@@ -117,7 +124,7 @@ export default function PantallaDestino() {
     const temporizador = setTimeout(async () => {
       setBuscandoRemoto(true);
       try {
-        const encontrados = await buscarLugares(termino);
+        const encontrados = await buscarLugares(termino, origen.coordenadas);
         if (activo) {
           setLugaresRemotos(encontrados);
         }
@@ -136,7 +143,7 @@ export default function PantallaDestino() {
       activo = false;
       clearTimeout(temporizador);
     };
-  }, [textoABuscar, esTextoDestinoElegido]);
+  }, [textoABuscar, esTextoDestinoElegido, origen.coordenadas]);
 
   // Si ya hay un destino elegido, se muestra la lista completa para poder cambiarlo.
   // Si hay término de búsqueda, combina coincidencias locales con resultados geocodificados.

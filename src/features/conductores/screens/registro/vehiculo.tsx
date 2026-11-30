@@ -141,13 +141,13 @@ export default function VehiculoConductor() {
       <StatusBar style={esOscuro ? "light" : "dark"} />
       <KeyboardAvoidingView
         style={[styles.container, { backgroundColor: colores.fondo }]}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
           contentContainerStyle={[styles.scrollContent, { backgroundColor: colores.fondo }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets={true}
+          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
           keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         >
           <View style={styles.encabezado}>

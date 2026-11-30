@@ -35,7 +35,7 @@ export function ContenedorPantalla({
       ]}>
       <KeyboardAvoidingView
         style={estilos.vistaTeclado}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         {conScroll ? (
           <ScrollView
@@ -49,6 +49,8 @@ export function ContenedorPantalla({
               estiloContenedorContenido,
             ]}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
             showsVerticalScrollIndicator={false}
           >
             {children}

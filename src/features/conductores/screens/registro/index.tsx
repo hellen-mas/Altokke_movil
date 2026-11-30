@@ -104,8 +104,7 @@ export default function DatosPersonalesConductor() {
       <StatusBar style={esOscuro ? "light" : "dark"}/>
       <KeyboardAvoidingView
         style={[styles.container, { backgroundColor: colores.fondo }]}
-        // en Android con borde a borde el teclado ya no redimensiona la ventana
-        behavior="padding"
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
           contentContainerStyle={[styles.scrollContent, { backgroundColor: colores.fondo }]}
@@ -114,7 +113,7 @@ export default function DatosPersonalesConductor() {
           keyboardDismissMode={
             Platform.OS === "ios" ? "interactive" : "on-drag"
           }
-          automaticallyAdjustKeyboardInsets={true}
+          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         >
           <View style={styles.encabezado}>
             <EncabezadoPagina

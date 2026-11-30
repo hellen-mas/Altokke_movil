@@ -70,7 +70,7 @@ function traducirMensajeTexto(mensaje: string, fallback: string): string {
 
   // Excepciones lanzadas explícitamente desde PL/pgSQL
   if (m.includes("fuera del área de cobertura") || m.includes("cobertura en bagua")) {
-    return "La ubicación está fuera de la zona de servicio de Bagua.";
+    return "No se pudo usar una de las ubicaciones del viaje. Verifica el origen y el destino.";
   }
   if (m.includes("viaje no disponible") || m.includes("ya fue tomado")) {
     return "Esta solicitud de viaje ya no se encuentra disponible.";

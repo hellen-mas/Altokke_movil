@@ -3,8 +3,7 @@ import { supabase } from "@/shared/api/supabase";
 import { subirFotoAvatar } from "@/shared/utils/avatar";
 import { esTelefonoValido, sanitizarTelefono } from "@/shared/utils/validaciones";
 import * as AppleAuthentication from "expo-apple-authentication";
-import * as AuthSession from "expo-auth-session";
-import * as WebBrowser from "expo-web-browser";
+import { loginConGoogleOAuth } from "@/features/autenticacion/services/googleAuthService";
 
 export interface RegistroPasajeroInput {
   correo: string;
@@ -105,34 +104,7 @@ export const authService = {
   },
 
   async loginConGoogle() {
-    const redirectUrl = AuthSession.makeRedirectUri();
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: redirectUrl },
-    });
-    if (error) throw error;
-    if (!data?.url) throw new Error("No se pudo generar la URL de autenticación con Google.");
-
-    const res = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
-    if (res.type !== "success" || !res.url) return null;
-
-    const hashOrQuery = res.url.split("#")[1] || res.url.split("?")[1];
-    if (!hashOrQuery) return null;
-
-    const params = new URLSearchParams(hashOrQuery);
-    const access_token = params.get("access_token");
-    const refresh_token = params.get("refresh_token");
-    if (!access_token || !refresh_token) return null;
-
-    const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
-      access_token,
-      refresh_token,
-    });
-    
-    if (sessionError) throw sessionError;
-
-    const usuarioGoogle = sessionData?.session?.user;
-
+    const usuarioGoogle = await loginConGoogleOAuth();
     if (!usuarioGoogle) return null;
 
     await comprobarEstadoCuenta(usuarioGoogle.id);

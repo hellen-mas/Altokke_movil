@@ -27,7 +27,7 @@ function claveRuta(origen: CoordenadaPunto, destino: CoordenadaPunto) {
 }
 
 /**
- * Servicio de trazado de rutas viales reales para mototaxis en Bagua.
+ * Servicio de trazado de rutas viales reales para viajes.
  * Emplea OSRM público con reintento automático y fallback euclidiano resiliente.
  */
 export async function calcularRutaMototaxi(
@@ -74,10 +74,10 @@ export async function calcularRutaMototaxi(
     const distanciaMetros = Number(ruta.distance || 0);
     const distanciaKm = Number((distanciaMetros / 1000).toFixed(2));
 
-    // Calibración mototaxis en Bagua: 22 km/h promedio + 2 min espera
+    // Estimación base; se reemplaza por datos del servidor de rutas si se agregan.
     const duracionEstimadaMinutos = Math.max(3, Math.ceil(distanciaKm / (22 / 60)) + 2);
 
-    // Tarifa referencial de mototaxi en Bagua
+    // Tarifa referencial en soles por distancia recorrida.
     const tarifaSugeridaPen = distanciaKm <= 1.5
       ? 3.00
       : Number((3.00 + (distanciaKm - 1.5) * 1.50).toFixed(2));
@@ -114,12 +114,18 @@ export async function calcularRutaMototaxi(
   } catch (err) {
     console.warn("Fallo persistente al consultar OSRM, generando ruta de respaldo:", err);
 
-    // Fallback euclidiano seguro si el servidor público tiene micro-corte
+    // Distancia de gran círculo: el cálculo plano anterior distorsionaba
+    // las rutas lejos del ecuador, especialmente al comparar longitudes.
+    const aRadianes = (grados: number) => (grados * Math.PI) / 180;
+    const diferenciaLatitud = aRadianes(destino.latitude - origen.latitude);
+    const diferenciaLongitud = aRadianes(destino.longitude - origen.longitude);
+    const haversine =
+      Math.sin(diferenciaLatitud / 2) ** 2 +
+      Math.cos(aRadianes(origen.latitude)) *
+        Math.cos(aRadianes(destino.latitude)) *
+        Math.sin(diferenciaLongitud / 2) ** 2;
     const distAproxKm = Number(
-      (Math.sqrt(
-        Math.pow((destino.latitude - origen.latitude) * 111.0, 2) +
-        Math.pow((destino.longitude - origen.longitude) * 111.0, 2)
-      )).toFixed(2)
+      (2 * 6371 * Math.asin(Math.sqrt(Math.min(1, haversine)))).toFixed(2)
     );
 
     return {

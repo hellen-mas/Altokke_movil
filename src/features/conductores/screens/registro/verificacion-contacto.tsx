@@ -90,7 +90,7 @@ export default function VerificacionContactoConductor() {
 
       <KeyboardAvoidingView
         style={[styles.container, { backgroundColor: colores.fondo }]}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
           contentContainerStyle={[styles.scrollContent, { backgroundColor: colores.fondo }]}
@@ -101,7 +101,7 @@ export default function VerificacionContactoConductor() {
               : "on-drag"
           }
           showsVerticalScrollIndicator={false}
-          automaticallyAdjustKeyboardInsets={true}
+          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         >
           <View style={styles.encabezado}>
             <EncabezadoPagina

@@ -133,12 +133,14 @@ export default function IdentidadOficialConductor() {
             
             <KeyboardAvoidingView
                 style={[styles.container, { backgroundColor: colores.fondo }]}
-                behavior={Platform.OS === "ios" ? "padding" : undefined}
+                behavior={Platform.OS === "ios" ? "padding" : "height"}
             >
                 <ScrollView
                     contentContainerStyle={[styles.scrollContent, { backgroundColor: colores.fondo }]}
                     showsVerticalScrollIndicator={false}
                     keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+                    automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
                 >
                     <View style={styles.encabezado}>
                         <EncabezadoPagina

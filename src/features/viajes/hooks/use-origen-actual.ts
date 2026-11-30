@@ -47,7 +47,9 @@ export function useOrigenActual() {
 
                 setOrigen((anterior) =>
                     anterior.id === "ubicacion-actual" ? {
-                        ...anterior, nombre: dir.nombreLegible, detalle: dir.ciudad
+                        ...anterior,
+                        nombre: dir.nombreLegible,
+                        detalle: dir.ciudad || dir.barrio,
                     }
                     : anterior
                 );
