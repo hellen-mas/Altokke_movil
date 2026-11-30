@@ -1,5 +1,5 @@
 import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
-import { supabase } from "@/shared/api/supabase";
+import { invocarEdgeFunction } from "@/shared/api/supabase";
 import { BotonPrincipal } from "@/shared/components/ui";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,7 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FormularioReclamacion } from "./FormularioReclamacion";
 import { styles } from "./reclamaciones.styles";
 
-type TipoDocumento = "DNI" | "CE" | "RUC";
+type TipoDocumento = "DNI" | "CE" | "OTRO";
 type TipoReclamacion = "reclamo" | "queja";
 
 export default function PantallaLibroReclamaciones() {
@@ -89,41 +89,33 @@ export default function PantallaLibroReclamaciones() {
     setEnviando(true);
     try {
       const montoNumero = Number.parseFloat(montoReclamado) || 0;
-      const anio = new Date().getFullYear();
-      const sufijo = Math.floor(100000 + Math.random() * 900000);
-      const codigoCorrelativo = `REC-${anio}-${sufijo}`;
+      const respuesta = await invocarEdgeFunction<{ ok: boolean; codigo: string }>(
+        "registrar-reclamacion",
+        {
+          tipoReclamo: tipo,
+          nombreCompleto: nombreCompleto.trim(),
+          tipoDoc: tipoDocumento,
+          numDoc: numeroDocumento.trim(),
+          email: email.trim().toLowerCase(),
+          telefono: telefono.trim(),
+          direccion: direccion.trim(),
+          montoReclamado: montoNumero,
+          descripcionHechos: detalle.trim(),
+          pedidoConcreto: pedido.trim(),
+        },
+      );
 
-      const { error } = await supabase.from("reclamaciones_libro").insert({
-        codigo_correlativo: codigoCorrelativo,
-        tipo_bien: "Servicio de Intermediación Tecnológica en Mototaxi",
-        tipo_reclamo: tipo,
-        consumidor_nombre: nombreCompleto.trim(),
-        consumidor_tipo_doc: tipoDocumento,
-        consumidor_dni: numeroDocumento.trim(),
-        consumidor_email: email.trim().toLowerCase(),
-        consumidor_telefono: telefono.trim() || "No especificado",
-        consumidor_direccion: direccion.trim() || "No especificada",
-        monto_reclamado: montoNumero,
-        descripcion_hechos: detalle.trim(),
-        pedido_concreto: pedido.trim(),
-        estado: "pendiente",
-      });
-
-      if (error) {
-        console.error("Error al registrar reclamación:", error.message);
-        Alert.alert(
-          "No se pudo registrar",
-          error.message || "No se pudo registrar la reclamación.",
-        );
-        return;
+      if (!respuesta.ok || !respuesta.codigo) {
+        throw new Error("El servidor no generó el código de la reclamación.");
       }
-
-      setCodigoGenerado(codigoCorrelativo);
+      setCodigoGenerado(respuesta.codigo);
     } catch (err: unknown) {
       console.error("Error de conectividad en reclamaciones:", err);
       Alert.alert(
         "No se pudo registrar",
-        "Revisa tu conexión e inténtalo nuevamente.",
+        err instanceof Error
+          ? err.message
+          : "Revisa tu conexión e inténtalo nuevamente.",
       );
     } finally {
       setEnviando(false);

@@ -11,7 +11,6 @@ export type TipoDocumento =
   | "LICENCIA"
   | "SOAT"
   | "ANTECEDENTES"
-  | "TARJETA_PROPIEDAD"
   | "FOTO_VEHICULO"
   | "DOCUMENTO_ADICIONAL";
 

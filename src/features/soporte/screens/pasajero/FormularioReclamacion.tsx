@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { styles } from "./reclamaciones.styles";
 
-type TipoDocumento = "DNI" | "CE" | "RUC";
+type TipoDocumento = "DNI" | "CE" | "OTRO";
 type TipoReclamacion = "reclamo" | "queja";
 
 interface FormularioReclamacionProps {
@@ -218,10 +218,10 @@ export function FormularioReclamacion({
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setTipoDocumento("RUC")}
+                onPress={() => setTipoDocumento("OTRO")}
                 style={[
                   styles.opcionDoc,
-                  tipoDocumento === "RUC" && {
+                  tipoDocumento === "OTRO" && {
                     backgroundColor: colores.primario,
                   },
                 ]}
@@ -231,13 +231,13 @@ export function FormularioReclamacion({
                     styles.textoDoc,
                     {
                       color:
-                        tipoDocumento === "RUC"
+                        tipoDocumento === "OTRO"
                           ? colores.textoBoton
                           : colores.secundario,
                     },
                   ]}
                 >
-                  RUC
+                  Otro
                 </Text>
               </Pressable>
             </View>

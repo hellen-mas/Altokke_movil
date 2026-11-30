@@ -39,10 +39,11 @@ DO $$ BEGIN
     'LICENCIA',
     'SOAT',
     'ANTECEDENTES',
-    'TARJETA_PROPIEDAD',
     'DNI_FRONTAL',
     'DNI_POSTERIOR',
-    'SELFIE'
+    'SELFIE',
+    'FOTO_VEHICULO',
+    'DOCUMENTO_ADICIONAL'
   );
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 

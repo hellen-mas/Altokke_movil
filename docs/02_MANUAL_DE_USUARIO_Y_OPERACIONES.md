@@ -79,8 +79,8 @@ El conductor es el socio estratégico de Altokke. La aplicación de conductor es
 
 ```mermaid
 graph TD
-    C1["1. Registro de Conductor\n(DNI, Celular y Correo)"] --> C2["2. Ficha Técnica de la Mototaxi\n(Placa, Marca, Color y Año)"]
-    C2 --> C3["3. Subida de Documentos Obligatorios\n(SOAT, Brevete, Tarjeta Propiedad, Antecedentes)"]
+    C1["1. Registro de Conductor\n(DNI, Celular y Correo)"] --> C2["2. Ficha Técnica de la Mototaxi\n(Placa, Marca, Modelo, Color, Año y Capacidad)"]
+    C2 --> C3["3. Subida de Documentos Obligatorios\n(DNI, Selfie con documento, Licencia, SOAT y Antecedentes)"]
     C3 --> C4["4. Verificación de Foto con IA Sightengine\n(Revisión de seguridad)"]
     C4 --> C5["5. Estado: Pendiente de Aprobación\n(Revisión administrativa)"]
     C5 --> C6["6. Aprobación y Modo 'Disponible'\n(Empezar a recibir carreras)"]
@@ -92,14 +92,11 @@ graph TD
 2. Presiona **"Quiero ser Conductor Altokke"**.
 3. El proceso de registro consta de 4 etapas protegidas para que nunca pierdas tu avance si se apaga tu teléfono:
    * **Etapa 1: Datos Personales**: Ingresa tu DNI (se autovalidará en RENIEC), tu número de teléfono y tu correo electrónico.
-   * **Etapa 2: Datos de la Mototaxi**: Escribe la placa oficial de tu vehículo, marca (ej. Bajaj, TVS, Wanxin, Zongshen), color predominante y año de fabricación.
+   * **Etapa 2: Datos de la Mototaxi**: Escribe la placa oficial, marca, modelo, color predominante, año de fabricación y capacidad.
    * **Etapa 3: Foto de Perfil**: Tómate una foto clara donde se vea tu rostro sin gorra ni lentes oscuros.
      * *Validación por Inteligencia Artificial*: La foto es analizada al instante por el motor Sightengine en la nube para asegurar que cumple con los estándares comunitarios.
-   * **Etapa 4: Documentos Legales Obligatorios**:
-     * Foto o PDF del **Brevete (Licencia de Conducir Clase B-IIc)**.
-     * Foto o PDF del **SOAT vigente** (físico o electrónico de La Positiva, Rímac, etc.).
-     * Foto de la **Tarjeta de Identificación Vehicular (Tarjeta de Propiedad)**.
-     * Certificado de **Antecedentes Policiales** (opcional para acelerar la aprobación prioritaria).
+   * **Etapa de identidad**: Foto del DNI por delante y por detrás, y una selfie sosteniendo el documento.
+   * **Etapa de documentos**: Licencia de conducir, SOAT y certificado de antecedentes. Se aceptan imágenes o PDF para estos documentos.
 
 ### Paso 2: Estados de la Cuenta del Conductor
 Una vez completada la solicitud, tu perfil entra en uno de estos estados:

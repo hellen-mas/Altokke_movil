@@ -27,9 +27,6 @@ interface AdjuntosRegistroConductor {
   licenciaConducir?: DocumentoAdjunto | null;
   soat?: DocumentoAdjunto | null;
   antecedentesPenales?: DocumentoAdjunto | null;
-  tarjetaPropiedad?: DocumentoAdjunto | null;
-  fotoVehiculo?: DocumentoAdjunto | null;
-  documentoAdicional?: DocumentoAdjunto | null;
 }
 
 export interface DatosRegistroConductor extends AdjuntosRegistroConductor {
@@ -151,9 +148,6 @@ export const registroConductorService = {
       { tipo: "LICENCIA", adjunto: archivos.licenciaConducir },
       { tipo: "SOAT", adjunto: archivos.soat },
       { tipo: "ANTECEDENTES", adjunto: archivos.antecedentesPenales },
-      { tipo: "TARJETA_PROPIEDAD", adjunto: archivos.tarjetaPropiedad },
-      { tipo: "FOTO_VEHICULO", adjunto: archivos.fotoVehiculo },
-      { tipo: "DOCUMENTO_ADICIONAL", adjunto: archivos.documentoAdicional },
     ];
 
     const loteParaSubir: DocumentoParaSubir[] = [];
@@ -183,7 +177,20 @@ export const registroConductorService = {
       throw new Error(`No se pudo verificar el vehículo: ${errorConsulta.message}`);
     }
 
-    if (existente) return;
+    if (existente) {
+      const { error: errorActualizacion } = await supabase.from("vehiculos").update({
+        marca: vehiculo.marca.trim(),
+        modelo: vehiculo.modelo.trim(),
+        anio: Number(vehiculo.anio),
+        color: vehiculo.color.trim(),
+        capacidad: Number(vehiculo.capacidad),
+      }).eq("id", existente.id).eq("conductor_id", usuarioId);
+
+      if (errorActualizacion) {
+        throw new Error(`No se pudo actualizar la información del vehículo: ${errorActualizacion.message}`);
+      }
+      return;
+    }
 
     const { error } = await supabase.from("vehiculos").insert({
       conductor_id: usuarioId,
@@ -203,7 +210,7 @@ export const registroConductorService = {
 
   async completarRegistroConductor(datos: DatosRegistroConductor): Promise<string> {
     if (![datos.dniFrente, datos.dniReverso, datos.selfie, datos.licenciaConducir,
-      datos.soat, datos.antecedentesPenales, datos.tarjetaPropiedad].every(Boolean)) {
+      datos.soat, datos.antecedentesPenales].every(Boolean)) {
       throw new Error("Completa todos los documentos requeridos antes de enviar la solicitud.");
     }
     const usuarioId = await this.asegurarSesionConductor(datos.correo, datos.contrasena, {

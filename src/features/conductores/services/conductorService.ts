@@ -128,8 +128,7 @@ export const conductorService = {
       const vData = vRes.data;
       const docsMap: Record<string, { estado: string }> = {
         dni: { estado: "PENDIENTE" }, licencia: { estado: "PENDIENTE" },
-        soat: { estado: "PENDIENTE" }, tarjetaPropiedad: { estado: "PENDIENTE" },
-        antecedentesPenales: { estado: "PENDIENTE" },
+        soat: { estado: "PENDIENTE" }, antecedentesPenales: { estado: "PENDIENTE" },
       };
       for (const doc of dRes.data || []) {
         const t = (doc.tipo || "").toUpperCase();
@@ -137,7 +136,6 @@ export const conductorService = {
         if (t.includes("DNI")) docsMap.dni = { estado: est };
         else if (t.includes("LICENCIA")) docsMap.licencia = { estado: est };
         else if (t.includes("SOAT")) docsMap.soat = { estado: est };
-        else if (t.includes("PROPIEDAD")) docsMap.tarjetaPropiedad = { estado: est };
         else if (t.includes("ANTECEDENTES")) docsMap.antecedentesPenales = { estado: est };
       }
 

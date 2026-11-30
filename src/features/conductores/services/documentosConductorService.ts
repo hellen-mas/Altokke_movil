@@ -16,7 +16,6 @@ export const ETIQUETAS_DOCUMENTOS: Record<TipoDocumento, string> = {
     LICENCIA: "Licencia de conducir",
     SOAT: "SOAT",
     ANTECEDENTES: "Antecedentes penales",
-    TARJETA_PROPIEDAD: "Tarjeta de propiedad",
     FOTO_VEHICULO: "Foto del vehículo",
     DOCUMENTO_ADICIONAL: "Documento adicional",
 };

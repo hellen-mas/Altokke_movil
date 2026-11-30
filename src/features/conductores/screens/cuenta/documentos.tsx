@@ -24,7 +24,6 @@ import { AvisoInformativo } from "@/shared/components/ui";
 
 const TIPOS_KYC: TipoDocumento[] = [
   "DNI_FRONTAL", "DNI_POSTERIOR", "SELFIE", "LICENCIA", "SOAT", "ANTECEDENTES",
-  "TARJETA_PROPIEDAD", "FOTO_VEHICULO", "DOCUMENTO_ADICIONAL",
 ];
 
 export default function DocumentosConductor() {
@@ -57,7 +56,7 @@ export default function DocumentosConductor() {
     operacionEnCurso.current = true;
     setSubiendo(tipo);
     try {
-      const soloImagen = ["DNI_FRONTAL", "DNI_POSTERIOR", "SELFIE", "FOTO_VEHICULO"].includes(tipo);
+      const soloImagen = ["DNI_FRONTAL", "DNI_POSTERIOR", "SELFIE"].includes(tipo);
       const archivo = await seleccionarDocumentoKyc(soloImagen);
       if (archivo) {
         await subirDocumento({ tipo, archivo });
@@ -298,7 +297,6 @@ export default function DocumentosConductor() {
                 onPress={() => void adjuntar(tipo)}>
                 <Text style={styles.itemTitulo}>
                   {subiendo === tipo ? "Enviando…" : ETIQUETAS_DOCUMENTOS[tipo]}
-                  {tipo === "FOTO_VEHICULO" || tipo === "DOCUMENTO_ADICIONAL" ? " (opcional)" : ""}
                 </Text>
               </Pressable>
             ))}

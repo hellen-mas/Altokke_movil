@@ -28,7 +28,6 @@ export default function VehiculoConductor() {
     placa, marca, modelo, anio, color, capacidad, confirmacionVeracidad, terminosCondiciones,
     nombre, apellidos, dni, correo, contrasena, telefono, foto,
     dniFrente, dniReverso, selfie, licenciaConducir, soat, antecedentesPenales,
-    tarjetaPropiedad, fotoVehiculo, documentoAdicional,
     actualizarFormulario, limpiarFormulario,
   } = useRegistroConductor();
 
@@ -98,9 +97,6 @@ export default function VehiculoConductor() {
         licenciaConducir,
         soat,
         antecedentesPenales,
-        tarjetaPropiedad,
-        fotoVehiculo,
-        documentoAdicional,
         vehiculo: {
           placa,
           marca,

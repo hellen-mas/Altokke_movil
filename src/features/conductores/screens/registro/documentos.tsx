@@ -24,9 +24,6 @@ const ARCHIVOS = [
     { campo: "licenciaConducir", nombre: "Licencia de conducir", icono: "id-card-outline", requerido: true },
     { campo: "soat", nombre: "SOAT", icono: "shield-checkmark-outline", requerido: true },
     { campo: "antecedentesPenales", nombre: "Antecedentes penales", icono: "document-text-outline", requerido: true },
-    { campo: "tarjetaPropiedad", nombre: "Tarjeta de propiedad", icono: "document-text-outline", requerido: true },
-    { campo: "fotoVehiculo", nombre: "Foto del vehículo (opcional)", icono: "camera-outline", requerido: false },
-    { campo: "documentoAdicional", nombre: "Documento adicional (opcional)", icono: "attach-outline", requerido: false },
 ] as const;
 const ARCHIVOS_REQUERIDOS = ARCHIVOS.filter((archivo) => archivo.requerido);
 
@@ -45,7 +42,7 @@ export default function DocumentosConductor() {
         setSeleccionando(true);
 
         try {
-            const documento = await seleccionarDocumentoKyc(campo === "fotoVehiculo");
+            const documento = await seleccionarDocumentoKyc();
             if (documento) formulario.actualizarFormulario({ [campo]: documento });
         } catch (error) {
             Alert.alert(

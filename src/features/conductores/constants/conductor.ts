@@ -47,9 +47,6 @@ export const CONDUCTOR_EJEMPLO = {
         soat: {
             estado: "VERIFICADO",
         },
-        tarjetaPropiedad: {
-            estado: "VERIFICADO",
-        },
         antecedentesPenales: {
             estado: "VERIFICADO",
         },

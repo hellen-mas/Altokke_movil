@@ -50,7 +50,6 @@ function crearPerfilInicial(userId: string | null, user: User | null): PerfilCon
       dni: { estado: "PENDIENTE" },
       licencia: { estado: "PENDIENTE" },
       soat: { estado: "PENDIENTE" },
-      tarjetaPropiedad: { estado: "PENDIENTE" },
       antecedentesPenales: { estado: "PENDIENTE" },
     },
     seguridad: {

@@ -964,7 +964,6 @@ export type Database = {
         | "LICENCIA"
         | "SOAT"
         | "ANTECEDENTES"
-        | "TARJETA_PROPIEDAD"
         | "FOTO_VEHICULO"
         | "DOCUMENTO_ADICIONAL"
       tipo_transaccion:
@@ -1122,7 +1121,6 @@ export const Constants = {
         "LICENCIA",
         "SOAT",
         "ANTECEDENTES",
-        "TARJETA_PROPIEDAD",
         "FOTO_VEHICULO",
         "DOCUMENTO_ADICIONAL",
       ],

@@ -87,14 +87,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
       p_ventana_segundos: 3600,
     });
 
-    if (!rlError && rlData && rlData.permitido === false) {
+    if (rlError || !rlData || typeof rlData.permitido !== "boolean") {
+      console.error("[RATE LIMIT DB ERROR]", rlError?.message || "Respuesta inválida");
+      return responder({ ok: false, error: "No se pudo validar el límite de solicitudes. Inténtalo más tarde." }, 503);
+    }
+
+    if (rlData.permitido === false) {
       return responder(
         { ok: false, error: "Has alcanzado el límite de 3 reclamaciones por hora desde esta dirección de red. Por favor intenta más tarde." },
         429
       );
     }
   } catch (errRateLimit) {
-    console.warn("[RATE LIMIT DB WARN]", errRateLimit);
+    console.error("[RATE LIMIT DB ERROR]", errRateLimit);
+    return responder({ ok: false, error: "No se pudo validar el límite de solicitudes. Inténtalo más tarde." }, 503);
   }
 
   // 5. Validación Cloudflare Turnstile condicional (solo si viene de web o si envía token explícito)
