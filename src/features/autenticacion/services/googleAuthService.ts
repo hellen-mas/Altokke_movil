@@ -4,7 +4,7 @@ import * as WebBrowser from "expo-web-browser";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Platform } from "react-native";
 
-const GOOGLE_CALLBACK_NATIVO = "altokkemovil://google-auth";
+const GOOGLE_CALLBACK_NATIVO = "altokkemovil:///google-auth";
 
 /** Abre Google OAuth y procesa el callback de vuelta al esquema nativo de Altokke. */
 export async function loginConGoogleOAuth() {

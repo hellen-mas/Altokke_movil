@@ -55,6 +55,12 @@ module.exports = ({ config }) => {
     plugins.push(buildPropertiesPlugin);
   }
 
+  // WorkManager se inicializa desde AndroidX Startup al abrir la app. Estas
+  // reglas conservan la clase Room que usa durante el arranque de la APK release.
+  if (!plugins.includes("./plugins/with-workmanager-proguard")) {
+    plugins.push("./plugins/with-workmanager-proguard");
+  }
+
   return {
     ...config,
 
