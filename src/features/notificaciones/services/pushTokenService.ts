@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
@@ -143,6 +144,11 @@ export async function registrarTokenPush(
 
     if (!projectId) {
         throw new Error("No se encontró el Project ID de EAS.");
+    }
+
+    // En Expo Go Android (SDK 53+) las notificaciones push remotas no están soportadas.
+    if (isRunningInExpoGo() && Platform.OS === "android") {
+        return null;
     }
 
     // Generamos el Expo Push Token.

@@ -11,7 +11,10 @@ import {
 import { useViaje } from "@/features/viajes/context/ViajeContext";
 import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import { buscarLugares } from "@/features/viajes/services/geocodingService";
+import {
+  buscarLugares,
+  obtenerDireccionInversa,
+} from "@/features/viajes/services/geocodingService";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -221,24 +224,33 @@ export default function PantallaDestino() {
             const obtenerNombreDireccion = async () => {
               try {
                 const direcciones =
-                  await Location.reverseGeocodeAsync(coordenadas);
+                  await Location.reverseGeocodeAsync(coordenadas).catch((error) => {
+                    console.warn("No se pudo resolver la dirección del punto:", error);
+                    return [];
+                  });
 
                 const direccion = direcciones[0];
-                if (!direccion) return;
-
-                const calle = direccion.street?.trim();
-                const numero = direccion.streetNumber?.trim();
-
+                const calle = direccion?.street?.trim();
+                const numero = direccion?.streetNumber?.trim();
+                const nombreNativo = calle
+                  ? `${calle}${numero ? ` ${numero}` : ""}`
+                  : direccion?.name?.trim();
+                const direccionAlternativa = nombreNativo
+                  ? null
+                  : await obtenerDireccionInversa(
+                      coordenadas.latitude,
+                      coordenadas.longitude
+                    );
                 const nombre =
-                  (calle
-                    ? `${calle}${numero ? ` ${numero}` : ""}`
-                    : direccion.name?.trim()) ||
+                  nombreNativo ||
+                  direccionAlternativa?.calle ||
                   "Punto seleccionado en el mapa";
-
                 const detalle =
-                  [direccion.city || direccion.subregion, direccion.region]
+                  direccionAlternativa?.nombreLegible ||
+                  [direccion?.city || direccion?.subregion, direccion?.region]
                     .filter(Boolean)
-                    .join(", ") || coordenadasTexto;
+                    .join(", ") ||
+                  coordenadasTexto;
 
                 const actualizarLugar = (anterior: Lugar): Lugar =>
                   anterior.id === lugarSeleccionado.id

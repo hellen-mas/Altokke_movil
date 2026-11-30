@@ -8,16 +8,17 @@ export const TAREA_RASTREO_GPS_CONDUCTOR = "ALTOKKE_RASTREO_GPS_CONDUCTOR";
 const CLAVE_CONDUCTOR_RASTREO = "@altokke:rastreo_conductor_id";
 
 let idConductorActivo: string | null = null;
+let operacionRastreo: Promise<unknown> = Promise.resolve();
 
 /**
  * Configura las referencias en memoria y persistencia para soportar Headless JS en Android.
  */
-export function configurarRastreoConductor(conductorId: string | null, _enViaje?: boolean) {
+async function configurarRastreoConductor(conductorId: string | null) {
   idConductorActivo = conductorId;
   if (conductorId) {
-    void AsyncStorage.setItem(CLAVE_CONDUCTOR_RASTREO, conductorId).catch(() => {});
+    await AsyncStorage.setItem(CLAVE_CONDUCTOR_RASTREO, conductorId);
   } else {
-    void AsyncStorage.removeItem(CLAVE_CONDUCTOR_RASTREO).catch(() => {});
+    await AsyncStorage.removeItem(CLAVE_CONDUCTOR_RASTREO);
   }
 }
 
@@ -25,7 +26,6 @@ async function resolverConductorActivo(): Promise<string | null> {
   if (idConductorActivo) return idConductorActivo;
   try {
     const guardado = await AsyncStorage.getItem(CLAVE_CONDUCTOR_RASTREO);
-    if (guardado) idConductorActivo = guardado;
     return guardado;
   } catch {
     return null;
@@ -62,19 +62,24 @@ if (!TaskManager.isTaskDefined(TAREA_RASTREO_GPS_CONDUCTOR)) {
 /**
  * Inicia el Foreground Service en Android / background updates en iOS durante un viaje activo.
  */
-export async function iniciarRastreoSegundoPlano(conductorId: string): Promise<boolean> {
-  if (!conductorId) return false;
-  configurarRastreoConductor(conductorId, true);
+export function iniciarRastreoSegundoPlano(conductorId: string): Promise<boolean> {
+  const inicio = operacionRastreo.then(() => iniciarTarea(conductorId));
+  operacionRastreo = inicio;
+  return inicio;
+}
 
+async function iniciarTarea(conductorId: string): Promise<boolean> {
   try {
-    const estaRegistrada = await TaskManager.isTaskRegisteredAsync(TAREA_RASTREO_GPS_CONDUCTOR);
-    if (estaRegistrada) return true;
 
     const { status } = await Location.getForegroundPermissionsAsync();
     if (status !== Location.PermissionStatus.GRANTED) {
       const req = await Location.requestForegroundPermissionsAsync();
       if (req.status !== Location.PermissionStatus.GRANTED) return false;
     }
+
+    if (!(await TaskManager.isAvailableAsync())) return false;
+    await configurarRastreoConductor(conductorId);
+    if (await Location.hasStartedLocationUpdatesAsync(TAREA_RASTREO_GPS_CONDUCTOR)) return true;
 
     const opciones: Location.LocationTaskOptions = {
       accuracy: Location.Accuracy.High,
@@ -100,14 +105,23 @@ export async function iniciarRastreoSegundoPlano(conductorId: string): Promise<b
 /**
  * Detiene el Foreground Service y la tarea de segundo plano de manera limpia.
  */
-export async function detenerRastreoSegundoPlano(): Promise<void> {
-  configurarRastreoConductor(null, false);
+export function detenerRastreoSegundoPlano(): Promise<void> {
+  const detencion = operacionRastreo.then(detenerTarea);
+  operacionRastreo = detencion;
+  return detencion;
+}
+
+async function detenerTarea(): Promise<void> {
   try {
-    const estaRegistrada = await TaskManager.isTaskRegisteredAsync(TAREA_RASTREO_GPS_CONDUCTOR);
-    if (estaRegistrada) {
+    if (await TaskManager.isAvailableAsync() &&
+        await Location.hasStartedLocationUpdatesAsync(TAREA_RASTREO_GPS_CONDUCTOR)) {
       await Location.stopLocationUpdatesAsync(TAREA_RASTREO_GPS_CONDUCTOR);
     }
   } catch (error) {
     console.warn("Aviso al detener la tarea de ubicación en segundo plano:", error);
+  } finally {
+    await configurarRastreoConductor(null).catch((error) => {
+      console.warn("No se pudo limpiar el conductor del rastreo GPS:", error);
+    });
   }
 }

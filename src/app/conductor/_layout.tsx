@@ -7,6 +7,7 @@ import { supabase } from "@/shared/api/supabase";
 import { obtenerEstadoConductor } from "@/features/conductores/services/conductorService";
 import { useColoresConductor } from "@/features/conductores/theme/temaConductor";
 import { useAlertaConductor } from "@/features/notificaciones/hooks/useAlertaConductor";
+import { useUserId } from "@/features/autenticacion/hooks/useAuth";
 
 export default function ConductorLayout() {
   const { c } = useColoresConductor();
@@ -15,6 +16,7 @@ export default function ConductorLayout() {
   const [esConductor, setEsConductor] = useState(false);
   const [autorizado, setAutorizado] = useState(false);
   const [errorRed, setErrorRed] = useState<string | null>(null);
+  const userId = useUserId();
 
   useAlertaConductor({
     habilitado: autorizado && !verificando,
@@ -24,7 +26,9 @@ export default function ConductorLayout() {
   const verificarAcceso = useCallback(async () => {
     setErrorRed(null);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data, error: errorSesion } = await supabase.auth.getUser();
+      if (errorSesion) throw errorSesion;
+      const user = data.user;
 
       if (!user) {
         setEsConductor(false);
@@ -32,20 +36,13 @@ export default function ConductorLayout() {
         return;
       }
 
-      // Comprobar rol en metadata o en la base de datos
-      const rol = user.user_metadata?.rol;
-      if (rol !== "conductor") {
-        const { data: perfil } = await supabase
-          .from("usuarios")
-          .select("rol")
-          .eq("id", user.id)
-          .maybeSingle();
-
-        if (perfil?.rol !== "conductor") {
-          setEsConductor(false);
-          setAutorizado(false);
-          return;
-        }
+      const { data: perfil, error: errorPerfil } = await supabase
+        .from("usuarios").select("rol, estado_cuenta").eq("id", user.id).maybeSingle();
+      if (errorPerfil) throw errorPerfil;
+      if (perfil?.rol !== "conductor" || perfil.estado_cuenta !== "activo") {
+        setEsConductor(false);
+        setAutorizado(false);
+        return;
       }
 
       setEsConductor(true);
@@ -53,6 +50,7 @@ export default function ConductorLayout() {
       const estado = await obtenerEstadoConductor(user.id);
       setAutorizado(estado === "aprobado");
     } catch (error) {
+      setAutorizado(false);
       console.warn("Aviso verificando rol/estado de conductor:", error);
       setErrorRed("No se pudo conectar con el servidor para verificar tu cuenta. Comprueba tu red.");
     } finally {
@@ -62,8 +60,7 @@ export default function ConductorLayout() {
 
   // Se verifica al iniciar o al cambiar la sesión (sin reiniciar verificando en cada tab switch)
   useEffect(() => {
-    // onAuthStateChange dispara INITIAL_SESSION inmediatamente al suscribirse,
-    // cubriendo la verificación inicial sin llamar setState sincronamente en el effect body
+    let verificacionPendiente: ReturnType<typeof setTimeout> | undefined;
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
       if (
         event === "INITIAL_SESSION" ||
@@ -71,15 +68,27 @@ export default function ConductorLayout() {
         event === "USER_UPDATED" ||
         event === "SIGNED_OUT"
       ) {
-        void verificarAcceso();
+        clearTimeout(verificacionPendiente);
+        // Dejar que Auth libere el bloqueo de la sesión antes de consultar getUser.
+        verificacionPendiente = setTimeout(() => void verificarAcceso(), 0);
       }
     });
 
     return () => {
-      authListener?.subscription?.unsubscribe();
+      clearTimeout(verificacionPendiente);
+      authListener.subscription.unsubscribe();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- verificarAcceso es estable (useCallback con deps=[])
-  }, []);
+  }, [verificarAcceso]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const canal = supabase.channel(`acceso-kyc:${userId}`)
+      .on("postgres_changes", {
+        event: "UPDATE", schema: "public", table: "conductores_perfil", filter: `usuario_id=eq.${userId}`,
+      }, () => void verificarAcceso())
+      .subscribe();
+    return () => { void supabase.removeChannel(canal); };
+  }, [userId, verificarAcceso]);
 
   if (verificando) {
     return (

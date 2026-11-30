@@ -2,6 +2,7 @@ import { supabase, invocarEdgeFunction } from "@/shared/api/supabase";
 import { decode } from "base64-arraybuffer";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImageManipulator from "expo-image-manipulator";
+import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
 
 export type TipoDocumento =
   | "DNI_FRONTAL"
@@ -9,7 +10,18 @@ export type TipoDocumento =
   | "SELFIE"
   | "LICENCIA"
   | "SOAT"
-  | "ANTECEDENTES";
+  | "ANTECEDENTES"
+  | "TARJETA_PROPIEDAD"
+  | "FOTO_VEHICULO"
+  | "DOCUMENTO_ADICIONAL";
+
+export const BUCKET_DOCUMENTOS_KYC = "documentos-conductores";
+export const MAX_DOCUMENTO_KYC_BYTES = 5 * 1024 * 1024;
+
+export function fechaActualKyc() {
+  const desfaseLimaMs = 5 * 60 * 60 * 1000;
+  return new Date(Date.now() - desfaseLimaMs).toISOString().slice(0, 10);
+}
 
 export interface ArchivoSubida {
   uri: string;
@@ -45,6 +57,7 @@ export const storageService = {
     opciones: OpcionesSubida = {}
   ): Promise<string> {
     const { anchoMaximo = 1200, calidad = 0.8, esPdf = false } = opciones;
+    const esKyc = bucket === BUCKET_DOCUMENTOS_KYC;
 
     let uriFinal = uri;
     const contentType = esPdf ? "application/pdf" : "image/jpeg";
@@ -62,6 +75,9 @@ export const storageService = {
     const info = await FileSystem.getInfoAsync(uriFinal);
     if (!info.exists) {
       throw new Error("El archivo no existe en el dispositivo.");
+    }
+    if (esKyc && (info.size === 0 || info.size > MAX_DOCUMENTO_KYC_BYTES)) {
+      throw new Error("El documento debe contener datos y pesar como máximo 5 MB.");
     }
 
     // 2. storage_base64 - convertimos a base64 para subir
@@ -89,28 +105,33 @@ export const storageService = {
     }
 
     // 3. storage_privado - guarda en la carpeta del usuario
-    const { error } = await supabase.storage
-      .from(bucket)
-      .upload(ruta, decode(base64), {
-        contentType,
-        upsert: true,
-      });
+    const rutaFinal = esKyc
+      ? `${ruta}-${await digestStringAsync(CryptoDigestAlgorithm.SHA256, base64)}.${esPdf ? "pdf" : "jpg"}`
+      : ruta;
+    const almacenamiento = supabase.storage.from(bucket);
+    const { error } = await almacenamiento.upload(rutaFinal, decode(base64), {
+      contentType,
+      upsert: !esKyc,
+    });
 
     if (error) {
+      if (esKyc) {
+        const existente = await almacenamiento.exists(rutaFinal);
+        if (existente.data === true) return rutaFinal;
+      }
       throw new Error(error.message);
     }
 
-    return ruta;
+    return rutaFinal;
   },
 
   /**
-   * Procesa, sube en paralelo y registra un lote de documentos en Storage y base de datos
+   * Registra cada archivo antes de enviar el siguiente para conservar el progreso al reintentar.
    */
   // 2. bucket_privado - documentos protegidos con rls
   async subirLoteDocumentos(
     usuarioId: string,
     documentos: DocumentoParaSubir[],
-    bucket = "documentos-conductores"
   ): Promise<RegistroDocumentoSubido[]> {
     const documentosValidos = documentos.filter((d) => Boolean(d.adjunto));
     if (documentosValidos.length === 0) {
@@ -120,9 +141,10 @@ export const storageService = {
     // Consultar los documentos ya registrados
     const { data: existentes, error: errorConsulta } = await supabase
       .from("documentos")
-      .select("tipo, url_archivo, estado, fecha_subida")
+      .select("tipo, url_archivo, estado, fecha_vencimiento")
       .eq("usuario_id", usuarioId)
-      .order("fecha_subida", { ascending: false });
+      .order("fecha_subida", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: false });
 
     if (errorConsulta) {
       throw new Error(
@@ -130,18 +152,15 @@ export const storageService = {
       );
     }
 
-    const registros : RegistroDocumentoSubido[] = [];
+    const hoy = fechaActualKyc();
+    const registros: RegistroDocumentoSubido[] = [];
 
     for (const { tipo, adjunto } of documentosValidos) {
       // Evitar volver a registrar documentos existentes.
-      const documentoExistente = existentes?.find(
-        (documento) => 
-          documento.tipo === tipo &&
-          (documento.estado === "pendiente" ||
-            documento.estado === "aprobado" )
-      );
+      const documentoExistente = existentes?.find((documento) => documento.tipo === tipo);
 
-      if (documentoExistente) {
+      if (documentoExistente && documentoExistente.estado !== "rechazado" &&
+          (!documentoExistente.fecha_vencimiento || documentoExistente.fecha_vencimiento >= hoy)) {
         registros.push({
           usuario_id: usuarioId,
           tipo,
@@ -165,14 +184,8 @@ export const storageService = {
         nombreNorm.endsWith(".pdf") ||
         uriNorm.endsWith(".pdf");
 
-      const extension = esPdf ? "pdf" : "jpg";
-
-      // Ruta estable para poder repetir una subida fallida.
-      const ruta = `${usuarioId}/${tipo.toLowerCase()}-${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 10)}.${extension}`;
-
-      await this.subirArchivo(bucket, ruta, info.uri, {
+      const prefijo = `${usuarioId}/${tipo.toLowerCase()}`;
+      const ruta = await this.subirArchivo(BUCKET_DOCUMENTOS_KYC, prefijo, info.uri, {
         esPdf,
         anchoMaximo: 1200,
         calidad: 0.75,
@@ -211,7 +224,7 @@ export const storageService = {
     const { data } = supabase.storage
       .from(bucket)
       .getPublicUrl(ruta);
-    
+
     return data.publicUrl;
   },
 };

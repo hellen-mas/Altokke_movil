@@ -134,25 +134,27 @@ export function DetallesViajeConductor({
   );
 }
 
-interface TarjetaCobroEfectivoProps {
+interface TarjetaCobroViajeProps {
   styles: EstilosViaje;
   colores: ColoresConductor;
   montoCobro: number;
   distancia: string;
+  metodoPago: string;
   pagaCon?: number | null;
   vuelto?: number | null;
-  onConfirmarEfectivo: () => void;
+  onConfirmarCobro: () => void;
 }
 
-export function TarjetaCobroEfectivoConductor({
+function TarjetaCobroViajeConductor({
   styles,
   colores,
   montoCobro,
   distancia,
+  metodoPago,
   pagaCon,
   vuelto,
-  onConfirmarEfectivo,
-}: TarjetaCobroEfectivoProps) {
+  onConfirmarCobro,
+}: TarjetaCobroViajeProps) {
   return (
     <View style={styles.cobroTarjeta}>
       <View style={styles.cobroIcono}>
@@ -172,7 +174,7 @@ export function TarjetaCobroEfectivoConductor({
         </View>
         <View style={styles.cobroFila}>
           <Text style={styles.cobroFilaTexto}>Método de pago</Text>
-          <Text style={styles.cobroFilaValor}>Efectivo</Text>
+          <Text style={styles.cobroFilaValor}>{metodoPago}</Text>
         </View>
         {pagaCon != null && (
           <View style={styles.cobroFila}>
@@ -188,9 +190,9 @@ export function TarjetaCobroEfectivoConductor({
         )}
       </View>
 
-      <Pressable style={[styles.botonEtapa, styles.cobroBoton]} onPress={onConfirmarEfectivo}>
+      <Pressable style={[styles.botonEtapa, styles.cobroBoton]} onPress={onConfirmarCobro}>
         <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
-        <Text style={styles.botonEtapaTexto}>Efectivo recibido</Text>
+        <Text style={styles.botonEtapaTexto}>Pago recibido</Text>
       </Pressable>
     </View>
   );
@@ -297,10 +299,11 @@ export function AccionesViajeConductor({
   estadoViaje,
   montoCobro,
   distancia,
+  metodoPago,
   pagaCon,
   vuelto,
   onAvanzarEtapa,
-  onConfirmarEfectivo,
+  onConfirmarCobro,
   onAbrirCancelar,
 }: {
   styles: EstilosViaje;
@@ -312,10 +315,11 @@ export function AccionesViajeConductor({
   estadoViaje: string | null;
   montoCobro: number;
   distancia: string;
+  metodoPago: string;
   pagaCon?: number | null;
   vuelto?: number | null;
   onAvanzarEtapa: () => void;
-  onConfirmarEfectivo: () => void;
+  onConfirmarCobro: () => void;
   onAbrirCancelar: () => void;
 }) {
   return (
@@ -338,14 +342,15 @@ export function AccionesViajeConductor({
       )}
 
       {estadoViaje === "finalizado" && (
-        <TarjetaCobroEfectivoConductor
+        <TarjetaCobroViajeConductor
           styles={styles}
           colores={colores}
           montoCobro={montoCobro}
           distancia={distancia}
+          metodoPago={metodoPago}
           pagaCon={pagaCon}
           vuelto={vuelto}
-          onConfirmarEfectivo={onConfirmarEfectivo}
+          onConfirmarCobro={onConfirmarCobro}
         />
       )}
 

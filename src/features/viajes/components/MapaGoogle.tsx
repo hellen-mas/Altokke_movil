@@ -25,6 +25,8 @@ export function MapaGoogle({
 }: MapaBaseProps) {
   const { colores } = useAltokkeTheme();
   const mapaRef = useRef<MapView>(null);
+  const onErrorRef = useRef(onError);
+  const [mapaListo, setMapaListo] = useState(false);
   const [mapaCargado, setMapaCargado] = useState(false);
   const posicionPasajero = ubicacionActual ?? origen ?? centro;
   const insets = useSafeAreaInsets();
@@ -35,27 +37,31 @@ export function MapaGoogle({
       ? Math.max(margenInferior - insets.bottom, 0)
       : margenInferior;
 
-  // Timeout para detectar fallo de carga de Google Maps
   useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
+  useEffect(() => {
+    if (mapaCargado || (Platform.OS === "ios" && mapaListo)) return;
     const timeout = setTimeout(() => {
-      if (!mapaCargado && onError) {
+      if (!mapaCargado) {
         console.warn("Tiempo de espera agotado cargando MapaGoogle.");
-        onError();
+        onErrorRef.current?.();
       }
     }, 12000);
 
     return () => clearTimeout(timeout);
-  }, [mapaCargado, onError]);
+  }, [mapaCargado, mapaListo]);
 
   // Cuando hay origen y destino, se encuadra la ruta completa
   useEffect(() => {
-    if (!origen || !destino) return;
+    if (!mapaListo || !origen || !destino) return;
 
     mapaRef.current?.fitToCoordinates([origen, destino], {
       edgePadding: RELLENO_AJUSTE,
       animated: true,
     });
-  }, [origen, destino]);
+  }, [mapaListo, origen, destino]);
 
   const centrarEnPasajero = () => {
     mapaRef.current?.animateToRegion(
@@ -99,6 +105,7 @@ export function MapaGoogle({
         loadingEnabled={true}
         loadingIndicatorColor={colores.primario}
         loadingBackgroundColor={colores.fondo}
+        onMapReady={() => setMapaListo(true)}
         onMapLoaded={() => setMapaCargado(true)}
       >
         {ruta && ruta.length > 1 && (

@@ -1,8 +1,7 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
+import { Alert, AppState, ScrollView, View } from "react-native";
 import { supabase } from "@/shared/api/supabase";
-import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { conductorService } from "@/features/conductores/services/conductorService";
@@ -105,6 +104,34 @@ export default function ViajeActivoConductor() {
     if (!viajeId) return;
 
     let canalActivo = true;
+    let revision = 0;
+    let cancelacionMostrada = false;
+    const aplicarCambio = (nuevo: ViajeConductor) => {
+      if (nuevo.estado === "cancelado_pasajero") {
+        if (cancelacionMostrada) return;
+        cancelacionMostrada = true;
+        void detenerRastreoSegundoPlano();
+        setViaje((prev) => prev?.id === viajeId ? null : prev);
+        Alert.alert("Viaje cancelado", "El pasajero ha cancelado la solicitud de viaje.", [
+          { text: "Entendido", onPress: () => router.replace("/conductor/solicitudes") },
+        ]);
+        return;
+      }
+      setViaje((prev) => prev?.id === viajeId ? nuevo : prev);
+    };
+
+    const recargar = async () => {
+      const turno = ++revision;
+      try {
+        const { data, error } = await supabase.from("viajes").select("*").eq("id", viajeId).maybeSingle();
+        if (!canalActivo || revision !== turno || error) return;
+        if (data) aplicarCambio(data);
+        else setViaje((prev) => prev?.id === viajeId ? null : prev);
+      } catch (error) {
+        console.warn("No se pudo consultar el estado del viaje:", error);
+      }
+    };
+
     const canalViaje = supabase
       .channel(`viaje_activo_conductor_${viajeId}`)
       .on(
@@ -115,47 +142,30 @@ export default function ViajeActivoConductor() {
           table: "viajes",
           filter: `id=eq.${viajeId}`,
         },
-        async (payload) => {
+        (payload) => {
           if (!canalActivo) return;
-          const nuevo = payload.new as Record<string, unknown>;
-          const nuevoEstado = String(nuevo.estado);
-
-          if (nuevoEstado === "cancelado_pasajero") {
-            await detenerRastreoSegundoPlano();
-            useViajeStore.getState().limpiarViaje();
-            setViaje(null);
-            Alert.alert(
-              "Viaje Cancelado",
-              "El pasajero ha cancelado la solicitud de viaje.",
-              [
-                {
-                  text: "Entendido",
-                  onPress: () => router.replace("/conductor/solicitudes"),
-                },
-              ]
-            );
-          } else if (nuevoEstado === "finalizado") {
-            await detenerRastreoSegundoPlano();
-            setViaje((prev) => (prev ? ({ ...prev, estado: "finalizado" } as ViajeConductor) : null));
-          } else {
-            setViaje((prev) => (prev ? ({ ...prev, ...nuevo, estado: nuevoEstado } as ViajeConductor) : null));
-          }
+          revision++;
+          aplicarCambio(payload.new as ViajeConductor);
         }
       )
-      .subscribe();
+      .subscribe((estado) => {
+        if (canalActivo && estado === "SUBSCRIBED") void recargar();
+      });
+    const app = AppState.addEventListener("change", (estado) => {
+      if (estado === "active") void recargar();
+    });
 
     return () => {
       canalActivo = false;
+      app.remove();
       void supabase.removeChannel(canalViaje);
     };
   }, [viajeId]);
 
   // 2.5 Telemetría GPS en tiempo real (primer y segundo plano con Foreground Service)
+  const rastrearViaje = Boolean(viajeId && viaje?.estado !== "finalizado");
   useEffect(() => {
-    if (!userId || !viaje || viaje.estado === "finalizado") {
-      void detenerRastreoSegundoPlano();
-      return;
-    }
+    if (!userId || !viajeId || !rastrearViaje) return;
 
     let activo = true;
     let subscripcionGps: Location.LocationSubscription | null = null;
@@ -163,7 +173,8 @@ export default function ViajeActivoConductor() {
     const iniciarTelemetria = async () => {
       try {
         // Iniciar servicio en segundo plano persistente (Android Foreground Service)
-        await iniciarRastreoSegundoPlano(userId);
+        const rastreoIniciado = await iniciarRastreoSegundoPlano(userId);
+        if (!activo || rastreoIniciado) return;
 
         const { status } = await Location.getForegroundPermissionsAsync();
         if (!activo || status !== Location.PermissionStatus.GRANTED) return;
@@ -181,7 +192,7 @@ export default function ViajeActivoConductor() {
               userId,
               posicion.coords.latitude,
               posicion.coords.longitude
-            );
+            ).catch((error) => console.warn("No se pudo transmitir la ubicación del viaje:", error));
           }
         );
 
@@ -201,9 +212,9 @@ export default function ViajeActivoConductor() {
     return () => {
       activo = false;
       subscripcionGps?.remove();
-      subscripcionGps = null;
+      void detenerRastreoSegundoPlano();
     };
-  }, [userId, viaje]);
+  }, [userId, viajeId, rastrearViaje]);
 
   // 3. Avanzar a la siguiente etapa con los RPC
   const ejecutarAvance = async () => {
@@ -292,7 +303,7 @@ export default function ViajeActivoConductor() {
   const origen = { latitude: viaje.origen_lat, longitude: viaje.origen_lng };
   const destino = { latitude: viaje.destino_lat, longitude: viaje.destino_lng };
   const distancia = viaje.distancia_km != null ? `${Number(viaje.distancia_km).toFixed(1)} km` : "—";
-  const metodoPago = viaje.metodo_pago === "efectivo" || !viaje.metodo_pago ? "Pago en efectivo" : viaje.metodo_pago;
+  const metodoPago = viaje.metodo_pago === "yape" ? "Yape" : viaje.metodo_pago === "plin" ? "Plin" : "Efectivo";
 
   // Datos para la tarjeta de cobro (HU-7.2): la tarifa final la fija el servidor al finalizar
   const montoCobro = Number(viaje.tarifa_final ?? viaje.tarifa_estimada);
@@ -304,10 +315,10 @@ export default function ViajeActivoConductor() {
         ? Math.max(Number(pagaCon) - montoCobro, 0)
         : null;
 
-  const confirmarEfectivoRecibido = () => {
+  const confirmarCobro = () => {
     Alert.alert(
       "Confirmar cobro",
-      `¿Recibiste ${formatearSoles(montoCobro)} en efectivo?`,
+      `¿Recibiste ${formatearSoles(montoCobro)} por el medio indicado (${metodoPago})?`,
       [
         { text: "Todavía no", style: "cancel" },
         {
@@ -365,7 +376,8 @@ export default function ViajeActivoConductor() {
           pagaCon={pagaCon}
           vuelto={vuelto}
           onAvanzarEtapa={avanzarEtapa}
-          onConfirmarEfectivo={confirmarEfectivoRecibido}
+          metodoPago={metodoPago}
+          onConfirmarCobro={confirmarCobro}
           onAbrirCancelar={() => setModalCancelarVisible(true)}
         />
       </ScrollView>

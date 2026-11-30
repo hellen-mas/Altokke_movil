@@ -20,6 +20,9 @@ interface DatosFormularioConductor {
   licenciaConducir: ArchivoDocumento | null;
   soat: ArchivoDocumento | null;
   antecedentesPenales: ArchivoDocumento | null;
+  tarjetaPropiedad: ArchivoDocumento | null;
+  fotoVehiculo: ArchivoDocumento | null;
+  documentoAdicional: ArchivoDocumento | null;
   placa: string;
   marca: string;
   modelo: string;
@@ -49,6 +52,9 @@ const estadoInicial: DatosFormularioConductor = {
   licenciaConducir: null,
   soat: null,
   antecedentesPenales: null,
+  tarjetaPropiedad: null,
+  fotoVehiculo: null,
+  documentoAdicional: null,
   placa: "",
   marca: "",
   modelo: "",

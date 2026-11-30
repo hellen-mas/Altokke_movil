@@ -34,10 +34,13 @@ export default function RecargaOpenpay({
   const bloqueo = useRef(false);
 
   const cerrar = () => {
-    if (!procesando) onCerrar();
+    if (bloqueo.current) return;
+    limpiarTarjeta();
+    onCerrar();
   };
 
   const limpiarTarjeta = () => {
+    setTitular("");
     setNumero("");
     setCvv("");
     setMes("");
@@ -80,12 +83,7 @@ export default function RecargaOpenpay({
     bloqueo.current = true;
     setProcesando(true);
 
-    let solicitudEnviada = false;
-
     try {
-      // A partir de aquí puede existir una transacción en Openpay.
-      solicitudEnviada = true;
-
       const respuesta = await recargaOpenpayService.recargar(
         Number(valor.toFixed(2)),
         {
@@ -99,23 +97,22 @@ export default function RecargaOpenpay({
 
       limpiarTarjeta();
 
+      onCerrar();
+      void Promise.resolve().then(onRecargaProcesada).catch(() => {});
+
       if (respuesta.estado === "completado") {
-        await onRecargaProcesada();
-        onCerrar();
         Alert.alert(
           "Recarga confirmada",
           "El pago fue aprobado. Consulta tu saldo actualizado."
         );
+      } else if (respuesta.estado === "fallido") {
+        Alert.alert("Recarga rechazada", respuesta.mensaje || "Openpay rechazó el pago.");
       } else {
-        await onRecargaProcesada();
-
         Alert.alert(
           "Resultado pendiente",
           respuesta.mensaje ||
             "No se confirmó la acreditación. Revisa el historial antes de iniciar otra recarga."
         );
-
-        onCerrar();
       }
     } catch (error: unknown) {
       limpiarTarjeta();
@@ -127,9 +124,7 @@ export default function RecargaOpenpay({
 
       Alert.alert(
         "No se completó la operación",
-        solicitudEnviada
-          ? `${mensaje}\n\nSi el pago pudo haberse enviado, revisa el historial antes de intentarlo nuevamente.`
-          : mensaje
+        mensaje
       );
     } finally {
       bloqueo.current = false;

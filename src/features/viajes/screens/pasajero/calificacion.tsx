@@ -104,7 +104,8 @@ export default function PantallaCalificacion() {
     return <Redirect href="/mapa" />;
   }
 
-  const { origenLugar, destino, tarifa, metodoPago } = resumen;
+  const { origenLugar, destino, metodoPago } = resumen;
+  const tarifa = Number(viaje?.tarifa_final ?? viaje?.tarifa_estimada ?? resumen.tarifa);
 
   const alternarEtiqueta = (id: string) => {
     setEtiquetas((actuales) =>

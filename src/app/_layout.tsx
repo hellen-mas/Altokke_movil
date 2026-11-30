@@ -35,14 +35,15 @@ function NotificacionesGlobales() {
 
 export default function TabLayout() {
   const { esOscuro } = useAltokkeTheme();
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Outfit_400Regular,
     Outfit_500Medium,
     Outfit_700Bold,
   });
 
   useEffect(() => {
-    return useAuthStore.getState().init();
+    const detenerEscuchaAuth = useAuthStore.getState().init();
+    return () => detenerEscuchaAuth();
   }, []);
 
   useEffect(() => {
@@ -63,7 +64,7 @@ export default function TabLayout() {
     });
   }, []);
 
-  if (!fontsLoaded) return null;
+  if (!fontsLoaded && !fontError) return null;
 
   return (
     <QueryClientProvider client={queryClient}>

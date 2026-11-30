@@ -5,9 +5,8 @@ import { BotonPrincipal, BotonVolverPaso, IndicadorPasos } from "@/shared/compon
 import { EncabezadoPagina } from "@/shared/components/ui/EncabezadoPagina";
 import { Ionicons } from "@expo/vector-icons";
 import { paletaColores } from "@/shared/theme/paletaColores";
-import { ArchivoDocumento } from "@/features/conductores/types/conductor";
+import { seleccionarDocumentoKyc } from "@/features/conductores/services/seleccionarDocumentoKyc";
 
-import * as DocumentPicker from "expo-document-picker";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useRef, useState } from "react";
@@ -21,79 +20,37 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-type TipoDocumento =
-  | "licencia"
-  | "soat"
-  | "antecedentes";
+const ARCHIVOS = [
+    { campo: "licenciaConducir", nombre: "Licencia de conducir", icono: "id-card-outline", requerido: true },
+    { campo: "soat", nombre: "SOAT", icono: "shield-checkmark-outline", requerido: true },
+    { campo: "antecedentesPenales", nombre: "Antecedentes penales", icono: "document-text-outline", requerido: true },
+    { campo: "tarjetaPropiedad", nombre: "Tarjeta de propiedad", icono: "document-text-outline", requerido: true },
+    { campo: "fotoVehiculo", nombre: "Foto del vehículo (opcional)", icono: "camera-outline", requerido: false },
+    { campo: "documentoAdicional", nombre: "Documento adicional (opcional)", icono: "attach-outline", requerido: false },
+] as const;
+const ARCHIVOS_REQUERIDOS = ARCHIVOS.filter((archivo) => archivo.requerido);
 
 export default function DocumentosConductor() {
   const { colores, esOscuro } = useAltokkeTheme();
-    // 4. zustand_uso - guardamos licencia y soat (paso 4)
-    const {
-        licenciaConducir,
-        soat,
-        antecedentesPenales,
-        actualizarFormulario
-    } = useRegistroConductor();
+    const formulario = useRegistroConductor();
 
     const [seleccionando, setSeleccionando] = useState(false);
     const seleccionEnCurso = useRef(false);
 
     // 1. selector_documentos - permite subir pdf o foto
-    const seleccionarArchivo = async(tipo: TipoDocumento) => {
+    const seleccionarArchivo = async(campo: (typeof ARCHIVOS)[number]["campo"]) => {
         if (seleccionEnCurso.current) return;
 
         seleccionEnCurso.current = true;
         setSeleccionando(true);
 
         try {
-            const resultado = await DocumentPicker.getDocumentAsync({
-                type: [
-                    "application/pdf",
-                    "image/jpeg",
-                    "image/png",
-                ],
-                copyToCacheDirectory: true,
-                multiple: false,
-            });
-
-            if (resultado.canceled || !resultado.assets?.length) {
-                return;
-            }
-
-            const archivo = resultado.assets[0];
-
-            if (!archivo.uri) {
-                Alert.alert(
-                "Archivo no disponible",
-                "No se pudo acceder al documento seleccionado."
-                );
-                return;
-            }
-
-            const documento: ArchivoDocumento = {
-                uri: archivo.uri,
-                nombre: archivo.name,
-                tipo: archivo.mimeType,
-            };
-
-            switch (tipo) {
-                case "licencia":
-                    actualizarFormulario({licenciaConducir: documento});
-                    break;
-
-                case "soat":
-                    actualizarFormulario({soat: documento});
-                    break;
-
-                case "antecedentes":
-                    actualizarFormulario({antecedentesPenales: documento});
-                    break;
-            }
-        } catch {
+            const documento = await seleccionarDocumentoKyc(campo === "fotoVehiculo");
+            if (documento) formulario.actualizarFormulario({ [campo]: documento });
+        } catch (error) {
             Alert.alert(
                 "No se pudo adjuntar",
-                "Ocurrió un problema al seleccionar el archivo. Inténtalo nuevamente."
+                error instanceof Error ? error.message : "Inténtalo nuevamente."
             );
         } finally {
             seleccionEnCurso.current = false;
@@ -101,16 +58,12 @@ export default function DocumentosConductor() {
         }
     };
 
-    const documentosCompletados = [
-        licenciaConducir,
-        soat,
-        antecedentesPenales,
-    ].filter(Boolean).length;
+    const documentosCompletados = ARCHIVOS_REQUERIDOS.filter(({ campo }) => formulario[campo]).length;
 
     const continuar = () => {
         if (seleccionEnCurso.current) return;
 
-        if (!licenciaConducir || !soat || !antecedentesPenales) {
+        if (documentosCompletados !== ARCHIVOS_REQUERIDOS.length) {
             return Alert.alert("Documentos pendientes", "Debes subir todos los documentos requeridos para continuar.");
         }
         router.push("/registro-conductor/vehiculo");
@@ -148,33 +101,20 @@ export default function DocumentosConductor() {
                             </Text>
 
                             <Text style={[styles.contador, { color: colores.exitoTexto }]}>
-                            {documentosCompletados} de 3
+                            {documentosCompletados} de {ARCHIVOS_REQUERIDOS.length}
                             </Text>
                         </View>
 
-                        <DocumentoArchivo
-                            titulo="Licencia de conducir"
-                            icono="id-card-outline"
-                            archivo={licenciaConducir}
-                            onPress={() => seleccionarArchivo("licencia")}
-                            deshabilitado={seleccionando}
-                        />
-
-                        <DocumentoArchivo
-                            titulo="SOAT"
-                            icono="shield-checkmark-outline"
-                            archivo={soat}
-                            onPress={() => seleccionarArchivo("soat")}
-                            deshabilitado={seleccionando}
-                        />
-
-                        <DocumentoArchivo
-                            titulo="Antecedentes penales"
-                            icono="document-text-outline"
-                            archivo={antecedentesPenales}
-                            onPress={() => seleccionarArchivo("antecedentes")}
-                            deshabilitado={seleccionando}
-                        />
+                        {ARCHIVOS.map(({ campo, icono, nombre }) => (
+                            <DocumentoArchivo
+                                key={campo}
+                                titulo={nombre}
+                                icono={icono}
+                                archivo={formulario[campo]}
+                                onPress={() => seleccionarArchivo(campo)}
+                                deshabilitado={seleccionando}
+                            />
+                        ))}
                     </View>
                     
                     <View style={styles.consejo}>

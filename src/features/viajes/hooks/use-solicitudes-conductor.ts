@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { supabase } from "@/shared/api/supabase";
 import { conductorService } from "@/features/conductores/services/conductorService";
 
@@ -18,166 +19,112 @@ export interface SolicitudViajeItem {
 export function useSolicitudesConductor() {
   const [solicitudes, setSolicitudes] = useState<SolicitudViajeItem[]>([]);
   const [cargando, setCargando] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
+  const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [aceptandoId, setAceptandoId] = useState<string | null>(null);
+  const aceptando = useRef(false);
+  const omitidas = useRef(new Set<string>());
+  const secuencia = useRef({ carga: 0 });
 
   const cargarSolicitudes = useCallback(async () => {
+    const turno = ++secuencia.current.carga;
     try {
       const datos = await conductorService.obtenerSolicitudesPendientes();
-      setError(null);
-      const mapeadas: SolicitudViajeItem[] = (datos ?? []).map((v) => {
-        const item = v as typeof v & {
-          paga_con?: number | null;
-          vuelto_estimado?: number | null;
-        };
-        return {
-          id: item.id,
-          pasajeroId: item.pasajero_id,
-          origenTexto: item.origen_texto,
-          destinoTexto: item.destino_texto,
-          tarifaEstimada: Number(item.tarifa_estimada),
-          distanciaKm: item.distancia_km != null ? Number(item.distancia_km) : null,
-          metodoPago: item.metodo_pago,
-          pagaCon: item.paga_con != null ? Number(item.paga_con) : null,
-          vueltoEstimado: item.vuelto_estimado != null ? Number(item.vuelto_estimado) : null,
-          creadoEn: item.creado_en,
-        };
-      });
-      setSolicitudes(mapeadas);
+      if (turno !== secuencia.current.carga) return;
+
+      setErrorCarga(null);
+      setSolicitudes(datos.filter((v) => !omitidas.current.has(v.id)).map((v) => ({
+        id: v.id,
+        pasajeroId: v.pasajero_id,
+        origenTexto: v.origen_texto,
+        destinoTexto: v.destino_texto,
+        tarifaEstimada: Number(v.tarifa_estimada),
+        distanciaKm: v.distancia_km == null ? null : Number(v.distancia_km),
+        metodoPago: v.metodo_pago,
+        pagaCon: v.paga_con == null ? null : Number(v.paga_con),
+        vueltoEstimado: v.vuelto_estimado == null ? null : Number(v.vuelto_estimado),
+        creadoEn: v.creado_en,
+      })));
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Error al cargar solicitudes";
-      setError(msg);
+      if (turno !== secuencia.current.carga) return;
+      setErrorCarga(err instanceof Error ? err.message : "Error al cargar solicitudes");
     } finally {
-      setCargando(false);
+      if (turno === secuencia.current.carga) setCargando(false);
     }
   }, []);
 
   useEffect(() => {
     let activo = true;
+    const consultas = secuencia.current;
 
-    conductorService
-      .obtenerSolicitudesPendientes()
-      .then((datos) => {
-        if (!activo) return;
-        setError(null);
-        const mapeadas: SolicitudViajeItem[] = (datos ?? []).map((v) => {
-          const item = v as typeof v & {
-            paga_con?: number | null;
-            vuelto_estimado?: number | null;
-          };
-          return {
-            id: item.id,
-            pasajeroId: item.pasajero_id,
-            origenTexto: item.origen_texto,
-            destinoTexto: item.destino_texto,
-            tarifaEstimada: Number(item.tarifa_estimada),
-            distanciaKm: item.distancia_km != null ? Number(item.distancia_km) : null,
-            metodoPago: item.metodo_pago,
-            pagaCon: item.paga_con != null ? Number(item.paga_con) : null,
-            vueltoEstimado: item.vuelto_estimado != null ? Number(item.vuelto_estimado) : null,
-            creadoEn: item.creado_en,
-          };
-        });
-        setSolicitudes(mapeadas);
-      })
-      .catch((err) => {
-        if (!activo) return;
-        const msg = err instanceof Error ? err.message : "Error al cargar solicitudes";
-        setError(msg);
-      })
-      .finally(() => {
-        if (activo) setCargando(false);
-      });
-
+    const refrescar = () => {
+      if (activo) void cargarSolicitudes();
+    };
+    const inicial = setTimeout(refrescar, 0);
     const canal = supabase
-      .channel("solicitudes_conductor_en_vivo")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "viajes",
-        },
-        (payload) => {
-          if (!activo) return;
-
-          if (payload.eventType === "INSERT") {
-            const nuevo = payload.new as Record<string, unknown>;
-            if (nuevo.estado === "buscando") {
-              const item: SolicitudViajeItem = {
-                id: String(nuevo.id),
-                pasajeroId: String(nuevo.pasajero_id),
-                origenTexto: String(nuevo.origen_texto ?? "Punto de partida"),
-                destinoTexto: String(nuevo.destino_texto ?? "Destino"),
-                tarifaEstimada: Number(nuevo.tarifa_estimada ?? 0),
-                distanciaKm: nuevo.distancia_km != null ? Number(nuevo.distancia_km) : null,
-                metodoPago: nuevo.metodo_pago != null ? String(nuevo.metodo_pago) : null,
-                pagaCon: nuevo.paga_con != null ? Number(nuevo.paga_con) : null,
-                vueltoEstimado: nuevo.vuelto_estimado != null ? Number(nuevo.vuelto_estimado) : null,
-                creadoEn: String(nuevo.creado_en ?? new Date().toISOString()),
-              };
-              setSolicitudes((prev) => {
-                if (prev.some((s) => s.id === item.id)) return prev;
-                return [item, ...prev];
-              });
-            }
-          } else if (payload.eventType === "UPDATE") {
-            const modificado = payload.new as Record<string, unknown>;
-            if (modificado.estado !== "buscando") {
-              setSolicitudes((prev) => prev.filter((s) => s.id !== modificado.id));
-            }
-          } else if (payload.eventType === "DELETE") {
-            const eliminado = payload.old as Record<string, unknown>;
-            setSolicitudes((prev) => prev.filter((s) => s.id !== eliminado.id));
-          }
-        }
-      )
+      .channel("solicitudes_conductor")
+      .on("postgres_changes", { event: "*", schema: "public", table: "viajes" }, refrescar)
       .subscribe((estado) => {
-        if (!activo) return;
-        if (estado === "SUBSCRIBED") {
-          void cargarSolicitudes();
-        }
+        if (estado === "SUBSCRIBED") refrescar();
       });
+
+    // RLS puede impedir que llegue el cambio de una solicitud asignada a otro conductor.
+    const intervalo = setInterval(() => {
+      if (AppState.currentState === "active") refrescar();
+    }, 15000);
+    const app = AppState.addEventListener("change", (estado) => {
+      if (estado === "active") refrescar();
+    });
 
     return () => {
       activo = false;
+      consultas.carga++;
+      clearTimeout(inicial);
+      clearInterval(intervalo);
+      app.remove();
       void supabase.removeChannel(canal);
     };
   }, [cargarSolicitudes]);
 
-  const aceptarSolicitud = useCallback(async (viajeId: string): Promise<boolean> => {
-    setAceptandoId(viajeId);
-    setError(null);
-    try {
-      await conductorService.aceptarSolicitud(viajeId);
-      setSolicitudes((prev) => prev.filter((s) => s.id !== viajeId));
-      return true;
-    } catch (err) {
-      const msg =
-        err instanceof Error && err.message.includes("Solicitud no disponible")
-          ? "Esta carrera ya fue tomada por otro conductor cercano."
-          : err instanceof Error
-          ? err.message
-          : "No se pudo aceptar la solicitud.";
-      setError(msg);
-      // Remover la solicitud de la lista porque ya no está disponible
-      setSolicitudes((prev) => prev.filter((s) => s.id !== viajeId));
-      return false;
-    } finally {
-      setAceptandoId(null);
-    }
-  }, []);
-
   const rechazarSolicitud = useCallback((viajeId: string) => {
+    omitidas.current.add(viajeId);
     setSolicitudes((prev) => prev.filter((s) => s.id !== viajeId));
   }, []);
+
+  const aceptarSolicitud = useCallback(async (viajeId: string): Promise<boolean> => {
+    if (aceptando.current) return false;
+    aceptando.current = true;
+    setAceptandoId(viajeId);
+    setErrorAccion(null);
+    try {
+      await conductorService.aceptarSolicitud(viajeId);
+      rechazarSolicitud(viajeId);
+      return true;
+    } catch (err) {
+      const mensaje = (err as { message?: string } | null)?.message;
+      if (mensaje?.includes("Solicitud no disponible")) {
+        setSolicitudes((prev) => prev.filter((s) => s.id !== viajeId));
+        setErrorAccion("Esta carrera ya fue tomada o cancelada.");
+      } else {
+        setErrorAccion(mensaje || "No se pudo aceptar la solicitud.");
+      }
+      void cargarSolicitudes();
+      return false;
+    } finally {
+      aceptando.current = false;
+      setAceptandoId(null);
+    }
+  }, [cargarSolicitudes, rechazarSolicitud]);
 
   return {
     solicitudes,
     cargando,
-    error,
+    error: errorAccion ?? errorCarga,
     aceptandoId,
-    recargar: cargarSolicitudes,
+    recargar: async () => {
+      setErrorAccion(null);
+      await cargarSolicitudes();
+    },
     aceptarSolicitud,
     rechazarSolicitud,
   };

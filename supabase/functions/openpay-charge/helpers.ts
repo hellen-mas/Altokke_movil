@@ -59,7 +59,7 @@ export function validarCamposPayload(payload: Payload): {
   order_id?: string;
   device_session_id?: string;
 } {
-  const { token_id, amount, order_id, device_session_id } = payload;
+  const { token_id, amount, order_id, device_session_id } = payload ?? {};
 
   if (
     typeof token_id !== "string" ||

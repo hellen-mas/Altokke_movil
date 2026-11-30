@@ -8,6 +8,26 @@ export interface DireccionGeocodificada {
 
 const USER_AGENT = "AltokkeMovil-Bagua/1.0 (contacto@altokke.pe)";
 
+type PhotonLugar = {
+  geometry?: { coordinates?: number[] };
+  properties?: {
+    osm_id?: string | number;
+    name?: string;
+    street?: string;
+    district?: string;
+    suburb?: string;
+    city?: string;
+  };
+};
+
+type LugarNominatim = {
+  place_id?: string | number;
+  name?: string;
+  display_name?: string;
+  lat?: string;
+  lon?: string;
+};
+
 // Caché en memoria para evitar saturar peticiones en sitios frecuentes
 const geocodeCache = new Map<string, DireccionGeocodificada>();
 
@@ -36,7 +56,6 @@ export async function obtenerDireccionInversa(
         signal: controllerPhoton.signal,
       }
     );
-    clearTimeout(timeoutPhoton);
     if (res.ok) {
       const data = await res.json();
       if (data?.features && data.features.length > 0) {
@@ -55,8 +74,9 @@ export async function obtenerDireccionInversa(
       }
     }
   } catch (err) {
-    clearTimeout(timeoutPhoton);
     console.warn("Photon no disponible, activando fallback Nominatim:", err);
+  } finally {
+    clearTimeout(timeoutPhoton);
   }
 
   // 2. Intento secundario: OpenStreetMap Nominatim con User-Agent institucional
@@ -73,7 +93,6 @@ export async function obtenerDireccionInversa(
         signal: controllerNominatim.signal,
       }
     );
-    clearTimeout(timeoutNominatim);
     if (res.ok) {
       const data = await res.json();
       const addr = data.address || {};
@@ -90,8 +109,9 @@ export async function obtenerDireccionInversa(
       return resultado;
     }
   } catch (err) {
-    clearTimeout(timeoutNominatim);
     console.warn("Nominatim no disponible, utilizando coordenadas de respaldo:", err);
+  } finally {
+    clearTimeout(timeoutNominatim);
   }
 
   // Fallback garantizado sin red
@@ -134,20 +154,19 @@ export async function buscarLugares(termino: string): Promise<LugarBuscado[]> {
         signal: controllerPhoton.signal,
       }
     );
-    clearTimeout(timeoutPhoton);
-
     if (res.ok) {
-      const data = await res.json();
+      const data = (await res.json()) as { features?: PhotonLugar[] };
       if (data?.features && Array.isArray(data.features) && data.features.length > 0) {
-        return data.features.map((f: any, idx: number) => {
-          const coords = f.geometry?.coordinates || [-78.5311, -5.6397];
+        const lugares = data.features.flatMap((f, idx) => {
+          const coords = f?.geometry?.coordinates;
+          if (!Array.isArray(coords) || !Number.isFinite(coords[0]) || !Number.isFinite(coords[1])) return [];
           const props = f.properties || {};
           const nombre = props.name || props.street || query;
           const detalle = [props.street, props.district || props.suburb, props.city || "Bagua"]
             .filter(Boolean)
             .join(", ") || "Bagua, Amazonas";
 
-          return {
+          return [{
             id: `photon-${props.osm_id || idx}-${coords[0]}`,
             nombre,
             detalle,
@@ -155,13 +174,15 @@ export async function buscarLugares(termino: string): Promise<LugarBuscado[]> {
               latitude: Number(coords[1]),
               longitude: Number(coords[0]),
             },
-          };
+          }];
         });
+        if (lugares.length > 0) return lugares;
       }
     }
   } catch (err) {
-    clearTimeout(timeoutPhoton);
     console.warn("Aviso al consultar Photon forward:", err);
+  } finally {
+    clearTimeout(timeoutPhoton);
   }
 
   // 2. Fallback Nominatim
@@ -185,12 +206,10 @@ export async function buscarLugares(termino: string): Promise<LugarBuscado[]> {
         signal: controllerNominatim.signal,
       }
     );
-    clearTimeout(timeoutNominatim);
-
     if (res.ok) {
-      const data = await res.json();
+      const data = (await res.json()) as LugarNominatim[];
       if (Array.isArray(data) && data.length > 0) {
-        return data.map((item: any, idx: number) => {
+        return data.map((item, idx) => {
           const partes = (item.display_name || "").split(",");
           const nombre = item.name || partes[0]?.trim() || query;
           const detalle = partes.slice(1, 4).join(",").trim() || "Bagua, Amazonas";
@@ -208,8 +227,9 @@ export async function buscarLugares(termino: string): Promise<LugarBuscado[]> {
       }
     }
   } catch (err) {
-    clearTimeout(timeoutNominatim);
     console.warn("Aviso al consultar Nominatim search:", err);
+  } finally {
+    clearTimeout(timeoutNominatim);
   }
 
   return [];

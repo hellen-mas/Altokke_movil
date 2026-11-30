@@ -19,13 +19,7 @@ export interface DatosVehiculo {
 
 export type DocumentoAdjunto = ArchivoSubida;
 
-export interface DatosRegistroConductor {
-  correo: string;
-  contrasena: string;
-  nombre: string;
-  apellidos: string;
-  telefono: string;
-  dni: string;
+interface AdjuntosRegistroConductor {
   foto?: string | null;
   dniFrente?: string | null;
   dniReverso?: string | null;
@@ -33,6 +27,18 @@ export interface DatosRegistroConductor {
   licenciaConducir?: DocumentoAdjunto | null;
   soat?: DocumentoAdjunto | null;
   antecedentesPenales?: DocumentoAdjunto | null;
+  tarjetaPropiedad?: DocumentoAdjunto | null;
+  fotoVehiculo?: DocumentoAdjunto | null;
+  documentoAdicional?: DocumentoAdjunto | null;
+}
+
+export interface DatosRegistroConductor extends AdjuntosRegistroConductor {
+  correo: string;
+  contrasena: string;
+  nombre: string;
+  apellidos: string;
+  telefono: string;
+  dni: string;
   vehiculo: DatosVehiculo;
 }
 
@@ -62,26 +68,30 @@ export const registroConductorService = {
     if (errorSesion) throw errorSesion;
     const usuarioActual = sesionData.session?.user;
 
-    // Si ya existe sesión activa (por ejemplo usuario registrado vía Google OAuth o Apple):
     if (usuarioActual) {
-      // Actualizar metadata del usuario autenticado
-      await supabase.auth.updateUser({
-        data: {
-          ...datosPersonales,
-          rol: "conductor",
-        },
-      });
+      if (usuarioActual.email?.toLowerCase() !== emailNorm) {
+        throw new Error("Usa el correo de la cuenta con la que iniciaste sesión.");
+      }
 
-      // Asegurar perfil en public.usuarios y conductores_perfil
-      await supabase.from("usuarios").upsert({
-        id: usuarioActual.id,
-        nombre: datosPersonales.nombre,
-        apellidos: datosPersonales.apellidos,
-        telefono: datosPersonales.telefono,
-        dni: datosPersonales.dni,
-        rol: "conductor",
-        estado_cuenta: "activo",
-      });
+      const { data: perfil, error: errorPerfil } = await supabase.from("usuarios")
+        .select("rol, dni, estado_cuenta").eq("id", usuarioActual.id).single();
+      if (errorPerfil) throw errorPerfil;
+      if (perfil.estado_cuenta !== "activo") throw new Error("La cuenta no está disponible.");
+
+      if (perfil.dni) {
+        if (perfil.rol !== "conductor" || perfil.dni !== datosPersonales.dni) {
+          throw new Error("Esta cuenta ya está registrada con otro perfil.");
+        }
+      } else {
+        const { error } = await supabase.rpc("completar_perfil_oauth", {
+          p_rol: "conductor",
+          p_nombre: datosPersonales.nombre,
+          p_apellidos: datosPersonales.apellidos,
+          p_telefono: datosPersonales.telefono,
+          p_dni: datosPersonales.dni,
+        });
+        if (error) throw error;
+      }
 
       return usuarioActual.id;
     }
@@ -121,15 +131,7 @@ export const registroConductorService = {
 
   async subirArchivosConductor(
     usuarioId: string,
-    archivos: {
-      foto?: string | null;
-      dniFrente?: string | null;
-      dniReverso?: string | null;
-      selfie?: string | null;
-      licenciaConducir?: DocumentoAdjunto | null;
-      soat?: DocumentoAdjunto | null;
-      antecedentesPenales?: DocumentoAdjunto | null;
-    }
+    archivos: AdjuntosRegistroConductor
   ): Promise<void> {
     if (archivos.foto) {
       const base64 = await FileSystem.readAsStringAsync(archivos.foto, {
@@ -149,6 +151,9 @@ export const registroConductorService = {
       { tipo: "LICENCIA", adjunto: archivos.licenciaConducir },
       { tipo: "SOAT", adjunto: archivos.soat },
       { tipo: "ANTECEDENTES", adjunto: archivos.antecedentesPenales },
+      { tipo: "TARJETA_PROPIEDAD", adjunto: archivos.tarjetaPropiedad },
+      { tipo: "FOTO_VEHICULO", adjunto: archivos.fotoVehiculo },
+      { tipo: "DOCUMENTO_ADICIONAL", adjunto: archivos.documentoAdicional },
     ];
 
     const loteParaSubir: DocumentoParaSubir[] = [];
@@ -197,6 +202,10 @@ export const registroConductorService = {
   },
 
   async completarRegistroConductor(datos: DatosRegistroConductor): Promise<string> {
+    if (![datos.dniFrente, datos.dniReverso, datos.selfie, datos.licenciaConducir,
+      datos.soat, datos.antecedentesPenales, datos.tarjetaPropiedad].every(Boolean)) {
+      throw new Error("Completa todos los documentos requeridos antes de enviar la solicitud.");
+    }
     const usuarioId = await this.asegurarSesionConductor(datos.correo, datos.contrasena, {
       nombre: datos.nombre.trim(),
       apellidos: datos.apellidos.trim(),
@@ -204,17 +213,8 @@ export const registroConductorService = {
       dni: datos.dni.trim(),
     });
 
-    await this.subirArchivosConductor(usuarioId, {
-      foto: datos.foto,
-      dniFrente: datos.dniFrente,
-      dniReverso: datos.dniReverso,
-      selfie: datos.selfie,
-      licenciaConducir: datos.licenciaConducir,
-      soat: datos.soat,
-      antecedentesPenales: datos.antecedentesPenales,
-    });
-
     await this.registrarVehiculo(usuarioId, datos.vehiculo);
+    await this.subirArchivosConductor(usuarioId, datos);
     return usuarioId;
   },
 };

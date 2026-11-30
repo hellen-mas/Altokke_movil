@@ -161,6 +161,7 @@ export const viajeService = {
         receptor_id: finalReceptorId,
         puntuacion,
         comentario: comentario || null,
+        ...(etiquetas?.length ? { etiquetas } : {}),
       };
 
       const { data, error } = await supabase

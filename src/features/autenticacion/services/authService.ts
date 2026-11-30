@@ -202,6 +202,16 @@ export const authService = {
   },
 
   async actualizarPerfilOAuth(userId: string, datos: PerfilOAuthInput) {
+    const { error: errorPerfil } = await supabase.rpc("completar_perfil_oauth", {
+      p_rol: "pasajero",
+      p_nombre: datos.nombres,
+      p_apellidos: datos.apellidos,
+      p_telefono: datos.telefono,
+      p_dni: datos.dni,
+      p_fecha_nacimiento: datos.fechaNacimiento,
+    });
+    if (errorPerfil) throw errorPerfil;
+
     const { error } = await supabase.auth.updateUser({ data: extraerMetadata(datos) });
     if (error) throw error;
 

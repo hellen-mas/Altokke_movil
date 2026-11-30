@@ -45,6 +45,7 @@ export type Database = {
           estado: "pendiente" | "completado" | "fallido"
           id: string
           monto: number
+          openpay_order_id: string | null
           referencia_pago: string | null
           tipo: "recarga" | "comision_viaje" | "retiro" | "ajuste"
         }
@@ -55,6 +56,7 @@ export type Database = {
           estado?: "pendiente" | "completado" | "fallido"
           id?: string
           monto: number
+          openpay_order_id?: string | null
           referencia_pago?: string | null
           tipo: "recarga" | "comision_viaje" | "retiro" | "ajuste"
         }
@@ -65,6 +67,7 @@ export type Database = {
           estado?: "pendiente" | "completado" | "fallido"
           id?: string
           monto?: number
+          openpay_order_id?: string | null
           referencia_pago?: string | null
           tipo?: "recarga" | "comision_viaje" | "retiro" | "ajuste"
         }
@@ -83,6 +86,7 @@ export type Database = {
           autor_id: string
           comentario: string | null
           creado_en: string
+          etiquetas: string[] | null
           id: string
           puntuacion: number
           receptor_id: string
@@ -92,6 +96,7 @@ export type Database = {
           autor_id: string
           comentario?: string | null
           creado_en?: string
+          etiquetas?: string[] | null
           id?: string
           puntuacion: number
           receptor_id: string
@@ -101,6 +106,7 @@ export type Database = {
           autor_id?: string
           comentario?: string | null
           creado_en?: string
+          etiquetas?: string[] | null
           id?: string
           puntuacion?: number
           receptor_id?: string
@@ -137,7 +143,6 @@ export type Database = {
           estado: Database["public"]["Enums"]["estado_verificacion"] | null
           lat_actual: number | null
           lng_actual: number | null
-          pantalla_aprobacion_vista: boolean | null
           saldo_billetera: number | null
           usuario_id: string
           viajes_completados: number | null
@@ -148,7 +153,6 @@ export type Database = {
           estado?: Database["public"]["Enums"]["estado_verificacion"] | null
           lat_actual?: number | null
           lng_actual?: number | null
-          pantalla_aprobacion_vista?: boolean | null
           saldo_billetera?: number | null
           usuario_id: string
           viajes_completados?: number | null
@@ -159,7 +163,6 @@ export type Database = {
           estado?: Database["public"]["Enums"]["estado_verificacion"] | null
           lat_actual?: number | null
           lng_actual?: number | null
-          pantalla_aprobacion_vista?: boolean | null
           saldo_billetera?: number | null
           usuario_id?: string
           viajes_completados?: number | null
@@ -215,6 +218,7 @@ export type Database = {
       documentos: {
         Row: {
           estado: Database["public"]["Enums"]["estado_verificacion"] | null
+          fecha_vencimiento: string | null
           fecha_subida: string
           id: string
           motivo_rechazo: string | null
@@ -224,6 +228,7 @@ export type Database = {
         }
         Insert: {
           estado?: Database["public"]["Enums"]["estado_verificacion"] | null
+          fecha_vencimiento?: string | null
           fecha_subida?: string
           id?: string
           motivo_rechazo?: string | null
@@ -233,6 +238,7 @@ export type Database = {
         }
         Update: {
           estado?: Database["public"]["Enums"]["estado_verificacion"] | null
+          fecha_vencimiento?: string | null
           fecha_subida?: string
           id?: string
           motivo_rechazo?: string | null
@@ -791,10 +797,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      marcar_pantalla_aprobacion_vista: {
-        Args: Record<PropertyKey, never>;
-        Returns: { ok: boolean; pantalla_aprobacion_vista: boolean };
-      };
+      completar_perfil_oauth: {
+        Args: {
+          p_rol: string
+          p_nombre: string
+          p_apellidos: string
+          p_telefono: string
+          p_dni: string
+          p_fecha_nacimiento?: string
+        }
+        Returns: undefined
+      }
       recargar_billetera_conductor: {
         Args: {
           p_conductor_id: string;
@@ -844,6 +857,7 @@ export type Database = {
         };
         Returns: undefined;
       };
+      obtener_motivo_expediente_kyc: { Args: Record<never, never>; Returns: string | null };
       reservar_otp_conductor: { Args: { p_telefono: string }; Returns: Json }
       cancelar_viaje_pasajero: {
         Args: { p_viaje_id: string; p_motivo?: string | null }
@@ -951,6 +965,8 @@ export type Database = {
         | "SOAT"
         | "ANTECEDENTES"
         | "TARJETA_PROPIEDAD"
+        | "FOTO_VEHICULO"
+        | "DOCUMENTO_ADICIONAL"
       tipo_transaccion:
         | "cobro_viaje"
         | "pago_comision"
@@ -1107,6 +1123,8 @@ export const Constants = {
         "SOAT",
         "ANTECEDENTES",
         "TARJETA_PROPIEDAD",
+        "FOTO_VEHICULO",
+        "DOCUMENTO_ADICIONAL",
       ],
       tipo_transaccion: [
         "cobro_viaje",

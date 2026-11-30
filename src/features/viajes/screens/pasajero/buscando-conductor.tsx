@@ -145,9 +145,9 @@ export default function PantallaBuscandoConductor() {
     destino,
     servicio,
     metodoPago,
-    tarifa,
     ruta,
   } = resumen;
+  const tarifa = Number(viaje?.tarifa_final ?? viaje?.tarifa_estimada ?? resumen.tarifa);
 
   const verMiViaje = () => {
     router.replace("/viaje-activo");

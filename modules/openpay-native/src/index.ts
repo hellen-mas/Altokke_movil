@@ -1,4 +1,4 @@
-import { requireNativeModule } from "expo-modules-core";
+import { requireOptionalNativeModule } from "expo";
 
 export interface DatosTarjetaOpenpay {
   holderName: string;
@@ -26,11 +26,16 @@ interface OpenpayNativeModuleInterface {
 }
 
 const OpenpayNative =
-  requireNativeModule<OpenpayNativeModuleInterface>("OpenpayNative");
+  requireOptionalNativeModule<OpenpayNativeModuleInterface>("OpenpayNative");
 
 export async function tokenizarTarjetaOpenpay(
   tarjeta: DatosTarjetaOpenpay
 ): Promise<ResultadoTokenOpenpay> {
+  if (!OpenpayNative) {
+    throw new Error(
+      "El módulo nativo OpenpayNative no está disponible en Expo Go. Requiere Development Build."
+    );
+  }
 
   const merchantId =
     process.env.EXPO_PUBLIC_OPENPAY_MERCHANT_ID;

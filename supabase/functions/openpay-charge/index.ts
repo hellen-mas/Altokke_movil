@@ -236,13 +236,21 @@ Deno.serve(async (req: Request) => {
               });
             }
 
-            await supabaseAdmin.rpc(
+            const { error: errorAlRegistrarFallo } = await supabaseAdmin.rpc(
               "fallar_intento_recarga_openpay",
               {
                 p_conductor_id: user.id,
                 p_order_id: order_id,
               },
             );
+            if (errorAlRegistrarFallo) {
+              return responder({
+                ok: true,
+                estado: "pendiente",
+                order_id,
+                mensaje: "La orden sigue pendiente de conciliación.",
+              });
+            }
 
             return responder({
               ok: false,

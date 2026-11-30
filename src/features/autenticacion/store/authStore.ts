@@ -39,7 +39,7 @@ export interface EstadoAutenticacion {
   isLoading: boolean;
   login: (rol: RolUsuario) => void;
   logout: () => Promise<void>;
-  setSession: (session: Session | null) => void;
+  setSession: (session: Session | null, rolConfirmado?: RolUsuario) => void;
   init: () => () => void;
 }
 
@@ -52,15 +52,16 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
   isAuthenticated: false,
   isLoading: true,
 
-  setSession: (session) => {
+  setSession: (session, rolConfirmado) => {
     const user = session?.user ?? null;
     const roleFromMeta = (user?.user_metadata?.rol as RolUsuario) ?? (user ? "pasajero" : null);
-    const override = get().overrideRole;
+    const override = user && get().userId === user.id ? get().overrideRole : null;
     set({
       session,
       user,
       userId: user?.id ?? null,
-      userRole: override || roleFromMeta,
+      userRole: rolConfirmado === undefined ? override || roleFromMeta : rolConfirmado,
+      overrideRole: override,
       isAuthenticated: Boolean(user),
       isLoading: false,
     });
@@ -145,7 +146,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
         get().isAuthenticated && get().userId === ses.user.id;
 
       if (mismaSesionActiva) {
-        get().setSession(ses);
+        get().setSession(ses, get().userRole);
       } else {
         set({
           isLoading: true,
@@ -160,7 +161,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
           try {
             const { data: usuario, error } = await supabase
               .from("usuarios")
-              .select("estado_cuenta")
+              .select("estado_cuenta, rol")
               .eq("id", ses.user.id)
               .single();
 
@@ -192,6 +193,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
             if (usuario.estado_cuenta !== "activo") {
               // Retirar el token antes de cerrar la sesión
               await retirarTokenAntesDeCerrarSesion(ses.user.id);
+              if (!activo || revisionActual !== revision) return;
               
               get().setSession(null);
 
@@ -203,7 +205,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
             }
 
             // Solo una cuenta activa obtiene acceso a la app.
-            get().setSession(ses);
+            get().setSession(ses, usuario.rol === "conductor" || usuario.rol === "pasajero" ? usuario.rol : null);
           } catch (error) {
             if (!activo || revisionActual !== revision) return;
 

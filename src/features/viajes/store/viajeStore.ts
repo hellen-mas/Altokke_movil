@@ -1,16 +1,12 @@
 import { create } from "zustand";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "@/shared/api/supabase";
 import {
-  HISTORIAL_EJEMPLO,
   ORIGEN_EJEMPLO,
   type Lugar,
   type ViajeHistorial,
 } from "@/features/viajes/constants/pasajero";
 import { viajeService } from "@/features/viajes/services/viajeService";
 import type { PuntoMapa } from "../types/tiposMapa";
-
-const CLAVE_STORAGE_VIAJE_ACTIVO = "altokke_viaje_activo_id";
 
 export type TipoServicio = "normal" | "express" | "reserva";
 export type MetodoPago = "efectivo" | "yape" | "plin";
@@ -23,6 +19,7 @@ function resolverValor<T>(valor: ValOrFn<T>, anterior: T): T {
 
 // Evita que una consulta anterior sobrescriba una más reciente.
 let solicitudHistorialActual = 0;
+let solicitudViajeActual = 0;
 
 export interface ViajeStore {
   tipoServicio: TipoServicio;
@@ -67,7 +64,7 @@ export const useViajeStore = create<ViajeStore>((set, get) => ({
   errorUbicacion: null,
   viajeActivoId: null,
   verificandoViajeActivo: true,
-  historial: HISTORIAL_EJEMPLO,
+  historial: [],
   cargandoHistorial: false,
   errorHistorial: null,
 
@@ -93,13 +90,11 @@ export const useViajeStore = create<ViajeStore>((set, get) => ({
   setErrorUbicacion: (errorUbicacion) => set({ errorUbicacion }),
 
   setViajeActivoId: (valor) => {
-    const nuevoId = resolverValor(valor, get().viajeActivoId);
-    if (nuevoId) {
-      AsyncStorage.setItem(CLAVE_STORAGE_VIAJE_ACTIVO, nuevoId).catch(() => {});
-    } else {
-      AsyncStorage.removeItem(CLAVE_STORAGE_VIAJE_ACTIVO).catch(() => {});
-    }
-    set({ viajeActivoId: nuevoId });
+    solicitudViajeActual++;
+    set((state) => ({
+      viajeActivoId: resolverValor(valor, state.viajeActivoId),
+      verificandoViajeActivo: false,
+    }));
   },
 
   setVerificandoViajeActivo: (verificandoViajeActivo) =>
@@ -109,11 +104,12 @@ export const useViajeStore = create<ViajeStore>((set, get) => ({
     set((state) => ({ historial: resolverValor(valor, state.historial) })),
 
   limpiarViaje: () => {
-    AsyncStorage.removeItem(CLAVE_STORAGE_VIAJE_ACTIVO).catch(() => {});
+    solicitudViajeActual++;
     set({
       destino: null,
       viajeActivoId: null,
       errorUbicacion: null,
+      verificandoViajeActivo: false,
     });
   },
 
@@ -212,6 +208,7 @@ export const useViajeStore = create<ViajeStore>((set, get) => ({
   },
 
   recuperarViajeActivo: async (userId) => {
+    const solicitud = ++solicitudViajeActual;
     set({ verificandoViajeActivo: true });
 
     if (!userId) {
@@ -227,9 +224,9 @@ export const useViajeStore = create<ViajeStore>((set, get) => ({
 
     try {
       const viaje = await viajeService.obtenerViajeActivoPasajero(userId);
+      if (solicitud !== solicitudViajeActual) return;
 
       if (!viaje) {
-        AsyncStorage.removeItem(CLAVE_STORAGE_VIAJE_ACTIVO).catch(() => {});
         set({
           viajeActivoId: null,
           destino: null,
@@ -237,8 +234,6 @@ export const useViajeStore = create<ViajeStore>((set, get) => ({
         });
         return;
       }
-
-      AsyncStorage.setItem(CLAVE_STORAGE_VIAJE_ACTIVO, viaje.id).catch(() => {});
 
       const { origen_lat, origen_lng, destino_lat, destino_lng } = viaje;
 
@@ -293,30 +288,9 @@ export const useViajeStore = create<ViajeStore>((set, get) => ({
         verificandoViajeActivo: false,
       });
     } catch (error) {
+      if (solicitud !== solicitudViajeActual) return;
       console.warn("No se pudo recuperar el viaje activo en store:", error);
       set({ verificandoViajeActivo: false });
     }
   },
 }));
-
-// Hidratación y verificación automática del viaje activo al iniciar
-AsyncStorage.getItem(CLAVE_STORAGE_VIAJE_ACTIVO)
-  .then((guardadoId) => {
-    if (guardadoId) {
-      useViajeStore.setState({ viajeActivoId: guardadoId, verificandoViajeActivo: true });
-      supabase.auth.getUser().then(({ data: { user } }) => {
-        if (user) {
-          useViajeStore.getState().recuperarViajeActivo(user.id);
-        } else {
-          useViajeStore.setState({ verificandoViajeActivo: false });
-        }
-      }).catch(() => {
-        useViajeStore.setState({ verificandoViajeActivo: false });
-      });
-    } else {
-      useViajeStore.setState({ verificandoViajeActivo: false });
-    }
-  })
-  .catch(() => {
-    useViajeStore.setState({ verificandoViajeActivo: false });
-  });

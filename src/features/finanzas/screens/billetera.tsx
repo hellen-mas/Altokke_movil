@@ -2,7 +2,7 @@ import { useBilletera } from "../hooks/use-billetera";
 import { MovimientoBilletera } from "@/features/finanzas/types/billetera";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
-import BotonPrincipal from "@/shared/components/ui/BotonPrincipal";
+import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
 import { Ionicons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
@@ -72,7 +72,7 @@ export default function BilleteraScreen() {
 
   const volver = () => {
     if (origen === "cuenta") {
-      router.replace("/cuenta");
+      router.replace("/conductor/cuenta");
       return;
     }
 
@@ -81,7 +81,7 @@ export default function BilleteraScreen() {
       return;
     }
 
-    router.replace("/cuenta");
+    router.replace("/conductor/cuenta");
   };
 
   const [mostrarRecarga, setMostrarRecarga] = useState(false);

@@ -32,7 +32,6 @@ import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import {
   formatearHora,
   formatearSoles,
-  interpolarRuta,
 } from "@/features/viajes/utils/viaje";
 import { ModalCancelarViaje } from "../../components/ModalCancelarViaje";
 
@@ -58,9 +57,6 @@ const SUBTITULOS_ETAPA = [
   "Llegaste a tu destino",
 ];
 
-// Posición aproximada del mototaxi sobre la ruta mientras no haya ubicación real
-const AVANCE_POR_ETAPA = [0, 0, 0, 0.5, 1];
-
 // Cada cuánto se pregunta la ubicación del conductor mientras dura el viaje
 const REFRESCO_UBICACION_MS = 5000;
 
@@ -77,7 +73,7 @@ export default function PantallaViajeActivo() {
   const [horaSalida] = useState(() => new Date());
   const [chatVisible, setChatVisible] = useState(false);
 
-  const { viaje, conectado } = useViajeEnVivo(viajeActivoId);
+  const { viaje, conectado, error, recargar } = useViajeEnVivo(viajeActivoId);
   const conductor = useConductorViaje(
     viajeActivoId,
     viaje?.conductor_id,
@@ -133,6 +129,17 @@ export default function PantallaViajeActivo() {
     terminado ? null : objetivoConductor
   );
 
+  if (error && !viaje) {
+    return (
+      <View style={[styles.pantalla, styles.centroCarga, { backgroundColor: colores.fondo }]}>
+        <Text style={[styles.textoCargando, { color: colores.secundario }]}>
+          No se pudo consultar tu viaje. Revisa tu conexión e inténtalo de nuevo.
+        </Text>
+        <BotonPrincipal titulo="Reintentar" onPress={recargar} />
+      </View>
+    );
+  }
+
   // Si se está verificando o rehidratando el viaje activo, mostrar skeleton de carga
   if (!resumen) {
     if (verificandoViajeActivo || viajeActivoId) {
@@ -148,15 +155,15 @@ export default function PantallaViajeActivo() {
     return <Redirect href="/mapa" />;
   }
 
-  const { origen, origenLugar, destino, tarifa, minutos, ruta } = resumen;
+  const { origen, origenLugar, destino, minutos, ruta } = resumen;
+  const tarifa = Number(viaje?.tarifa_final ?? viaje?.tarifa_estimada ?? resumen.tarifa);
 
   // Con posición real se dibuja solo lo que falta recorrer; si no, la ruta completa.
   const rutaMapa =
     anclaConductor && !terminado && rutaRestante.length >= 2 ? rutaRestante : ruta;
 
-  // Si el conductor envía su ubicación se usa esa; si no, una posición aproximada sobre la ruta
   const posicionMoto =
-    ubicacionReal ?? interpolarRuta(ruta, AVANCE_POR_ETAPA[etapa]);
+    conectado && ubicacionReal ? ubicacionReal : null;
 
   const horaLlegada = new Date(horaSalida.getTime() + minutos * 60000);
 
@@ -238,7 +245,7 @@ export default function PantallaViajeActivo() {
           origen={origen}
           destino={destino.coordenadas}
           ruta={rutaMapa}
-          conductores={[posicionMoto]}
+          conductores={posicionMoto ? [posicionMoto] : []}
           margenInferior={margenMapa}
           style={styles.mapaCompleto}
         />

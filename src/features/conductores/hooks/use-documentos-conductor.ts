@@ -4,6 +4,7 @@ import {
   type DocumentoConductor,
 } from "@/features/conductores/services/documentosConductorService";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import type { ArchivoSubida, TipoDocumento } from "@/shared/utils/storageService";
 
 export const claveDocumentosConductor = (userId: string | null) =>
   ["documentos-conductor", userId] as const;
@@ -45,6 +46,14 @@ export function useDocumentosConductor() {
 
     const documentos: DocumentoConductor[] = data ?? [];
 
+    const subir = useMutation({
+        mutationFn: async ({ tipo, archivo }: { tipo: TipoDocumento; archivo: ArchivoSubida }) => {
+            if (!userId) throw new Error("Inicia sesión para adjuntar el documento.");
+            await documentosConductorService.subirDocumento(userId, tipo, archivo);
+        },
+        onSuccess: () => refetch(),
+    });
+
     return {
         documentos,
         cargando: isLoading,
@@ -52,5 +61,6 @@ export function useDocumentosConductor() {
         recargar: refetch,
         obtenerUrlDocumento: mutacionUrl.mutateAsync,
         abriendoDocumento: mutacionUrl.isPending,
+        subirDocumento: subir.mutateAsync,
     };
 }

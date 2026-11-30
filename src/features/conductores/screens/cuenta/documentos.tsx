@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -13,12 +13,19 @@ import * as WebBrowser from "expo-web-browser";
 
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { useDocumentosConductor } from "@/features/conductores/hooks/use-documentos-conductor";
-import type { DocumentoConductor } from "@/features/conductores/services/documentosConductorService";
+import { ETIQUETAS_DOCUMENTOS, type DocumentoConductor } from "@/features/conductores/services/documentosConductorService";
+import { seleccionarDocumentoKyc } from "@/features/conductores/services/seleccionarDocumentoKyc";
+import { fechaActualKyc, type TipoDocumento } from "@/shared/utils/storageService";
 import {
   useTemaConductor,
   type ColoresConductor,
 } from "@/features/conductores/theme/temaConductor";
 import { AvisoInformativo } from "@/shared/components/ui";
+
+const TIPOS_KYC: TipoDocumento[] = [
+  "DNI_FRONTAL", "DNI_POSTERIOR", "SELFIE", "LICENCIA", "SOAT", "ANTECEDENTES",
+  "TARJETA_PROPIEDAD", "FOTO_VEHICULO", "DOCUMENTO_ADICIONAL",
+];
 
 export default function DocumentosConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
@@ -29,10 +36,41 @@ export default function DocumentosConductor() {
     error, 
     recargar, 
     obtenerUrlDocumento,
+    subirDocumento,
   } = useDocumentosConductor();
 
   const [documentoAbiertoId, setDocumentoAbiertoId] =
     useState<string | null>(null);
+  const [subiendo, setSubiendo] = useState<TipoDocumento | null>(null);
+  const operacionEnCurso = useRef(false);
+  const hoy = fechaActualKyc();
+  const docsPorTipo = new Map(documentos.map((doc) => [doc.tipo, doc]));
+  const dniHistorico = docsPorTipo.has("DNI") && !docsPorTipo.has("DNI_FRONTAL") && !docsPorTipo.has("DNI_POSTERIOR");
+  const faltantes = TIPOS_KYC.filter((tipo) =>
+    !docsPorTipo.has(tipo) && !(dniHistorico && docsPorTipo.get("DNI")?.estado === "aprobado" &&
+      (tipo === "DNI_FRONTAL" || tipo === "DNI_POSTERIOR"))
+  );
+  const vencido = (doc: DocumentoConductor) => Boolean(doc.vencimiento && doc.vencimiento < hoy);
+
+  const adjuntar = async (tipo: TipoDocumento) => {
+    if (operacionEnCurso.current) return;
+    operacionEnCurso.current = true;
+    setSubiendo(tipo);
+    try {
+      const soloImagen = ["DNI_FRONTAL", "DNI_POSTERIOR", "SELFIE", "FOTO_VEHICULO"].includes(tipo);
+      const archivo = await seleccionarDocumentoKyc(soloImagen);
+      if (archivo) {
+        await subirDocumento({ tipo, archivo });
+        Alert.alert("Documento enviado", "La nueva versión está pendiente de revisión.");
+      }
+    } catch (err) {
+      Alert.alert("No se pudo subir el documento",
+        err instanceof Error ? err.message : "Comprueba tu conexión e inténtalo nuevamente.");
+    } finally {
+      operacionEnCurso.current = false;
+      setSubiendo(null);
+    }
+  };
 
   const abrirDocumento = async (documento: DocumentoConductor) => {
     if (documentoAbiertoId) return;
@@ -187,8 +225,8 @@ export default function DocumentosConductor() {
               const esPdf = documento.formato === "pdf";
 
               return (
+                <View key={documento.id}>
                 <Pressable
-                  key={documento.id}
                   disabled={documentoAbiertoId !== null}
                   style={({ pressed }) => [
                     styles.item,
@@ -220,6 +258,10 @@ export default function DocumentosConductor() {
                       {" · "}
                       {fechaDocumento(documento.fechaSubida)}
                     </Text>
+                    <Text style={styles.itemDescripcion}>
+                      {vencido(documento) ? "Vencido" : documento.estado === "pendiente" ? "En revisión" : documento.estado}
+                      {documento.motivo ? ` · ${documento.motivo}` : ""}
+                    </Text>
                   </View>
 
                   {abriendo ? (
@@ -232,11 +274,36 @@ export default function DocumentosConductor() {
                     />
                   )}
                 </Pressable>
+                {documento.tipo !== "DNI" && (documento.estado === "rechazado" || vencido(documento)) && (
+                  <Pressable accessibilityRole="button" style={styles.item} disabled={subiendo !== null}
+                    onPress={() => {
+                      if (documento.tipo !== "DNI") void adjuntar(documento.tipo);
+                    }}>
+                    <Text style={styles.itemTitulo}>
+                      {subiendo === documento.tipo ? "Enviando…" : `Reemplazar ${documento.titulo}`}
+                    </Text>
+                  </Pressable>
+                )}
+                </View>
               );
             })}
           </View>
         )}
 
+        {!cargando && !error && faltantes.length > 0 && (
+          <View style={styles.lista}>
+            <Text style={styles.seccionTitulo}>Documentos por adjuntar</Text>
+            {faltantes.map((tipo) => (
+              <Pressable key={tipo} accessibilityRole="button" style={styles.item} disabled={subiendo !== null}
+                onPress={() => void adjuntar(tipo)}>
+                <Text style={styles.itemTitulo}>
+                  {subiendo === tipo ? "Enviando…" : ETIQUETAS_DOCUMENTOS[tipo]}
+                  {tipo === "FOTO_VEHICULO" || tipo === "DOCUMENTO_ADICIONAL" ? " (opcional)" : ""}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
         <AvisoInformativo
           icono="shield-checkmark-outline"
           texto="Tus documentos son privados y solo pueden visualizarse mediante enlaces temporales autorizados."

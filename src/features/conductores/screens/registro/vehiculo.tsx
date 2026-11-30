@@ -28,6 +28,7 @@ export default function VehiculoConductor() {
     placa, marca, modelo, anio, color, capacidad, confirmacionVeracidad, terminosCondiciones,
     nombre, apellidos, dni, correo, contrasena, telefono, foto,
     dniFrente, dniReverso, selfie, licenciaConducir, soat, antecedentesPenales,
+    tarjetaPropiedad, fotoVehiculo, documentoAdicional,
     actualizarFormulario, limpiarFormulario,
   } = useRegistroConductor();
 
@@ -44,8 +45,8 @@ export default function VehiculoConductor() {
 
     const anioNumero = Number(anio);
 
-    if (!/^\d{4}$/.test(anio) || anioNumero < 1980 || anioNumero > anioActual) {
-      Alert.alert("Año inválido", `Ingresa un año entre 1980 y ${anioActual}.`);
+    if (!/^\d{4}$/.test(anio) || anioNumero <= 1990 || anioNumero > anioActual + 1) {
+      Alert.alert("Año inválido", `Ingresa un año entre 1991 y ${anioActual + 1}.`);
       return false;
     }
 
@@ -97,6 +98,9 @@ export default function VehiculoConductor() {
         licenciaConducir,
         soat,
         antecedentesPenales,
+        tarjetaPropiedad,
+        fotoVehiculo,
+        documentoAdicional,
         vehiculo: {
           placa,
           marca,

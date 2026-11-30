@@ -1,22 +1,17 @@
 import { supabase } from "@/shared/api/supabase";
 import type { EstadoConductor } from "./conductorService";
 
-export interface EstadoSolicitudConductor {
-  estado: EstadoConductor;
-  pantallaAprobacionVista: boolean;
-}
-
-// Consulta el estado de aprobación y si el conductor ya visualizó la pantalla de solicitud aprobada
+// El estado vigente de revisión vive en conductores_perfil.estado.
 export async function obtenerEstadoSolicitudConductor(
   usuarioId: string
-): Promise<EstadoSolicitudConductor> {
+): Promise<EstadoConductor> {
   if (!usuarioId) {
     throw new Error("Se requiere el ID del conductor.");
   }
 
   const { data, error } = await supabase
     .from("conductores_perfil")
-    .select("estado, pantalla_aprobacion_vista")
+    .select("estado")
     .eq("usuario_id", usuarioId)
     .single();
 
@@ -30,24 +25,14 @@ export async function obtenerEstadoSolicitudConductor(
     throw new Error("No se encontró la solicitud del conductor.");
   }
 
-  return {
-    estado: data.estado as EstadoConductor,
-    pantallaAprobacionVista: data.pantalla_aprobacion_vista ?? false,
-  };
+  return data.estado as EstadoConductor;
 }
 
-// Determina la pantalla inicial del conductor sin colisión de rutas
 export async function obtenerDestinoInicialConductor(
   usuarioId: string
 ): Promise<"/(auth)/estado-solicitud" | "/conductor/inicio"> {
-  const solicitud = await obtenerEstadoSolicitudConductor(usuarioId);
-
-  if (
-    solicitud.estado === "aprobado" &&
-    solicitud.pantallaAprobacionVista
-  ) {
-    return "/conductor/inicio";
-  }
-
-  return "/(auth)/estado-solicitud";
+  const estado = await obtenerEstadoSolicitudConductor(usuarioId);
+  return estado === "aprobado"
+    ? "/conductor/inicio"
+    : "/(auth)/estado-solicitud";
 }

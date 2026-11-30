@@ -274,12 +274,14 @@ export const conductorService = {
   },
 
   async obtenerSolicitudesPendientes() {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("viajes")
-      .select("id, pasajero_id, origen_texto, destino_texto, origen_lat, origen_lng, destino_lat, destino_lng, distancia_km, tarifa_estimada, metodo_pago, creado_en")
+      .select("id, pasajero_id, origen_texto, destino_texto, distancia_km, tarifa_estimada, metodo_pago, paga_con, vuelto_estimado, creado_en")
       .eq("estado", "buscando")
+      .is("conductor_id", null)
       .order("creado_en", { ascending: false })
       .limit(10);
+    if (error) throw new ConductorServiceError(`No se pudieron cargar las solicitudes: ${error.message}`, error);
     return data || [];
   },
 
@@ -337,12 +339,6 @@ export const conductorService = {
   async finalizarViaje(viajeId: string, _tarifaFinal?: number, _conductorId?: string): Promise<void> {
     const { error } = await supabase.rpc("finalizar_viaje", { p_viaje_id: viajeId });
     if (error) throw error;
-  },
-
-  async marcarPantallaAprobacionVista(): Promise<boolean> {
-    const { error } = await supabase.rpc("marcar_pantalla_aprobacion_vista");
-    if (error) console.warn("Aviso marcar aprobacion vista:", error.message);
-    return !error;
   },
 
   async actualizarUbicacion(conductorId: string, lat: number, lng: number): Promise<void> {

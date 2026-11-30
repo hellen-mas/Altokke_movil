@@ -1,14 +1,15 @@
 import { authService } from "@/features/autenticacion/services/authService";
+import { useUserId } from "@/features/autenticacion/hooks/useAuth";
+import { supabase } from "@/shared/api/supabase";
 import {
-  conductorService,
   EstadoConductor,
   obtenerEstadoConductor,
 } from "@/features/conductores/services/conductorService";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
-import { router } from "expo-router";
-import React, { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { router, useFocusEffect } from "expo-router";
+import React, { useCallback, useEffect } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -63,15 +64,16 @@ const ESTADOS: Record<
 
 export default function EstadoSolicitudScreen() {
   const { colores } = useAltokkeTheme();
-  const [marcandoAprobacion, setMarcandoAprobacion] = useState(false);
+  const userId = useUserId();
+  const queryClient = useQueryClient();
 
   const {
-    data: estado,
+    data: solicitud,
     isFetching: cargando,
     error,
     refetch,
   } = useQuery({
-    queryKey: ["estado-solicitud-conductor"],
+    queryKey: ["estado-solicitud-conductor", userId],
     queryFn: async () => {
       const user = await authService.obtenerUsuarioActual();
 
@@ -80,10 +82,30 @@ export default function EstadoSolicitudScreen() {
         return null;
       }
 
-      return obtenerEstadoConductor(user.id);
+      const estado = await obtenerEstadoConductor(user.id);
+      const motivo = estado === "rechazado" ? await supabase.rpc("obtener_motivo_expediente_kyc") : null;
+      return { estado, motivo: motivo?.data ?? null };
     },
     staleTime: 0,
   });
+  const estado = solicitud?.estado;
+
+  useFocusEffect(useCallback(() => { void refetch(); }, [refetch]));
+  useEffect(() => {
+    if (!userId) return;
+    const canal = supabase.channel(`solicitud-kyc:${userId}`)
+      .on("postgres_changes", {
+        event: "UPDATE", schema: "public", table: "conductores_perfil", filter: `usuario_id=eq.${userId}`,
+      }, () => void queryClient.invalidateQueries({ queryKey: ["estado-solicitud-conductor", userId] }))
+      .subscribe();
+    return () => { void supabase.removeChannel(canal); };
+  }, [queryClient, userId]);
+
+  useEffect(() => {
+    if (estado === "aprobado") {
+      router.replace("/conductor/inicio");
+    }
+  }, [estado]);
 
   useEffect(() => {
     if (error) {
@@ -93,19 +115,6 @@ export default function EstadoSolicitudScreen() {
       );
     }
   }, [error]);
-
-  const continuarComoConductor = async () => {
-    try {
-      setMarcandoAprobacion(true);
-      await conductorService.marcarPantallaAprobacionVista();
-      router.replace("/conductor/inicio");
-    } catch (err) {
-      console.error("Error al actualizar la solicitud:", err);
-      router.replace("/conductor/inicio");
-    } finally {
-      setMarcandoAprobacion(false);
-    }
-  };
 
   const cerrarSesion = async () => {
     try {
@@ -186,7 +195,7 @@ export default function EstadoSolicitudScreen() {
                   { color: colores.secundario },
                 ]}
               >
-                {configuracion.descripcion}
+                {solicitud?.motivo || configuracion.descripcion}
               </Text>
 
               <View
@@ -263,18 +272,14 @@ export default function EstadoSolicitudScreen() {
 
         <View style={styles.acciones}>
           <Pressable
-            disabled={cargando || marcandoAprobacion}
-            onPress={
-              esAprobado
-                ? () => void continuarComoConductor()
-                : () => void refetch()
-            }
+            disabled={cargando || esAprobado}
+            onPress={() => void refetch()}
             style={({ pressed }) => [
               styles.botonPrincipal,
               {
                 backgroundColor: colores.primario,
-                opacity: 
-                  cargando || marcandoAprobacion
+                opacity:
+                  cargando || esAprobado
                     ? 0.55
                     : pressed 
                       ? 0.8
@@ -288,11 +293,7 @@ export default function EstadoSolicitudScreen() {
                 { color: colores.textoBoton },
               ]}
             >
-              {marcandoAprobacion
-                ? "Activando tu cuenta..."
-                : esAprobado 
-                  ? "Empezar a conducir"
-                  : "Actualizar estado"}
+              {esAprobado ? "Abriendo tu cuenta..." : "Actualizar estado"}
             </Text>
 
             <Ionicons
@@ -306,6 +307,14 @@ export default function EstadoSolicitudScreen() {
             />
           </Pressable>
 
+          {(estado === "pendiente" || estado === "rechazado") && (
+            <Pressable accessibilityRole="button" style={styles.botonSecundario}
+              onPress={() => router.push("/(auth)/documentos-solicitud")}>
+              <Text style={[styles.textoSecundario, { color: colores.primario }]}>
+                Ver o actualizar mis documentos
+              </Text>
+            </Pressable>
+          )}
           <Pressable
             onPress={() => void cerrarSesion()}
             style={styles.botonSecundario}

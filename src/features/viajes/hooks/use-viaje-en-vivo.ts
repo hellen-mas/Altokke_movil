@@ -1,6 +1,7 @@
 import { supabase } from "@/shared/api/supabase";
 import { Tables } from "@/shared/types/database.types";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 
 let secuenciaCanalesViaje = 0;
 
@@ -8,15 +9,19 @@ export type ViajeEnVivo = Tables<"viajes">;
 
 export function useViajeEnVivo(viajeId: string | null) {
   const [viaje, setViaje] = useState<ViajeEnVivo | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [fallo, setFallo] = useState<{ viajeId: string; mensaje: string } | null>(null);
   const [conectado, setConectado] = useState(true);
+  const cargaActual = useRef<(() => Promise<void>) | null>(null);
+  const recargar = useCallback(() => { void cargaActual.current?.(); }, []);
 
   useEffect(() => {
     if (!viajeId) return;
     let activo = true;
+    let revision = 0;
 
     // Carga: el viaje tal cual está ahora
     const cargar = async () => {
+      const turno = ++revision;
       try {
         const { data, error: errorCarga } = await supabase
           .from("viajes")
@@ -24,31 +29,22 @@ export function useViajeEnVivo(viajeId: string | null) {
           .eq("id", viajeId)
           .maybeSingle();
 
-        if (!activo) return;
+        if (!activo || turno !== revision) return;
         if (errorCarga) {
-          setError(errorCarga.message);
+          setFallo({ viajeId, mensaje: errorCarga.message });
           return;
         }
-        setError(null);
-        setViaje((prev) => {
-          if (!prev) return data;
-          if (!data) return null;
-          const fechaPrev = new Date(
-            prev.actualizado_en ?? prev.finalizado_en ?? prev.aceptado_en ?? prev.creado_en ?? 0
-          ).getTime();
-          const fechaData = new Date(
-            data.actualizado_en ?? data.finalizado_en ?? data.aceptado_en ?? data.creado_en ?? 0
-          ).getTime();
-          return fechaData >= fechaPrev ? data : prev;
-        });
+        setFallo(data ? null : { viajeId, mensaje: "El viaje ya no está disponible." });
+        setViaje(data);
       } catch (err: unknown) {
-        if (!activo) return;
+        if (!activo || turno !== revision) return;
         console.warn("Aviso al consultar viaje en vivo:", err);
-        setError(err instanceof Error ? err.message : "Error de conectividad");
+        setFallo({ viajeId, mensaje: err instanceof Error ? err.message : "Error de conectividad" });
       }
     };
 
-    cargar();
+    cargaActual.current = cargar;
+    void cargar();
 
     // Identificador único para cada instancia de suscripción
     const identificadorCanal =
@@ -67,17 +63,9 @@ export function useViajeEnVivo(viajeId: string | null) {
         },
         (payload) => {
           if (!activo) return;
-          const nuevo = payload.new as ViajeEnVivo;
-          setViaje((prev) => {
-            if (!prev) return nuevo;
-            const fechaPrev = new Date(
-              prev.actualizado_en ?? prev.finalizado_en ?? prev.aceptado_en ?? prev.creado_en ?? 0
-            ).getTime();
-            const fechaNuevo = new Date(
-              nuevo.actualizado_en ?? nuevo.finalizado_en ?? nuevo.aceptado_en ?? nuevo.creado_en ?? 0
-            ).getTime();
-            return fechaNuevo >= fechaPrev ? nuevo : prev;
-          });
+          revision++;
+          setFallo(null);
+          setViaje(payload.new as ViajeEnVivo);
         }
       )
       .subscribe((estado) => {
@@ -90,15 +78,22 @@ export function useViajeEnVivo(viajeId: string | null) {
           setConectado(false);
         }
       });
+    const app = AppState.addEventListener("change", (estado) => {
+      if (estado === "active") void cargar();
+    });
 
     // Limpieza: al salir de la pantalla se cierra la suscripción
     return () => {
       activo = false;
-      supabase.removeChannel(canal);
+      cargaActual.current = null;
+      app.remove();
+      void supabase.removeChannel(canal);
     };
   }, [viajeId]);
 
-  const cargando = Boolean(viajeId) && viaje === null && error === null;
+  const viajeActual = viajeId && viaje?.id === viajeId ? viaje : null;
+  const error = viajeId && fallo?.viajeId === viajeId ? fallo.mensaje : null;
+  const cargando = Boolean(viajeId) && viajeActual === null && error === null;
 
-  return { viaje, cargando, error, conectado };
+  return { viaje: viajeActual, cargando, error, conectado, recargar };
 }

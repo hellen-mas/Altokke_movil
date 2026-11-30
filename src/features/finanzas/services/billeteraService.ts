@@ -17,7 +17,7 @@ export const billeteraService = {
             supabase
                 .from("billetera_movimientos")
                 .select(
-                    "id, conductor_id, monto, tipo, descripcion, referencia_pago, estado, creado_en"
+                    "id, conductor_id, monto, tipo, descripcion, referencia_pago, openpay_order_id, estado, creado_en"
                 )
                 .eq("conductor_id", conductorId)
                 .order("creado_en", { ascending: false })

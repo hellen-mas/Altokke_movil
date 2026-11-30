@@ -1,6 +1,9 @@
 
 module.exports = ({ config }) => {
   const plugins = [...(config.plugins ?? [])];
+  const googleMapsApiKey = (
+    process.env.GOOGLE_MAPS_API_KEY || process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || ""
+  ).trim();
 
   // Evitar registrar expo-build-properties dos veces.
   const pluginName = "expo-build-properties";
@@ -56,6 +59,7 @@ module.exports = ({ config }) => {
     ...config,
 
     plugins,
+    extra: { ...config.extra, mapasGoogleAndroid: Boolean(googleMapsApiKey) },
 
     android: {
       ...config.android,
@@ -64,10 +68,7 @@ module.exports = ({ config }) => {
       config: {
         ...config.android?.config,
         googleMaps: {
-          apiKey:
-            process.env.GOOGLE_MAPS_API_KEY ||
-            process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ||
-            "",
+          apiKey: googleMapsApiKey,
         },
       },
     },

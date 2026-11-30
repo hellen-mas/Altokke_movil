@@ -3,8 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as SecureStore from "expo-secure-store";
 
 const memory = new Map<string, string>();
-const isSSR = typeof window === "undefined";
 const isWeb = Platform.OS === "web";
+const isSSR = isWeb && typeof window === "undefined";
 
 function normalizarClave(clave: string): string {
   // SecureStore en Android e iOS restringe claves a caracteres alfanuméricos, '.', '-' y '_'
@@ -24,17 +24,14 @@ class AlmacenamientoSeguro {
     if (isWeb) {
       return await AsyncStorage.getItem(clave);
     }
-    try {
-      const claveSegura = normalizarClave(clave);
-      const valor = await SecureStore.getItemAsync(claveSegura);
-      if (valor !== null) {
-        return valor;
-      }
-      return await AsyncStorage.getItem(clave);
-    } catch (error: unknown) {
-      console.warn("Aviso al leer almacenamiento seguro:", error);
-      return await AsyncStorage.getItem(clave);
+    const valor = await SecureStore.getItemAsync(normalizarClave(clave));
+    if (valor !== null) return valor;
+
+    const legado = await AsyncStorage.getItem(clave);
+    if (legado !== null) {
+      await this.setItem(clave, legado);
     }
+    return legado;
   }
 
   async setItem(clave: string, valor: string): Promise<void> {
@@ -46,15 +43,10 @@ class AlmacenamientoSeguro {
       await AsyncStorage.setItem(clave, valor);
       return;
     }
-    try {
-      const claveSegura = normalizarClave(clave);
-      await SecureStore.setItemAsync(claveSegura, valor, {
-        keychainAccessible: SecureStore.WHEN_UNLOCKED,
-      });
-    } catch (error: unknown) {
-      console.warn("Aviso al guardar en almacenamiento seguro:", error);
-      await AsyncStorage.setItem(clave, valor);
-    }
+    await SecureStore.setItemAsync(normalizarClave(clave), valor, {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED,
+    });
+    await AsyncStorage.removeItem(clave).catch(() => {});
   }
 
   async removeItem(clave: string): Promise<void> {
@@ -66,13 +58,14 @@ class AlmacenamientoSeguro {
       await AsyncStorage.removeItem(clave);
       return;
     }
-    try {
-      const claveSegura = normalizarClave(clave);
-      await SecureStore.deleteItemAsync(claveSegura);
-    } catch (error: unknown) {
-      console.warn("Aviso al remover de almacenamiento seguro:", error);
+    if (isWeb) {
+      await AsyncStorage.removeItem(clave);
+      return;
     }
-    await AsyncStorage.removeItem(clave);
+    await Promise.all([
+      AsyncStorage.removeItem(clave),
+      SecureStore.deleteItemAsync(normalizarClave(clave)),
+    ]);
   }
 }
 
