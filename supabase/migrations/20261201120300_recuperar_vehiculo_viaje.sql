@@ -17,8 +17,8 @@ RETURNS TABLE (
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT u.nombre, u.apellidos,
          COALESCE(u.foto_url, u.avatar_url),
-         u.telefono,
-         c.calificacion_promedio, c.viajes_completados,
+         NULL::text AS telefono,
+         COALESCE(c.calificacion_promedio, 5.0), COALESCE(c.viajes_completados, 0),
          v.placa, v.marca, v.modelo, v.color,
          c.lat_actual, c.lng_actual
   FROM public.viajes vj
