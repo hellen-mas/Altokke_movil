@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppState, ScrollView, View } from "react-native";
 import { supabase } from "@/shared/api/supabase";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
@@ -13,6 +13,7 @@ import * as Location from "expo-location";
 import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
 import { ModalCancelarViaje } from "@/features/viajes/components/ModalCancelarViaje";
 import { ModalChatInApp } from "@/features/viajes/components/ModalChatInApp";
+import { viajeService } from "@/features/viajes/services/viajeService";
 import { formatearSoles } from "@/shared/utils/formato";
 import { crearEstilos } from "./viaje-activo.styles";
 import {
@@ -43,9 +44,10 @@ export default function ViajeActivoConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const { userId } = useAuth();
   const [viaje, setViaje] = useState<ViajeConductor | null>(null);
-  const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null } | null>(null);
+  const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null; foto: string | null } | null>(null);
   const [cargandoViaje, setCargandoViaje] = useState(true);
   const [avanzando, setAvanzando] = useState(false);
+  const confirmandoCobro = useRef(false);
   const [modalCancelarVisible, setModalCancelarVisible] = useState(false);
   const [cancelando, setCancelando] = useState(false);
   const [chatVisible, setChatVisible] = useState(false);
@@ -64,7 +66,8 @@ export default function ViajeActivoConductor() {
           return;
         }
         try {
-          const datos = await conductorService.obtenerViajeActivoConductor(userId);
+          const datos = await conductorService.obtenerViajeActivoConductor(userId)
+            ?? await conductorService.obtenerCobroPendiente(userId);
           // Si ya se muestra la tarjeta de cobro, no se borra al volver a la pantalla
           if (componenteActivo) {
             setViaje((anterior) => (anterior?.estado === "finalizado" && !datos ? anterior : datos));
@@ -91,7 +94,7 @@ export default function ViajeActivoConductor() {
     if (!viajeId) return;
     let activo = true;
     void conductorService.obtenerPasajeroViaje(viajeId).then((pasajero) => {
-      if (activo) setPasajeroCargado({ viajeId, nombre: pasajero?.nombreCompleto || null });
+      if (activo) setPasajeroCargado({ viajeId, nombre: pasajero?.nombreCompleto || null, foto: pasajero?.fotoUrl ?? null });
     });
     return () => {
       activo = false;
@@ -226,9 +229,9 @@ export default function ViajeActivoConductor() {
     try {
       if (accion.siguiente === "finalizado") {
         // La tarifa final la fija el servidor; aquí no se envía ningún monto
-        await conductorService.finalizarViaje(viaje.id);
+        const finalizado = await viajeService.finalizarViaje(viaje.id);
         void detenerRastreoSegundoPlano();
-        setViaje({ ...viaje, estado: "finalizado" });
+        setViaje(finalizado);
       } else {
         const resultado = await conductorService.cambiarEstadoViaje(viaje.id, accion.siguiente);
         setViaje({ ...viaje, estado: resultado.estado_nuevo as ViajeConductor["estado"] });
@@ -323,10 +326,19 @@ export default function ViajeActivoConductor() {
         { text: "Todavía no", style: "cancel" },
         {
           text: "Sí, recibido",
-          onPress: () => {
-            void detenerRastreoSegundoPlano();
-            setViaje(null);
-            router.replace("/conductor/solicitudes");
+          onPress: async () => {
+            if (confirmandoCobro.current) return;
+            confirmandoCobro.current = true;
+            try {
+              await viajeService.confirmarPagoViaje(viaje.id);
+              void detenerRastreoSegundoPlano();
+              setViaje(null);
+              router.replace("/conductor/solicitudes");
+            } catch (error) {
+              Alert.alert("Cobro pendiente", mensajeDeError(error, "Inténtalo nuevamente."));
+            } finally {
+              confirmandoCobro.current = false;
+            }
           },
         },
       ]
@@ -335,7 +347,7 @@ export default function ViajeActivoConductor() {
 
   return (
     <View style={styles.pantalla}>
-      <CabeceraConductor titulo="Viaje activo" mostrarMarca mostrarAtras={false} compacta />
+      <CabeceraConductor titulo="Viaje activo" mostrarAtras compacta />
 
       <ScrollView
         style={styles.scroll}
@@ -398,6 +410,7 @@ export default function ViajeActivoConductor() {
         viajeId={viaje.id}
         usuarioActualId={userId}
         rolUsuario="conductor"
+        fotoParticipante={pasajeroCargado?.viajeId === viaje.id ? pasajeroCargado.foto : null}
       />
     </View>
   );

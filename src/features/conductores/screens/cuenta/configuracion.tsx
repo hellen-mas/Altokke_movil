@@ -6,7 +6,7 @@ import { useTemaConductor, type ColoresConductor } from "@/features/conductores/
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 
 export default function ConfiguracionConductor() {
   const { estilos: styles } = useTemaConductor(crearEstilos);
@@ -14,19 +14,6 @@ export default function ConfiguracionConductor() {
   const { logout } = useAuth();
 
   const [eliminandoCuenta, setEliminandoCuenta] = useState(false);
-  const [notificaciones, setNotificaciones] = useState(true);
-  const [mapaSatelite, setMapaSatelite] = useState(false);
-
-  const cambiarIdioma = () => {
-    Alert.alert("Idioma de Altokke", "El idioma de la aplicación está configurado en Español (Perú).");
-  };
-
-  const toggleNotificaciones = () => {
-    const estado = !notificaciones;
-    setNotificaciones(estado);
-    Alert.alert("Notificaciones", estado ? "Alertas y sonidos activados." : "Alertas y sonidos pausados.");
-  };
-
   const cambiarApariencia = () => {
     Alert.alert(
       "Apariencia",
@@ -38,12 +25,6 @@ export default function ConfiguracionConductor() {
         { text: "Cancelar", style: "cancel" },
       ]
     );
-  };
-
-  const cambiarPreferenciasMapa = () => {
-    const nuevo = !mapaSatelite;
-    setMapaSatelite(nuevo);
-    Alert.alert("Preferencias de mapa", nuevo ? "Modo satelital activado." : "Modo estándar vectorial activado.");
   };
 
   const abrirSeguridad = () => {
@@ -118,16 +99,12 @@ export default function ConfiguracionConductor() {
       >
         <View style={styles.opciones}>
           <OpcionCuenta
-            icono="globe"
-            titulo="Idioma"
-            descripcion="Español (Perú)"
-            onPress={cambiarIdioma}
-          />
-          <OpcionCuenta
-            icono="notifications"
-            titulo="Notificaciones"
-            descripcion={notificaciones ? "Alertas activadas" : "Alertas pausadas"}
-            onPress={toggleNotificaciones}
+            icono="notifications-outline"
+            titulo="Notificaciones y permisos"
+            descripcion="Abrir ajustes del dispositivo"
+            onPress={() => void Linking.openSettings().catch(() => {
+              Alert.alert("Ajustes", "Abre los ajustes del dispositivo y selecciona Altokke.");
+            })}
           />
           <OpcionCuenta
             icono="moon"
@@ -136,15 +113,14 @@ export default function ConfiguracionConductor() {
             onPress={cambiarApariencia}
           />
           <OpcionCuenta
-            icono="map"
-            titulo="Preferencias de mapa"
-            descripcion={mapaSatelite ? "Satelital" : "Vectorial estándar"}
-            onPress={cambiarPreferenciasMapa}
+            icono="help-circle-outline"
+            titulo="Centro de ayuda"
+            onPress={() => router.push("/conductor/cuenta/centro-ayuda")}
           />
           <OpcionCuenta
             icono="lock-closed"
             titulo="Privacidad y Seguridad"
-            descripcion="Contraseñas y sesiones activas"
+            descripcion="Contraseña y opciones de seguridad"
             onPress={abrirSeguridad}
             ultimo
           />
@@ -181,13 +157,9 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     gap: 16,
   },
   opciones: {
-    backgroundColor: c.superficie,
-    borderRadius: 16,
     overflow: "hidden",
   },
   opcionesPeligro: {
-    backgroundColor: c.superficie,
-    borderRadius: 16,
     overflow: "hidden",
   },
 });

@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { StackActions, type NavigationState } from "@react-navigation/native";
 import { Tabs, Redirect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
@@ -8,6 +9,8 @@ import { obtenerEstadoConductor } from "@/features/conductores/services/conducto
 import { useColoresConductor } from "@/features/conductores/theme/temaConductor";
 import { useAlertaConductor } from "@/features/notificaciones/hooks/useAlertaConductor";
 import { useUserId } from "@/features/autenticacion/hooks/useAuth";
+
+export const unstable_settings = { initialRouteName: "inicio" };
 
 export default function ConductorLayout() {
   const { c } = useColoresConductor();
@@ -156,6 +159,7 @@ export default function ConductorLayout() {
 
   return (
     <Tabs
+      backBehavior="history"
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: c.primario,
@@ -241,7 +245,16 @@ export default function ConductorLayout() {
 
       <Tabs.Screen
         name="cuenta"
+        listeners={({ navigation, route }) => ({
+          tabPress: () => {
+            const stack = (navigation.getState() as NavigationState).routes.find((item) => item.key === route.key)?.state;
+            if (stack?.key && (stack.index ?? 0) > 0) {
+              navigation.dispatch({ ...StackActions.popToTop(), target: stack.key });
+            }
+          },
+        })}
         options={{
+          popToTopOnBlur: true,
           title: "Cuenta",
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons

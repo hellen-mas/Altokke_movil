@@ -113,7 +113,6 @@ export default function BilleteraScreen() {
       
       <CabeceraConductor
         titulo="Mi billetera"
-        subtitulo="Administra tu saldo Altokke"
         mostrarAtras
         compacta
         onAtras={volver}
@@ -145,10 +144,6 @@ export default function BilleteraScreen() {
 
           <Text style={styles.montoSaldo}>
             {formatearMonto(saldo)}
-          </Text>
-
-          <Text style={styles.descripcionSaldo}>
-            Dinero disponible en tu billetera virtual.
           </Text>
 
           {Platform.OS === "android" ? (

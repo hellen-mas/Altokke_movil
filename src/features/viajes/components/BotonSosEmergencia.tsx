@@ -1,3 +1,4 @@
+import * as Location from "expo-location";
 import React, { useState, useRef } from "react";
 import {
   View,
@@ -14,7 +15,6 @@ import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 
 export interface BotonSosEmergenciaProps {
   viajeId?: string;
-  coordenadasActuales?: { lat: number; lng: number } | null;
 }
 
 /**
@@ -24,7 +24,6 @@ export interface BotonSosEmergenciaProps {
  */
 export function BotonSosEmergencia({
   viajeId,
-  coordenadasActuales,
 }: BotonSosEmergenciaProps) {
   const [modalVisible, setModalVisible] = useState(false);
   const [presionando, setPresionando] = useState(false);
@@ -50,30 +49,39 @@ export function BotonSosEmergencia({
     }
   };
 
-  const llamarPolicia = () => {
-    // Central PNP Bagua
-    Linking.openURL("tel:105").catch((err) => {
-      console.warn("No se pudo iniciar la llamada:", err);
-      Alert.alert("Emergencia", "Llama directamente al 105 (Policía Nacional del Perú).");
-    });
+  const llamarPolicia = () => confirmarLlamada("Policía Nacional", "105");
+  const llamarSamu = () => confirmarLlamada("SAMU", "106");
+
+  const confirmarLlamada = (destino: string, numero: string) => {
+    Alert.alert("Llamada de emergencia", `¿Abrir el marcador para llamar a ${destino} (${numero})?`, [
+      { text: "Cancelar", style: "cancel" },
+      { text: "Llamar", onPress: () => {
+        void Linking.openURL(`tel:${numero}`).catch(() => {
+          Alert.alert("Emergencia", `Abre el marcador y llama al ${numero}.`);
+        });
+      } },
+    ]);
   };
 
-  const llamarSamu = () => {
-    // SAMU Amazonas
-    Linking.openURL("tel:106").catch((err) => {
-      console.warn("No se pudo iniciar la llamada:", err);
-      Alert.alert("Emergencia", "Llama directamente al 106 (SAMU Emergencias Médicas).");
-    });
-  };
-
-  const compartirUbicacionWhatsapp = () => {
-    let mensaje = "¡ALERTA DE EMERGENCIA ALTOKKE EN BAGUA! Necesito asistencia urgente.";
+  const compartirUbicacionWhatsapp = async () => {
+    let coordenadas: Location.LocationObjectCoords;
+    try {
+      const permiso = await Location.requestForegroundPermissionsAsync();
+      if (!permiso.granted) {
+        Alert.alert("Permiso de ubicación", "Activa el permiso de ubicación para compartir tu posición. Puedes llamar desde el menú SOS.");
+        return;
+      }
+      const posicion = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      coordenadas = posicion.coords;
+    } catch {
+      Alert.alert("Ubicación no disponible", "No pudimos obtener tu posición actual. Puedes llamar desde el menú SOS.");
+      return;
+    }
+    let mensaje = "Necesito asistencia urgente. Estoy realizando un viaje con Altokke.";
     if (viajeId) {
       mensaje += ` Viaje ID: ${viajeId}.`;
     }
-    if (coordenadasActuales) {
-      mensaje += ` Mi ubicación en vivo: https://maps.google.com/?q=${coordenadasActuales.lat},${coordenadasActuales.lng}`;
-    }
+    mensaje += ` Mi ubicación actual: https://maps.google.com/?q=${coordenadas.latitude},${coordenadas.longitude}`;
     const url = `whatsapp://send?text=${encodeURIComponent(mensaje)}`;
     Linking.openURL(url).catch((err) => {
       console.warn("No se pudo abrir WhatsApp:", err);
@@ -174,7 +182,7 @@ export function BotonSosEmergencia({
                     Compartir auxilio por WhatsApp
                   </Text>
                   <Text style={[styles.descOpcion, { color: colores.secundario }]}>
-                    Envía enlace GPS en vivo a contactos
+                    Abre WhatsApp para compartir tu ubicación actual
                   </Text>
                 </View>
               </Pressable>

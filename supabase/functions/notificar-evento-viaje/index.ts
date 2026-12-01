@@ -13,6 +13,7 @@ interface Viaje {
   pasajero_id: string;
   conductor_id: string | null;
   estado: string;
+  pago_estado?: "pendiente" | "recibido" | null;
   origen_texto: string;
   destino_texto: string;
 }
@@ -23,6 +24,7 @@ interface EventoWebhook {
   schema: string;
   record: Viaje;
   old_record?: Viaje | null;
+  calificacion_id?: string;
 }
 
 interface GrupoPush {
@@ -63,7 +65,9 @@ function serializarCanonico(valor: unknown): string {
 }
 
 async function generarHash(evento: EventoWebhook): Promise<string> {
-  const contenido = serializarCanonico(evento);
+  const contenido = evento.table === "calificaciones"
+    ? `calificacion:${evento.calificacion_id}`
+    : serializarCanonico(evento);
 
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -104,6 +108,16 @@ async function obtenerGrupos(
   const anterior = evento.old_record;
   const grupos: GrupoPush[] = [];
 
+  if (evento.table === "calificaciones") {
+    return viaje.conductor_id ? [{
+      usuarios: [viaje.conductor_id],
+      tipo: "calificacion_recibida",
+      destino: "cuenta",
+      titulo: "Nueva calificación recibida",
+      mensaje: "Un pasajero calificó tu servicio en Altokke.",
+    }] : [];
+  }
+
   // Nueva solicitud: notificar a conductores disponibles.
   if (evento.type === "INSERT" && viaje.estado === "buscando") {
     const conductores = await obtenerConductoresDisponibles(admin);
@@ -123,6 +137,16 @@ async function obtenerGrupos(
 
   if (evento.type !== "UPDATE" || !anterior) {
     return grupos;
+  }
+
+  if (viaje.pago_estado === "recibido" && anterior.pago_estado !== "recibido") {
+    return [{
+      usuarios: [viaje.pasajero_id],
+      tipo: "pago_recibido",
+      destino: "notificaciones",
+      titulo: "Pago confirmado",
+      mensaje: "El conductor confirmó la recepción del pago de tu viaje.",
+    }];
   }
 
   // Pasajero: viaje aceptado.
@@ -307,7 +331,9 @@ Deno.serve(async (req: Request) => {
 
     if (
       evento.schema !== "public" ||
-      evento.table !== "viajes" ||
+      (evento.table !== "viajes" && (
+        evento.table !== "calificaciones" || evento.type !== "INSERT" || !evento.calificacion_id
+      )) ||
       !evento.record?.id ||
       !evento.record?.pasajero_id
     ) {
@@ -414,7 +440,8 @@ Deno.serve(async (req: Request) => {
           priority: "high",
           channelId: "viajes_v3",
           data: {
-            categoria: "viajes",
+            categoria: grupo.destino === "cuenta" ? "cuenta" :
+              grupo.tipo === "pago_recibido" ? "pagos" : "viajes",
             tipo: grupo.tipo,
             destino: grupo.destino,
             viaje_id: evento.record.id,

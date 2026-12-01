@@ -1,6 +1,5 @@
-import { ReactNode, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { AvisoInformativo } from "@/shared/components/ui";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
@@ -13,10 +12,9 @@ interface FilaProps {
   descripcion: string;
   estado?: string;
   onPress?: () => void;
-  controlDerecho?: ReactNode;
 }
 
-function FilaSeguridad({ icono, titulo, descripcion, estado, onPress, controlDerecho }: FilaProps) {
+function FilaSeguridad({ icono, titulo, descripcion, estado, onPress }: FilaProps) {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const contenido = (
     <View style={styles.fila}>
@@ -32,7 +30,6 @@ function FilaSeguridad({ icono, titulo, descripcion, estado, onPress, controlDer
           <Text style={styles.badgeTexto}>{estado}</Text>
         </View>
       )}
-      {controlDerecho}
       {onPress && <Ionicons name="chevron-forward" size={18} color={c.textoSec} />}
     </View>
   );
@@ -47,31 +44,22 @@ function FilaSeguridad({ icono, titulo, descripcion, estado, onPress, controlDer
 }
 
 export default function SeguridadConductor() {
-  const { c, estilos: styles } = useTemaConductor(crearEstilos);
+  const { estilos: styles } = useTemaConductor(crearEstilos);
   const { perfil } = usePerfilConductor();
   const seguridad = perfil.seguridad;
-  const [compartirViaje, setCompartirViaje] = useState(seguridad.compartirViaje);
 
   return (
     <View style={styles.container}>
       <CabeceraConductor titulo="Seguridad" mostrarAtras compacta />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        <View style={styles.cardHeader}>
-          <Ionicons name="shield-checkmark" size={26} color={c.primario} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.cardHeaderTitulo}>Conduce con confianza</Text>
-            <Text style={styles.cardHeaderSubtitulo}>Herramientas de seguridad activas para protegerte mientras conduces.</Text>
-          </View>
-        </View>
-
         <View style={styles.seccion}>
           <Text style={styles.tituloSeccion}>Seguridad de tu cuenta</Text>
           <View style={styles.card}>
             <FilaSeguridad
               icono="person-circle-outline"
               titulo="Verificación de identidad"
-              descripcion="Tu identidad ha sido validada."
+              descripcion="Estado de tu registro como conductor."
               estado={seguridad.identidadVerificada ? "Verificado" : "Pendiente"}
             />
             <FilaSeguridad
@@ -79,19 +67,6 @@ export default function SeguridadConductor() {
               titulo="Contacto de emergencia"
               descripcion="Persona de confianza para emergencias."
               estado={seguridad.contactoEmergenciaConfigurado ? "Configurado" : "Pendiente"}
-            />
-            <FilaSeguridad
-              icono="navigate-circle-outline"
-              titulo="Compartir viaje en tiempo real"
-              descripcion="Permite compartir tu ubicación durante un viaje."
-              controlDerecho={
-                <Switch
-                  value={compartirViaje}
-                  onValueChange={setCompartirViaje}
-                  trackColor={{ false: c.superficieSuave, true: c.primarioSuave }}
-                  thumbColor={compartirViaje ? c.primario : "#FFFFFF"}
-                />
-              }
             />
           </View>
         </View>
@@ -128,7 +103,7 @@ export default function SeguridadConductor() {
 
         <AvisoInformativo
           icono="shield-checkmark"
-          texto="Tu información y viajes se encuentran protegidos y monitoreados por la central."
+          texto="Si necesitas ayuda durante un viaje, abre las opciones de emergencia desde Viaje activo."
           variante="claro"
         />
       </ScrollView>
@@ -145,24 +120,6 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     padding: 20,
     gap: 16,
   },
-  cardHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: c.superficie,
-    padding: 16,
-    borderRadius: 16,
-    gap: 12,
-  },
-  cardHeaderTitulo: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: c.texto,
-  },
-  cardHeaderSubtitulo: {
-    fontSize: 13,
-    color: c.textoSec,
-    marginTop: 2,
-  },
   seccion: {
     gap: 8,
   },
@@ -174,9 +131,6 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     letterSpacing: 0.5,
   },
   card: {
-    backgroundColor: c.superficie,
-    borderRadius: 16,
-    paddingHorizontal: 16,
     paddingVertical: 4,
   },
   fila: {

@@ -274,7 +274,7 @@ export const conductorService = {
   async obtenerSolicitudesPendientes() {
     const { data, error } = await supabase
       .from("viajes")
-      .select("id, pasajero_id, origen_texto, destino_texto, distancia_km, tarifa_estimada, metodo_pago, paga_con, vuelto_estimado, creado_en")
+      .select("id, pasajero_id, origen_texto, destino_texto, distancia_km, tarifa_estimada, metodo_pago, tipo_servicio, paga_con, vuelto_estimado, creado_en")
       .eq("estado", "buscando")
       .is("conductor_id", null)
       .order("creado_en", { ascending: false })
@@ -331,6 +331,20 @@ export const conductorService = {
       );
     }
     
+    return data;
+  },
+
+  async obtenerCobroPendiente(conductorId: string) {
+    const { data, error } = await supabase
+      .from("viajes")
+      .select("*")
+      .eq("conductor_id", conductorId)
+      .eq("estado", "finalizado")
+      .eq("pago_estado", "pendiente")
+      .order("creado_en", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
     return data;
   },
 

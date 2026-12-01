@@ -14,7 +14,6 @@ interface DatoPersonalProps {
     valorSecundario?: string;
     editable?: boolean;
     onEditar?: () => void;
-    ultimo?: boolean;
 }
 
 export function DatoPersonal({
@@ -24,15 +23,11 @@ export function DatoPersonal({
     valorSecundario,
     editable = false,
     onEditar,
-    ultimo = false,
 } : DatoPersonalProps) {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
     return (
         <View
-            style={[
-                styles.container,
-                ultimo && styles.ultimo,
-            ]}
+            style={styles.container}
         >
             <View style={styles.iconoContainer}>
                 <Ionicons
@@ -69,18 +64,12 @@ export function DatoPersonal({
 
 const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     container: {
-        minHeight: 65,
+        minHeight: 52,
         flexDirection: "row",
         alignItems: "center",
         gap: 11,
         paddingHorizontal: 14,
         paddingVertical: 10,
-        borderBottomWidth: 1,
-        borderBottomColor: c.textoSec,
-    },
-
-    ultimo: {
-        borderBottomWidth: 0,
     },
 
     iconoContainer: {
@@ -89,7 +78,7 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
         borderRadius: 18,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: c.primarioSuave,
+        backgroundColor: c.superficieSuave,
     },
 
     informacion: {
@@ -97,16 +86,16 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     },
 
     titulo: {
-        color: c.texto,
-        fontSize: 14,
+        color: c.textoSec,
+        fontSize: 12,
         fontWeight: "700",
     },
 
     valor: {
         marginTop: 2,
-        color: c.textoSec,
-        fontSize: 12,
-        lineHeight: 14,
+        color: c.texto,
+        fontSize: 15,
+        lineHeight: 21,
     },
 
     valorSecundario: {
@@ -121,6 +110,6 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
         borderRadius: 17,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: c.primarioSuave,
+        backgroundColor: c.superficieSuave,
     },
 });

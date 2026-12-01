@@ -18,17 +18,33 @@ export interface DatosOperativosViajeConductor {
   metodoPago: string; estado: string;
 }
 
-export interface CrearViajeInput {
-  pasajeroId: string; origenTexto: string; destinoTexto: string;
+export interface CotizarViajeInput {
   origenLat: number; origenLng: number; destinoLat: number; destinoLng: number;
-  distanciaKm: number; tarifaEstimada: number; metodoPago: string; pagaCon?: number;
+  tipoServicio: "normal" | "express";
+}
+
+export interface CrearViajeInput extends CotizarViajeInput {
+  pasajeroId: string; origenTexto: string; destinoTexto: string;
+  metodoPago: string; pagaCon?: number;
 }
 
 export const viajeService = {
+  async cotizarViaje(input: CotizarViajeInput) {
+    const { data, error } = await supabase.rpc("cotizar_viaje", {
+      p_origen_lat: input.origenLat,
+      p_origen_lng: input.origenLng,
+      p_destino_lat: input.destinoLat,
+      p_destino_lng: input.destinoLng,
+      p_tipo_servicio: input.tipoServicio,
+    });
+    if (error) throw error;
+    return data;
+  },
+
   async crearViaje(input: CrearViajeInput) {
     try {
-      // 1. Intento soberano mediante RPC seguro 'solicitar_viaje' con validación en servidor
-      const { data: rpcData, error: rpcError } = await supabase.rpc("solicitar_viaje", {
+      // 1. Intento soberano mediante RPC seguro de solicitud con validación en servidor
+      const { data: rpcData, error: rpcError } = await supabase.rpc("solicitar_viaje_con_servicio", {
         p_origen_texto: input.origenTexto,
         p_destino_texto: input.destinoTexto,
         p_origen_lat: input.origenLat,
@@ -36,6 +52,7 @@ export const viajeService = {
         p_destino_lat: input.destinoLat,
         p_destino_lng: input.destinoLng,
         p_metodo_pago: input.metodoPago,
+        p_tipo_servicio: input.tipoServicio,
         p_paga_con: input.pagaCon ?? null,
       });
 
@@ -179,6 +196,34 @@ export const viajeService = {
       console.warn("Excepción al guardar calificación:", err);
       throw err;
     }
+  },
+
+  async confirmarPagoViaje(viajeId: string) {
+    if (!viajeId) throw new Error("Se requiere el identificador del viaje.");
+    const { data, error } = await supabase.rpc("confirmar_pago_viaje", {
+      p_viaje_id: viajeId,
+    });
+    if (error) throw new Error(`No se pudo confirmar el pago: ${error.message}`);
+    return data;
+  },
+
+  async obtenerDatosViajeParaReporte(viajeId: string) {
+    if (!viajeId) return null;
+    const { data, error } = await supabase
+      .from("viajes")
+      .select("id, creado_en, origen_texto, destino_texto, tarifa_final, tarifa_estimada, estado")
+      .eq("id", viajeId)
+      .maybeSingle();
+    if (error) throw new Error(`No se pudo recuperar el viaje: ${error.message}`);
+    if (!data) return null;
+    return {
+      id: data.id,
+      fecha: new Date(data.creado_en),
+      origen: data.origen_texto,
+      destino: data.destino_texto,
+      tarifa: Number(data.tarifa_final ?? data.tarifa_estimada ?? 0),
+      estado: data.estado,
+    };
   },
 
   async obtenerViajesParaNotificaciones(pasajeroId: string) {

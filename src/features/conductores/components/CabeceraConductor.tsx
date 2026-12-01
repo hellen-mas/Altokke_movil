@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
+import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
@@ -29,27 +29,13 @@ export function CabeceraConductor({
   children,
   onAtras,
 }: CabeceraConductorProps) {
+  const { esOscuro } = useAltokkeTheme();
   const { c, estilos } = useTemaConductor(crearEstilos);
 
   return (
     <>
-      <StatusBar style="light" />
-
-      <LinearGradient
-        colors={[c.headerA, c.headerB, c.headerC]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[estilos.header, compacta && estilos.headerCompacto]}
-      >
-        {/* Firma visual: aro y ruta punteada de mototaxi */}
-        <View style={estilos.aro} />
-        <View style={estilos.ruta}>
-          <View style={estilos.punto} />
-          <View style={estilos.punto} />
-          <View style={estilos.punto} />
-          <View style={[estilos.punto, estilos.puntoMeta]} />
-        </View>
-
+      <StatusBar style={esOscuro ? "light" : "dark"} />
+      <View style={[estilos.header, compacta && estilos.headerCompacto]}>
         <SafeAreaView edges={["top"]} style={estilos.safeArea}>
           {mostrarMarca && (
             <View style={estilos.marcaFila}>
@@ -60,11 +46,6 @@ export function CabeceraConductor({
                   resizeMode="contain"
                 />
                 <Text style={estilos.logoTexto}>Altokke</Text>
-              </View>
-
-              <View style={estilos.avatar}>
-                <Ionicons name="person" size={17} color={c.sobreHeader} />
-                <View style={estilos.online} />
               </View>
             </View>
           )}
@@ -83,7 +64,7 @@ export function CabeceraConductor({
                 accessibilityRole="button"
                 accessibilityLabel="Volver"
               >
-                <Ionicons name="arrow-back" size={20} color={c.sobreHeader} />
+                <Ionicons name="arrow-back" size={20} color={c.texto} />
               </Pressable>
             )}
 
@@ -104,7 +85,7 @@ export function CabeceraConductor({
 
           {children ? <View style={estilos.extra}>{children}</View> : null}
         </SafeAreaView>
-      </LinearGradient>
+      </View>
     </>
   );
 }
@@ -114,80 +95,29 @@ const crearEstilos = (c: ColoresConductor) =>
     header: {
       width: "100%",
       paddingHorizontal: 20,
-      paddingBottom: 22,
-      borderBottomLeftRadius: 30,
-      borderBottomRightRadius: 8,
-      overflow: "hidden",
+      paddingVertical: 12,
+      backgroundColor: c.superficie,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.borde,
     },
-    headerCompacto: { paddingBottom: 18 },
+    headerCompacto: { paddingVertical: 8 },
     safeArea: { width: "100%" },
-
-    aro: {
-      position: "absolute",
-      width: 210,
-      height: 210,
-      borderRadius: 105,
-      right: -70,
-      top: -80,
-      borderWidth: 26,
-      borderColor: "rgba(255,255,255,0.045)",
-    },
-    ruta: {
-      position: "absolute",
-      right: 22,
-      bottom: 14,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-    },
-    punto: {
-      width: 4,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: "rgba(255,255,255,0.28)",
-    },
-    puntoMeta: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      backgroundColor: c.primario,
-    },
 
     marcaFila: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       marginTop: 4,
-      marginBottom: 14,
+      marginBottom: 4,
     },
     marca: { flexDirection: "row", alignItems: "center", gap: 8 },
     logo: { width: 30, height: 30 },
     logoTexto: {
-      color: c.sobreHeader,
+      color: c.texto,
       fontSize: 18,
       fontWeight: "800",
       letterSpacing: 0.3,
     },
-    avatar: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: "rgba(255,255,255,0.12)",
-    },
-    online: {
-      position: "absolute",
-      right: 0,
-      bottom: 0,
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      backgroundColor: "#35E982",
-      borderWidth: 2,
-      borderColor: c.headerB,
-    },
-
     fila: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
     botonAtras: {
       width: 38,
@@ -195,20 +125,20 @@ const crearEstilos = (c: ColoresConductor) =>
       borderRadius: 19,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: "rgba(255,255,255,0.12)",
+      backgroundColor: c.superficieSuave,
     },
     textos: { flex: 1 },
     titulo: {
-      color: c.sobreHeader,
-      fontSize: 28,
+      color: c.texto,
+      fontSize: 24,
       fontWeight: "800",
       letterSpacing: -0.3,
       fontVariant: ["tabular-nums"],
     },
-    tituloCompacto: { fontSize: 24 },
+    tituloCompacto: { fontSize: 20 },
     subtitulo: {
       marginTop: 3,
-      color: "rgba(255,255,255,0.72)",
+      color: c.textoSec,
       fontSize: 14,
       lineHeight: 18,
     },

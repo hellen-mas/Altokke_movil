@@ -1,3 +1,4 @@
+import { AvatarPerfil } from "@/shared/components/ui/AvatarPerfil";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { AccesosRapidosConductor } from "@/features/conductores/components/AccesosRapidosConductor";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
@@ -23,10 +24,10 @@ export default function InicioConductorScreen() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const { perfil, actualizarPerfil } = usePerfilConductor();
 
-  const [resumen, setResumen] = useState({
-    viajesCompletadosHoy: 0,
-    totalHoy: 0,
-  });
+  const [resumen, setResumen] = useState<{
+    viajesCompletadosHoy: number;
+    totalHoy: number;
+  } | null>(null);
   const [actualizandoEstado, setActualizandoEstado] = useState(false);
   const [tieneViajeActivo, setTieneViajeActivo] = useState(false);
   const [verificandoViaje, setVerificandoViaje] = useState(true);
@@ -208,11 +209,17 @@ export default function InicioConductorScreen() {
     <View style={styles.safeArea}>
       <CabeceraConductor
         titulo={`Hola, ${primerNombre}`}
-        subtitulo="Conductor"
-        mostrarMarca
         mostrarAtras={false}
         compacta
-      />
+      >
+        <View style={styles.identidad}>
+          <AvatarPerfil nombre={perfil.nombre} uri={perfil.foto} tamano={40} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.seccionTitulo} numberOfLines={1}>{perfil.nombre}</Text>
+            <Text style={styles.disponibilidadDescripcion}>{perfil.estado}</Text>
+          </View>
+        </View>
+      </CabeceraConductor>
 
       <ScrollView
         style={styles.container}
@@ -352,35 +359,25 @@ export default function InicioConductorScreen() {
         </View>
 
         <View style={styles.seccionEncabezado}>
-          <Text style={styles.seccionTitulo}>Tu actividad</Text>
-          <Text style={styles.seccionComplemento}>HOY</Text>
+          <Text style={styles.seccionTitulo}>Actividad de hoy</Text>
         </View>
 
         <View style={styles.metricas}>
-          <View style={[styles.metrica, styles.metricaViajes]}>
-            <View style={styles.metricaIcono}>
-              <Ionicons name="car-outline" size={19} color={c.primario} />
-            </View>
+          <View style={styles.metrica}>
             <Text style={styles.metricaValor}>
-              {resumen.viajesCompletadosHoy}
+              {resumen?.viajesCompletadosHoy ?? "—"}
             </Text>
             <Text style={styles.metricaEtiqueta}>Viajes</Text>
           </View>
-          <View style={[styles.metrica, styles.metricaGanancias]}>
-            <View style={styles.metricaIcono}>
-              <Ionicons name="wallet-outline" size={19} color={c.ambar} />
-            </View>
+          <Pressable style={styles.metrica} accessibilityRole="button" onPress={() => router.push("/conductor/ganancias")}>
             <Text style={styles.metricaValor}>
-              S/ {resumen.totalHoy.toFixed(2)}
+              {resumen ? `S/ ${resumen.totalHoy.toFixed(2)}` : "—"}
             </Text>
             <Text style={styles.metricaEtiqueta}>Ganancias</Text>
-          </View>
-          <View style={[styles.metrica, styles.metricaCalificacion]}>
-            <View style={styles.metricaIcono}>
-              <Ionicons name="star-outline" size={19} color={c.textoSec} />
-            </View>
+          </Pressable>
+          <View style={styles.metrica}>
             <Text style={styles.metricaValor}>
-              {perfil.calificacion.toFixed(1)}
+              {perfil.viajes > 0 ? perfil.calificacion.toFixed(1) : "—"}
             </Text>
             <Text style={styles.metricaEtiqueta}>Calificación</Text>
           </View>
@@ -388,41 +385,22 @@ export default function InicioConductorScreen() {
 
         <AccesosRapidosConductor />
 
-        <View style={styles.consejo}>
-          <View style={styles.consejoIcono}>
-            <Ionicons
-              name="shield-checkmark-outline"
-              size={23}
-              color={c.textoSec}
-            />
-          </View>
-          <View style={styles.consejoContenido}>
-            <Text style={styles.consejoTitulo}>Conduce con cuidado</Text>
-            <Text style={styles.consejoDescripcion}>
-              Tu seguridad y la de tus pasajeros es lo primero.
-            </Text>
-          </View>
-        </View>
-
         <Pressable
-          style={styles.solicitudes}
-          onPress={() => router.push("/conductor/solicitudes")}
+          style={styles.filaVehiculo}
           accessibilityRole="button"
+          onPress={() => router.push({ pathname: "/conductor/cuenta/vehiculo", params: { origen: "inicio" } }, { withAnchor: true })}
         >
-          <View style={styles.solicitudesIcono}>
-            <Ionicons
-              name="notifications-outline"
-              size={23}
-              color={c.primario}
-            />
-          </View>
-          <View style={styles.solicitudesContenido}>
-            <Text style={styles.solicitudesTitulo}>Solicitudes de viaje</Text>
-            <Text style={styles.solicitudesDescripcion}>
-              Consulta los viajes disponibles en tu zona.
+          <Ionicons name="car-outline" size={22} color={c.primario} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.seccionTitulo}>Tu vehículo</Text>
+            <Text style={styles.disponibilidadDescripcion}>
+              {perfil.vehiculo.placa && perfil.vehiculo.placa !== "—"
+                ? [perfil.vehiculo.marca, perfil.vehiculo.modelo, perfil.vehiculo.placa]
+                    .filter((valor) => valor && valor !== "—").join(" · ")
+                : "Sin datos registrados"}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={21} color={c.primario} />
+          <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
         </Pressable>
       </ScrollView>
     </View>

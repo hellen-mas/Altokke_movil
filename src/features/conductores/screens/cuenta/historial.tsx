@@ -41,15 +41,15 @@ const TarjetaHistorialConductor = React.memo(function TarjetaHistorialConductor(
       style={[
         styles.tarjeta,
         {
-          backgroundColor: colores.superficie,
-          borderColor: colores.linea,
+          borderBottomColor: colores.linea,
         },
       ]}
     >
       <View style={styles.filaHeader}>
-        <Text style={[styles.fecha, { color: colores.secundario }]}>
-          {viaje.fecha}, {viaje.hora}
-        </Text>
+        <View>
+          <Text style={[styles.monto, { color: colores.texto }]}>S/ {viaje.monto.toFixed(2)}</Text>
+          <Text style={[styles.fecha, { color: colores.secundario }]}>{viaje.fecha}, {viaje.hora}</Text>
+        </View>
         <View
           style={[
             styles.badge,
@@ -110,13 +110,7 @@ const TarjetaHistorialConductor = React.memo(function TarjetaHistorialConductor(
         </Text>
       </View>
 
-      <View
-        style={[styles.filaFooter, { borderTopColor: colores.linea }]}
-      >
-        <Text style={[styles.monto, { color: colores.texto }]}>
-          S/ {viaje.monto.toFixed(2)}
-        </Text>
-      </View>
+
     </View>
   );
 });
@@ -330,9 +324,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     marginHorizontal: 18,
     marginTop: 14,
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
   },
   resumenDato: {
     flex: 1,
@@ -386,10 +377,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   tarjeta: {
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    gap: 8,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 6,
   },
   filaHeader: {
     flexDirection: "row",
@@ -435,12 +425,6 @@ const styles = StyleSheet.create({
   rutaTexto: {
     fontSize: 14,
     flex: 1,
-  },
-  filaFooter: {
-    borderTopWidth: 1,
-    paddingTop: 10,
-    marginTop: 4,
-    alignItems: "flex-end",
   },
   monto: {
     fontSize: 18,

@@ -11,6 +11,7 @@ export interface SolicitudViajeItem {
   tarifaEstimada: number;
   distanciaKm: number | null;
   metodoPago: string | null;
+  tipoServicio: "normal" | "express" | null;
   pagaCon: number | null;
   vueltoEstimado: number | null;
   creadoEn: string;
@@ -41,6 +42,7 @@ export function useSolicitudesConductor() {
         tarifaEstimada: Number(v.tarifa_estimada),
         distanciaKm: v.distancia_km == null ? null : Number(v.distancia_km),
         metodoPago: v.metodo_pago,
+        tipoServicio: v.tipo_servicio,
         pagaCon: v.paga_con == null ? null : Number(v.paga_con),
         vueltoEstimado: v.vuelto_estimado == null ? null : Number(v.vuelto_estimado),
         creadoEn: v.creado_en,

@@ -213,7 +213,7 @@ export default function PantallaMapa() {
     Alert.alert(item.nombre, item.detalle, [
       {
         text: "Editar",
-        onPress: () => router.push("/cuenta/direcciones", { withAnchor: true }),
+        onPress: () => router.push("/direcciones-frecuentes"),
       },
       {
         text: "Quitar",
@@ -241,7 +241,7 @@ export default function PantallaMapa() {
     if (bloqueandoSolicitud) return;
 
     if (!item.esGuardado || !item.coordenadas) {
-      router.push("/cuenta/direcciones", { withAnchor: true });
+      router.push("/direcciones-frecuentes");
       return;
     }
 

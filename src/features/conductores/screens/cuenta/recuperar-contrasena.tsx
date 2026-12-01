@@ -207,9 +207,6 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   cardPrincipal: {
-    padding: 20,
-    borderRadius: 18,
-    borderWidth: 1,
     gap: 18,
   },
   iconoContainer: {

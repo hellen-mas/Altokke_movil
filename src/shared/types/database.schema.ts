@@ -726,6 +726,10 @@ export type Database = {
           cancelado_por: string | null
           paga_con: number | null
           vuelto_estimado: number | null
+          tipo_servicio: "normal" | "express" | null
+          pago_estado: "pendiente" | "recibido" | null
+          pago_confirmado_en: string | null
+          pago_confirmado_por: string | null
         }
         Insert: {
           aceptado_en?: string | null
@@ -750,6 +754,10 @@ export type Database = {
           cancelado_por?: string | null
           paga_con?: number | null
           vuelto_estimado?: number | null
+          tipo_servicio?: "normal" | "express" | null
+          pago_estado?: "pendiente" | "recibido" | null
+          pago_confirmado_en?: string | null
+          pago_confirmado_por?: string | null
         }
         Update: {
           aceptado_en?: string | null
@@ -774,6 +782,10 @@ export type Database = {
           cancelado_por?: string | null
           paga_con?: number | null
           vuelto_estimado?: number | null
+          tipo_servicio?: "normal" | "express" | null
+          pago_estado?: "pendiente" | "recibido" | null
+          pago_confirmado_en?: string | null
+          pago_confirmado_por?: string | null
         }
         Relationships: [
           {
@@ -883,6 +895,7 @@ export type Database = {
       }
       aceptar_viaje: { Args: { p_viaje_id: string }; Returns: undefined }
       finalizar_viaje: { Args: { p_viaje_id: string }; Returns: undefined }
+      confirmar_pago_viaje: { Args: { p_viaje_id: string }; Returns: Json }
       eliminar_mi_cuenta: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -915,6 +928,30 @@ export type Database = {
       seleccionar_oferta_viaje: {
         Args: {
           p_oferta_id: string
+        }
+        Returns: Json
+      }
+      cotizar_viaje: {
+        Args: {
+          p_origen_lat: number
+          p_origen_lng: number
+          p_destino_lat: number
+          p_destino_lng: number
+          p_tipo_servicio: "normal" | "express"
+        }
+        Returns: number
+      }
+      solicitar_viaje_con_servicio: {
+        Args: {
+          p_origen_texto: string
+          p_destino_texto: string
+          p_origen_lat: number
+          p_origen_lng: number
+          p_destino_lat: number
+          p_destino_lng: number
+          p_metodo_pago: string
+          p_paga_con: number | null
+          p_tipo_servicio: "normal" | "express"
         }
         Returns: Json
       }

@@ -254,11 +254,6 @@ export default function PantallaViajeActivo() {
         <View style={styles.contenedorSos}>
           <BotonSosEmergencia
             viajeId={viajeActivoId ?? undefined}
-            coordenadasActuales={
-              posicionMoto
-                ? { lat: posicionMoto.latitude, lng: posicionMoto.longitude }
-                : null
-            }
           />
         </View>
 
@@ -316,6 +311,7 @@ export default function PantallaViajeActivo() {
         viajeId={viajeActivoId}
         usuarioActualId={userId}
         rolUsuario="pasajero"
+        fotoParticipante={conductor?.foto}
       />
 
       {/* MODAL DE CANCELACIÓN */}

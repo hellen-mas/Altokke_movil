@@ -25,7 +25,7 @@ export function AccesosRapidosConductor() {
               { backgroundColor: c.primarioSuave },
             ]}
           >
-            <Ionicons name="wallet-outline" size={23} color={c.primario} />
+            <Ionicons name="wallet-outline" size={21} color={c.primario} />
           </View>
           <Text style={styles.accesoTexto}>Billetera</Text>
         </Pressable>
@@ -38,30 +38,30 @@ export function AccesosRapidosConductor() {
           <View
             style={[
               styles.accesoIcono,
-              { backgroundColor: c.superficieSuave },
+              { backgroundColor: c.primarioSuave },
             ]}
           >
-            <Ionicons name="receipt-outline" size={23} color={c.primario} />
+            <Ionicons name="receipt-outline" size={21} color={c.primario} />
           </View>
           <Text style={styles.accesoTexto}>Solicitudes</Text>
         </Pressable>
 
         <Pressable
           style={styles.accesoItem}
-          onPress={() => router.push("/conductor/cuenta/vehiculo")}
+          onPress={() => router.push({ pathname: "/conductor/cuenta/vehiculo", params: { origen: "inicio" } }, { withAnchor: true })}
           accessibilityRole="button"
         >
           <View
-            style={[styles.accesoIcono, { backgroundColor: c.ambarSuave }]}
+            style={[styles.accesoIcono, { backgroundColor: c.primarioSuave }]}
           >
-            <Ionicons name="car-sport-outline" size={23} color={c.primario} />
+            <Ionicons name="car-outline" size={21} color={c.primario} />
           </View>
           <Text style={styles.accesoTexto}>Vehículo</Text>
         </Pressable>
 
         <Pressable
           style={styles.accesoItem}
-          onPress={() => router.push("/conductor/cuenta")}
+          onPress={() => router.navigate("/conductor/cuenta")}
           accessibilityRole="button"
         >
           <View
@@ -70,7 +70,7 @@ export function AccesosRapidosConductor() {
               { backgroundColor: c.primarioSuave },
             ]}
           >
-            <Ionicons name="person-outline" size={23} color={c.primario} />
+            <Ionicons name="person-outline" size={21} color={c.primario} />
           </View>
           <Text style={styles.accesoTexto}>Cuenta</Text>
         </Pressable>

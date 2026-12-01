@@ -7,11 +7,11 @@ export const NOMBRE_METODO_PAGO: Record<MetodoPago, string> = {
   plin: "Plin",
 };
 
-// TEMPORAL: tarifas de ejemplo (más adelante las calculará el backend).
-// Con 1.3 km en servicio Normal da S/ 4.94, igual que el mockup.
-const TARIFA_BASE = 2.0;
-const TARIFA_POR_KM = 2.26;
+// Estimación local para vistas previas sin cotización del servidor.
+// El servidor sigue siendo la fuente definitiva del importe.
 const TARIFA_MINIMA = 3.0;
+const TARIFA_MAXIMA = 100.0;
+const TARIFA_POR_KM = 1.0;
 const RECARGO_EXPRESS = 1.3;
 const MINUTOS_POR_KM = 2.3;
 const FACTOR_TIEMPO_EXPRESS = 0.8;
@@ -22,24 +22,27 @@ function aRadianes(grados: number) {
   return (grados * Math.PI) / 180;
 }
 
-// Distancia en línea recta entre dos puntos (fórmula de Haversine)
+// Distancia en línea recta entre dos puntos (ley esferica de los cosenos)
 export function distanciaKm(a: PuntoMapa, b: PuntoMapa) {
-  const dLat = aRadianes(b.latitude - a.latitude);
-  const dLng = aRadianes(b.longitude - a.longitude);
+  const latA = aRadianes(a.latitude);
+  const latB = aRadianes(b.latitude);
 
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(aRadianes(a.latitude)) *
-      Math.cos(aRadianes(b.latitude)) *
-      Math.sin(dLng / 2) ** 2;
+  const diferenciaLongitud = aRadianes(b.longitude - a.longitude);
+  const cosenoCentral =
+    Math.cos(latA) * Math.cos(latB) * Math.cos(diferenciaLongitud) +
+    Math.sin(latA) * Math.sin(latB);
 
-  return 2 * RADIO_TIERRA_KM * Math.asin(Math.sqrt(h));
+  // Misma fórmula de distancia usada por solicitar_viaje en PostgreSQL.
+  return RADIO_TIERRA_KM * Math.acos(Math.min(1, Math.max(-1, cosenoCentral)));
 }
 
 export function calcularTarifa(km: number, servicio: TipoServicio) {
-  const normal = Math.max(TARIFA_MINIMA, TARIFA_BASE + km * TARIFA_POR_KM);
-
-  return servicio === "express" ? normal * RECARGO_EXPRESS : normal;
+  const distancia = Number.isFinite(km) ? Math.max(0, km) : 0;
+  const base = distancia <= 1
+    ? TARIFA_MINIMA
+    : Math.round((TARIFA_MINIMA + (distancia - 1) * TARIFA_POR_KM) * 10) / 10;
+  const conServicio = servicio === "express" ? base * RECARGO_EXPRESS : base;
+  return Math.round(Math.min(TARIFA_MAXIMA, conServicio) * 100) / 100;
 }
 
 export function calcularMinutos(km: number, servicio: TipoServicio) {
