@@ -140,7 +140,7 @@ export function TarjetaSolicitudViaje({
         </View>
         <View style={styles.dato}>
           <Ionicons name="cash-outline" size={16} color={c.primario} />
-          <Text style={styles.datoTexto}>{textoMetodoPago(solicitud.metodoPago)}</Text>
+          <Text style={styles.datoTexto}>{solicitud.tipoServicio === "express" ? "Express" : "Normal"} · {textoMetodoPago(solicitud.metodoPago)}</Text>
         </View>
       </View>
 

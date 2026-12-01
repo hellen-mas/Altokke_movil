@@ -18,13 +18,29 @@ export interface DatosOperativosViajeConductor {
   metodoPago: string; estado: string;
 }
 
-export interface CrearViajeInput {
-  pasajeroId: string; origenTexto: string; destinoTexto: string;
+export interface CotizarViajeInput {
   origenLat: number; origenLng: number; destinoLat: number; destinoLng: number;
-  distanciaKm: number; tarifaEstimada: number; metodoPago: string; pagaCon?: number;
+  tipoServicio: "normal" | "express";
+}
+
+export interface CrearViajeInput extends CotizarViajeInput {
+  pasajeroId: string; origenTexto: string; destinoTexto: string;
+  metodoPago: string; pagaCon?: number;
 }
 
 export const viajeService = {
+  async cotizarViaje(input: CotizarViajeInput) {
+    const { data, error } = await supabase.rpc("cotizar_viaje", {
+      p_origen_lat: input.origenLat,
+      p_origen_lng: input.origenLng,
+      p_destino_lat: input.destinoLat,
+      p_destino_lng: input.destinoLng,
+      p_tipo_servicio: input.tipoServicio,
+    });
+    if (error) throw error;
+    return data;
+  },
+
   async crearViaje(input: CrearViajeInput) {
     try {
       // 1. Intento soberano mediante RPC seguro 'solicitar_viaje' con validación en servidor
@@ -36,6 +52,7 @@ export const viajeService = {
         p_destino_lat: input.destinoLat,
         p_destino_lng: input.destinoLng,
         p_metodo_pago: input.metodoPago,
+        p_tipo_servicio: input.tipoServicio,
         p_paga_con: input.pagaCon ?? null,
       });
 

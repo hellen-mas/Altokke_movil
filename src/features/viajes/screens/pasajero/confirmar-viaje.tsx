@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router } from "expo-router";
 import { ReactNode, useRef, useState } from "react";
@@ -107,6 +108,25 @@ export default function PantallaConfirmarViaje() {
     ubicacionActual 
   } = useViaje();
   const resumen = useResumenViaje();
+  const coordenadasDestino = resumen?.destino.coordenadas;
+  const coordenadasOrigen = resumen?.origen;
+  const servicioCotizado = resumen?.servicio;
+  const cotizacion = useQuery({
+    queryKey: ["cotizacion-viaje", userId, coordenadasOrigen, coordenadasDestino, servicioCotizado],
+    enabled: Boolean(userId && coordenadasOrigen && coordenadasDestino && servicioCotizado),
+    queryFn: () => {
+      if (!coordenadasOrigen || !coordenadasDestino || !servicioCotizado) {
+        throw new Error("Datos del viaje incompletos");
+      }
+      return viajeService.cotizarViaje({
+        origenLat: coordenadasOrigen.latitude,
+        origenLng: coordenadasOrigen.longitude,
+        destinoLat: coordenadasDestino.latitude,
+        destinoLng: coordenadasDestino.longitude,
+        tipoServicio: servicioCotizado,
+      });
+    },
+  });
   const [creandoViaje, setCreandoViaje] = useState(false);
   const solicitudEnProceso = useRef(false);
   
@@ -115,12 +135,17 @@ export default function PantallaConfirmarViaje() {
     return <Redirect href="/destino" />;
   }
 
-  const { origen, origenLugar, destino, servicio, kilometros, tarifa, minutos, ruta, rutaEsRespaldo } =
+  const { origen, origenLugar, destino, servicio, kilometros, minutos, ruta, rutaEsRespaldo } =
     resumen;
 
   const confirmarViaje = async () => {
     // Evita solicitudes duplicadas
     if (solicitudEnProceso.current) return;
+    if (cotizacion.isError || cotizacion.data == null) {
+      Alert.alert("Tarifa no disponible", "Vuelve a consultar el importe antes de solicitar el viaje.");
+      void cotizacion.refetch();
+      return;
+    }
 
     if (tipoServicio === "reserva") {
       Alert.alert(
@@ -273,8 +298,7 @@ export default function PantallaConfirmarViaje() {
         origenLng: origen.longitude,
         destinoLat: destino.coordenadas.latitude,
         destinoLng: destino.coordenadas.longitude,
-        distanciaKm: kilometros,
-        tarifaEstimada: tarifa,
+        tipoServicio: servicio,
         metodoPago,
       });
 
@@ -565,7 +589,7 @@ export default function PantallaConfirmarViaje() {
                     Tarifa estimada
                   </Text>
                   <Text style={[styles.tarifaValor, { color: colores.texto }]}>
-                    {formatearSoles(tarifa)}
+                    {cotizacion.isError ? "Tarifa no disponible" : cotizacion.data == null ? "Consultando tarifa…" : formatearSoles(cotizacion.data)}
                   </Text>
                 </View>
               </View>

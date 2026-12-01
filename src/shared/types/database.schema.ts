@@ -726,6 +726,7 @@ export type Database = {
           cancelado_por: string | null
           paga_con: number | null
           vuelto_estimado: number | null
+          tipo_servicio: string
         }
         Insert: {
           aceptado_en?: string | null
@@ -750,6 +751,7 @@ export type Database = {
           cancelado_por?: string | null
           paga_con?: number | null
           vuelto_estimado?: number | null
+          tipo_servicio?: string
         }
         Update: {
           aceptado_en?: string | null
@@ -774,6 +776,7 @@ export type Database = {
           cancelado_por?: string | null
           paga_con?: number | null
           vuelto_estimado?: number | null
+          tipo_servicio?: string
         }
         Relationships: [
           {
@@ -917,6 +920,16 @@ export type Database = {
           p_oferta_id: string
         }
         Returns: Json
+      }
+      cotizar_viaje: {
+        Args: {
+          p_origen_lat: number
+          p_origen_lng: number
+          p_destino_lat: number
+          p_destino_lng: number
+          p_tipo_servicio: "normal" | "express"
+        }
+        Returns: number
       }
       solicitar_viaje: {
         Args: {
