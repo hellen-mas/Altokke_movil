@@ -73,6 +73,12 @@ export default function ReportarViaje() {
     queryFn: () => viajeService.obtenerDatosViajeParaReporte(viajeId),
   });
   const viaje = consulta.data ?? historial.find((v) => v.id === viajeId);
+  const estadoViaje = viaje?.estado;
+  const etiquetaEstado = estadoViaje === "completado" || estadoViaje === "finalizado"
+    ? "Completado"
+    : estadoViaje?.startsWith("cancelado")
+      ? "Cancelado"
+      : "En curso";
   const motivoSeleccionado = MOTIVOS.find(
     (item) => item.id === motivo
   );
@@ -105,7 +111,7 @@ export default function ReportarViaje() {
       `Origen: ${viaje.origen}`,
       `Destino: ${viaje.destino}`,
       `Tarifa: ${formatearSoles(viaje.tarifa)}`,
-      `Estado: ${viaje.estado}`,
+      `Estado: ${etiquetaEstado}`,
       "",
       "Descripción:",
       descripcion.trim(),
@@ -276,9 +282,7 @@ export default function ReportarViaje() {
             ]}
           >
             <Text style={{ color: colores.secundario }}>
-              {viaje.estado === "completado"
-                ? "Completado"
-                : "Cancelado"}
+              {etiquetaEstado}
             </Text>
 
             <Text
