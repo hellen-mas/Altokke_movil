@@ -120,6 +120,8 @@ function GrupoCampos({
   );
 }
 
+const OPCIONES_GENERO = ["Femenino", "Masculino", "Otro", "No especificado"] as const;
+
 export default function InformacionPersonal() {
   const { colores } = useAltokkeTheme();
   const { userId } = useAuth();
@@ -294,6 +296,7 @@ export default function InformacionPersonal() {
         }}
         onGuardar={guardarCambio}
         guardando={guardando}
+        opciones={campoActual?.clave === "genero" ? OPCIONES_GENERO : undefined}
         tipoTeclado={campoActual?.teclado === "phone-pad" ? "phone-pad" : "default"}
       />
     </View>

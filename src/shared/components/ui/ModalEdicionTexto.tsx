@@ -24,6 +24,7 @@ export interface PropsModalEdicionTexto {
   onCerrar: () => void;
   onGuardar: () => void;
   guardando?: boolean;
+  opciones?: readonly string[];
   tipoTeclado?: "default" | "email-address" | "phone-pad" | "numeric";
 }
 
@@ -38,6 +39,7 @@ export function ModalEdicionTexto({
   onCerrar,
   onGuardar,
   guardando = false,
+  opciones,
   tipoTeclado = "default",
 }: PropsModalEdicionTexto) {
   const { colores } = useAltokkeTheme();
@@ -90,18 +92,48 @@ export function ModalEdicionTexto({
             </Text>
           ) : null}
 
-          <CampoTexto
-            etiqueta={etiqueta}
-            placeholder={placeholder}
-            value={valor}
-            onChangeText={onChangeValor}
-            keyboardType={tipoTeclado}
-            autoFocus
-          />
+          {opciones ? (
+            <View accessibilityRole="radiogroup" style={{ gap: 8 }}>
+              {opciones.map((opcion) => (
+                <Pressable
+                  key={opcion}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: valor === opcion, disabled: guardando }}
+                  disabled={guardando}
+                  onPress={() => onChangeValor(opcion)}
+                  style={{
+                    minHeight: 44,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    paddingHorizontal: 12,
+                    borderRadius: 10,
+                    backgroundColor: colores.campo,
+                  }}
+                >
+                  <Ionicons
+                    name={valor === opcion ? "radio-button-on" : "radio-button-off"}
+                    color={valor === opcion ? colores.exitoTexto : colores.secundario}
+                    size={20}
+                  />
+                  <Text style={{ color: colores.texto }}>{opcion}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : (
+            <CampoTexto
+              etiqueta={etiqueta}
+              placeholder={placeholder}
+              value={valor}
+              onChangeText={onChangeValor}
+              keyboardType={tipoTeclado}
+              autoFocus
+            />
+          )}
 
           <Pressable
             onPress={onGuardar}
-            disabled={guardando || !valor.trim()}
+            disabled={guardando || !valor.trim() || Boolean(opciones && !opciones.includes(valor))}
             accessibilityRole="button"
             accessibilityLabel="Guardar cambios"
             style={({ pressed }) => [
