@@ -20,11 +20,10 @@ export default function VehiculoConductor() {
   const campos = [
     { clave: "marca", icono: "business-outline" as const, titulo: "Marca", valor: vehiculo.marca },
     { clave: "modelo", icono: "settings-outline" as const, titulo: "Modelo", valor: vehiculo.modelo },
-    { clave: "anio", icono: "calendar-outline" as const, titulo: "Año", valor: String(vehiculo.anio) },
+    { clave: "anio", icono: "calendar-outline" as const, titulo: "Año", valor: vehiculo.anio ? String(vehiculo.anio) : "—" },
     { clave: "color", icono: "color-palette-outline" as const, titulo: "Color", valor: vehiculo.color },
     { clave: "placa", icono: "card-outline" as const, titulo: "Placa", valor: vehiculo.placa },
-    { clave: "capacidad", icono: "people-outline" as const, titulo: "Capacidad", valor: `${vehiculo.capacidad} pasajeros` },
-    { clave: "estado", icono: "shield-checkmark-outline" as const, titulo: "Estado del vehículo", valor: "Operativo", soloLectura: true },
+    { clave: "capacidad", icono: "people-outline" as const, titulo: "Capacidad", valor: vehiculo.capacidad ? `${vehiculo.capacidad} pasajeros` : "—" },
   ];
 
   return (
@@ -39,10 +38,6 @@ export default function VehiculoConductor() {
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={styles.nombreVehiculo}>{vehiculo.marca} {vehiculo.modelo}</Text>
             <Text style={styles.placaVehiculo}>Placa {vehiculo.placa}</Text>
-            <View style={styles.badgeVerificado}>
-              <Ionicons name="checkmark-circle" size={14} color={c.primario} />
-              <Text style={styles.textoVerificado}>Vehículo verificado</Text>
-            </View>
           </View>
         </View>
 
@@ -115,17 +110,6 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     color: c.textoSec,
-  },
-  badgeVerificado: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 2,
-  },
-  textoVerificado: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: c.primario,
   },
   cardDatos: {
     backgroundColor: c.superficie,

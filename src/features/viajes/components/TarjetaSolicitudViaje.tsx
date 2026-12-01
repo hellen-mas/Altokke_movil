@@ -241,8 +241,8 @@ export function TarjetaSolicitudViaje({
 const crearEstilos = (c: ColoresConductor) =>
   StyleSheet.create({
     tarjeta: {
-      padding: 16,
-      borderRadius: 18,
+      padding: 12,
+      borderRadius: 12,
       backgroundColor: c.superficie,
       borderWidth: 1,
       borderColor: c.borde,
@@ -262,8 +262,8 @@ const crearEstilos = (c: ColoresConductor) =>
     titulo: { fontSize: 15, fontWeight: "800", color: c.texto },
     subtitulo: { marginTop: 2, fontSize: 11, color: c.textoSec },
     tarifa: { fontSize: 18, fontWeight: "800", color: c.primario },
-    divisor: { height: 1, backgroundColor: c.borde, marginVertical: 14 },
-    ubicacionFila: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
+    divisor: { height: 1, backgroundColor: c.borde, marginVertical: 10 },
+    ubicacionFila: { flexDirection: "row", alignItems: "center", marginBottom: 7 },
     iconoUbicacion: {
       width: 32,
       height: 32,
@@ -288,7 +288,7 @@ const crearEstilos = (c: ColoresConductor) =>
       borderColor: c.borde,
     },
     datoTexto: { fontSize: 12, fontWeight: "700", color: c.texto },
-    botones: { flexDirection: "row", gap: 8, marginTop: 16 },
+    botones: { flexDirection: "row", gap: 8, marginTop: 12 },
     botonRechazar: {
       flex: 1,
       height: 48,
@@ -355,7 +355,7 @@ const crearEstilos = (c: ColoresConductor) =>
     botonPaso: {
       width: 36,
       height: 36,
-      borderRadius: 18,
+      borderRadius: 12,
       backgroundColor: c.superficie,
       borderWidth: 1,
       borderColor: c.borde,
