@@ -11,7 +11,7 @@ export interface SolicitudViajeItem {
   tarifaEstimada: number;
   distanciaKm: number | null;
   metodoPago: string | null;
-  tipoServicio: string;
+  tipoServicio: "normal" | "express" | null;
   pagaCon: number | null;
   vueltoEstimado: number | null;
   creadoEn: string;

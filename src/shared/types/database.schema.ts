@@ -726,7 +726,7 @@ export type Database = {
           cancelado_por: string | null
           paga_con: number | null
           vuelto_estimado: number | null
-          tipo_servicio: string
+          tipo_servicio: "normal" | "express" | null
           pago_estado: "pendiente" | "recibido" | null
           pago_confirmado_en: string | null
           pago_confirmado_por: string | null
@@ -754,7 +754,7 @@ export type Database = {
           cancelado_por?: string | null
           paga_con?: number | null
           vuelto_estimado?: number | null
-          tipo_servicio?: string
+          tipo_servicio?: "normal" | "express" | null
           pago_estado?: "pendiente" | "recibido" | null
           pago_confirmado_en?: string | null
           pago_confirmado_por?: string | null
@@ -782,7 +782,7 @@ export type Database = {
           cancelado_por?: string | null
           paga_con?: number | null
           vuelto_estimado?: number | null
-          tipo_servicio?: string
+          tipo_servicio?: "normal" | "express" | null
           pago_estado?: "pendiente" | "recibido" | null
           pago_confirmado_en?: string | null
           pago_confirmado_por?: string | null
@@ -940,6 +940,20 @@ export type Database = {
           p_tipo_servicio: "normal" | "express"
         }
         Returns: number
+      }
+      solicitar_viaje_con_servicio: {
+        Args: {
+          p_origen_texto: string
+          p_destino_texto: string
+          p_origen_lat: number
+          p_origen_lng: number
+          p_destino_lat: number
+          p_destino_lng: number
+          p_metodo_pago: string
+          p_paga_con: number | null
+          p_tipo_servicio: "normal" | "express"
+        }
+        Returns: Json
       }
       solicitar_viaje: {
         Args: {

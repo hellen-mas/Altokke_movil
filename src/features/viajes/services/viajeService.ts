@@ -43,8 +43,8 @@ export const viajeService = {
 
   async crearViaje(input: CrearViajeInput) {
     try {
-      // 1. Intento soberano mediante RPC seguro 'solicitar_viaje' con validación en servidor
-      const { data: rpcData, error: rpcError } = await supabase.rpc("solicitar_viaje", {
+      // 1. Intento soberano mediante RPC seguro de solicitud con validación en servidor
+      const { data: rpcData, error: rpcError } = await supabase.rpc("solicitar_viaje_con_servicio", {
         p_origen_texto: input.origenTexto,
         p_destino_texto: input.destinoTexto,
         p_origen_lat: input.origenLat,

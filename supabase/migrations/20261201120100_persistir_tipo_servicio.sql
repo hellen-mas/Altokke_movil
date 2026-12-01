@@ -1,6 +1,6 @@
 -- Agrega el tipo de servicio y conserva la firma de clientes existentes.
 ALTER TABLE public.viajes
-  ADD COLUMN tipo_servicio TEXT NOT NULL DEFAULT 'normal'
+  ADD COLUMN tipo_servicio TEXT
   CHECK (tipo_servicio IN ('normal', 'express'));
 
 CREATE FUNCTION public.calcular_tarifa_viaje(p_distancia_km double precision, p_tipo_servicio text)
@@ -52,7 +52,7 @@ $$;
 REVOKE ALL ON FUNCTION public.cotizar_viaje(double precision, double precision, double precision, double precision, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cotizar_viaje(double precision, double precision, double precision, double precision, text) TO authenticated;
 
-CREATE OR REPLACE FUNCTION public.solicitar_viaje(
+CREATE FUNCTION public.solicitar_viaje_con_servicio(
     p_origen_texto TEXT,
     p_destino_texto TEXT,
     p_origen_lat DOUBLE PRECISION,
@@ -160,5 +160,5 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.solicitar_viaje(TEXT, TEXT, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, NUMERIC, TEXT) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.solicitar_viaje(TEXT, TEXT, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, NUMERIC, TEXT) TO authenticated;
+REVOKE ALL ON FUNCTION public.solicitar_viaje_con_servicio(TEXT, TEXT, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, NUMERIC, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.solicitar_viaje_con_servicio(TEXT, TEXT, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, TEXT, NUMERIC, TEXT) TO authenticated;
