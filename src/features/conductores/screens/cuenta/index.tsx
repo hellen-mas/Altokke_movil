@@ -1,6 +1,13 @@
-import { TarjetaBilleteraConductor } from "@/features/conductores/components/TarjetaBilleteraConductor";
+import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
+import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
+import { AvatarPerfil } from "@/shared/components/ui/AvatarPerfil";
+import { FilaOpcionMenu } from "@/shared/components/ui/FilaOpcionMenu";
+import { formatearSoles } from "@/shared/utils/formato";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
-import { PantallaCuenta, type GrupoOpcionesCuenta } from "@/shared/components/cuenta";
+import { BotonCerrarSesion, type GrupoOpcionesCuenta } from "@/shared/components/cuenta";
 
 const GRUPOS_CONDUCTOR: GrupoOpcionesCuenta[] = [
   {
@@ -25,21 +32,46 @@ const GRUPOS_CONDUCTOR: GrupoOpcionesCuenta[] = [
 export default function CuentaConductor() {
   const { perfil } = usePerfilConductor();
 
+  const { c, estilos: styles } = useTemaConductor(crearEstilos);
+
   return (
-    <PantallaCuenta
-      rol="conductor"
-      perfil={{
-        nombre: perfil.nombre,
-        foto: perfil.foto,
-        calificacion: perfil.calificacion,
-        viajes: perfil.viajes,
-        estado: perfil.estado,
-        enLinea: perfil.enLinea,
-      }}
-      rutaEditarPerfil="/conductor/cuenta/informacion-personal"
-      rutaConfiguracion="/conductor/cuenta/configuracion"
-      grupos={GRUPOS_CONDUCTOR}
-      extra={<TarjetaBilleteraConductor />}
-    />
+    <View style={styles.pantalla}>
+      <CabeceraConductor titulo="Mi cuenta" compacta />
+      <ScrollView contentContainerStyle={styles.contenido} showsVerticalScrollIndicator={false}>
+        <Pressable accessibilityRole="button" onPress={() => router.push("/conductor/cuenta/informacion-personal")} style={styles.perfil}>
+          <AvatarPerfil nombre={perfil.nombre} uri={perfil.foto} tamano={54} />
+          <View style={styles.descripcion}>
+            <Text style={styles.nombre} numberOfLines={2}>{perfil.nombre}</Text>
+            <Text style={styles.detalle}>{perfil.estado} · {perfil.viajes} viajes</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
+        </Pressable>
+
+        <FilaOpcionMenu icono="wallet-outline" titulo="Billetera" descripcion={formatearSoles(perfil.saldoBilletera)}
+          onPress={() => router.push("/conductor/billetera")} ultimo />
+
+        {GRUPOS_CONDUCTOR.map((grupo) => (
+          <View key={grupo.titulo} style={styles.grupo}>
+            <Text style={styles.tituloGrupo}>{grupo.titulo}</Text>
+            {grupo.opciones.map((opcion) => (
+              <FilaOpcionMenu key={opcion.titulo} icono={opcion.icono} titulo={opcion.titulo}
+                onPress={() => router.push(opcion.ruta)} ultimo />
+            ))}
+          </View>
+        ))}
+        <BotonCerrarSesion />
+      </ScrollView>
+    </View>
   );
 }
+
+const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
+  pantalla: { flex: 1, backgroundColor: c.fondo },
+  contenido: { paddingHorizontal: 18, paddingBottom: 32, gap: 16 },
+  perfil: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 16 },
+  descripcion: { flex: 1, gap: 3 },
+  nombre: { fontSize: 21, fontWeight: "700", color: c.texto },
+  detalle: { fontSize: 13, color: c.textoSec },
+  grupo: { paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borde },
+  tituloGrupo: { fontSize: 14, fontWeight: "700", color: c.texto, marginBottom: 4 },
+});

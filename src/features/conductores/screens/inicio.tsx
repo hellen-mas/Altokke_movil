@@ -1,3 +1,4 @@
+import { AvatarPerfil } from "@/shared/components/ui/AvatarPerfil";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { AccesosRapidosConductor } from "@/features/conductores/components/AccesosRapidosConductor";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
@@ -23,10 +24,10 @@ export default function InicioConductorScreen() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const { perfil, actualizarPerfil } = usePerfilConductor();
 
-  const [resumen, setResumen] = useState({
-    viajesCompletadosHoy: 0,
-    totalHoy: 0,
-  });
+  const [resumen, setResumen] = useState<{
+    viajesCompletadosHoy: number;
+    totalHoy: number;
+  } | null>(null);
   const [actualizandoEstado, setActualizandoEstado] = useState(false);
   const [tieneViajeActivo, setTieneViajeActivo] = useState(false);
   const [verificandoViaje, setVerificandoViaje] = useState(true);
@@ -210,7 +211,15 @@ export default function InicioConductorScreen() {
         titulo={`Hola, ${primerNombre}`}
         mostrarAtras={false}
         compacta
-      />
+      >
+        <View style={styles.identidad}>
+          <AvatarPerfil nombre={perfil.nombre} uri={perfil.foto} tamano={40} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.seccionTitulo} numberOfLines={1}>{perfil.nombre}</Text>
+            <Text style={styles.disponibilidadDescripcion}>{perfil.estado}</Text>
+          </View>
+        </View>
+      </CabeceraConductor>
 
       <ScrollView
         style={styles.container}
@@ -356,13 +365,13 @@ export default function InicioConductorScreen() {
         <View style={styles.metricas}>
           <View style={styles.metrica}>
             <Text style={styles.metricaValor}>
-              {resumen.viajesCompletadosHoy}
+              {resumen?.viajesCompletadosHoy ?? "—"}
             </Text>
             <Text style={styles.metricaEtiqueta}>Viajes</Text>
           </View>
           <Pressable style={styles.metrica} accessibilityRole="button" onPress={() => router.push("/conductor/ganancias")}>
             <Text style={styles.metricaValor}>
-              S/ {resumen.totalHoy.toFixed(2)}
+              {resumen ? `S/ ${resumen.totalHoy.toFixed(2)}` : "—"}
             </Text>
             <Text style={styles.metricaEtiqueta}>Ganancias</Text>
           </Pressable>
@@ -379,7 +388,7 @@ export default function InicioConductorScreen() {
         <Pressable
           style={styles.filaVehiculo}
           accessibilityRole="button"
-          onPress={() => router.push("/conductor/cuenta/vehiculo")}
+          onPress={() => router.push({ pathname: "/conductor/cuenta/vehiculo", params: { origen: "inicio" } }, { withAnchor: true })}
         >
           <Ionicons name="car-outline" size={22} color={c.primario} />
           <View style={{ flex: 1 }}>

@@ -48,7 +48,7 @@ export function AccesosRapidosConductor() {
 
         <Pressable
           style={styles.accesoItem}
-          onPress={() => router.push("/conductor/cuenta/vehiculo")}
+          onPress={() => router.push({ pathname: "/conductor/cuenta/vehiculo", params: { origen: "inicio" } }, { withAnchor: true })}
           accessibilityRole="button"
         >
           <View
@@ -61,7 +61,7 @@ export function AccesosRapidosConductor() {
 
         <Pressable
           style={styles.accesoItem}
-          onPress={() => router.push("/conductor/cuenta")}
+          onPress={() => router.navigate("/conductor/cuenta")}
           accessibilityRole="button"
         >
           <View

@@ -158,17 +158,11 @@ const styles = StyleSheet.create({
   introCard: {
     flexDirection: "row",
     gap: 12,
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
     alignItems: "center",
   },
   introTitulo: { fontSize: 16, fontWeight: "600", marginBottom: 2 },
   introDescripcion: { fontSize: 13, lineHeight: 18 },
   formularioCard: {
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
     gap: 14,
   },
   enlaceRecuperacion: {

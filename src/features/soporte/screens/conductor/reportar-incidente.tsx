@@ -273,14 +273,10 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     alignItems: "center",
     gap: 10,
     paddingHorizontal: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: c.borde,
-    backgroundColor: c.superficie,
+    borderRadius: 8,
   },
 
   opcionSeleccionada: {
-    borderColor: c.primario,
     backgroundColor: c.primarioSuave,
   },
 

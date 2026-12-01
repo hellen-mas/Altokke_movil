@@ -56,8 +56,6 @@ export default function SolicitudesConductor() {
     <View style={styles.safeArea}>
       <CabeceraConductor
         titulo="Solicitudes"
-        subtitulo="En tiempo real"
-        mostrarMarca
         mostrarAtras={false}
         compacta
       />
@@ -88,9 +86,7 @@ export default function SolicitudesConductor() {
           </View>
         ) : solicitudes.length === 0 ? (
           <View style={styles.centroVacio}>
-            <View style={styles.radarCirculo}>
-              <Ionicons name="radio" size={42} color={c.primario} />
-            </View>
+            <Ionicons name="navigate-outline" size={28} color={c.primario} />
             <Text style={styles.vacioTitulo}>Sin solicitudes pendientes</Text>
             <Text style={styles.vacioDescripcion}>
               Te avisaremos en cuanto un pasajero solicite un mototaxi cerca de

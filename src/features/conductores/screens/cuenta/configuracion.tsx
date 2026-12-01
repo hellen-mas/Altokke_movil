@@ -157,13 +157,9 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     gap: 16,
   },
   opciones: {
-    backgroundColor: c.superficie,
-    borderRadius: 16,
     overflow: "hidden",
   },
   opcionesPeligro: {
-    backgroundColor: c.superficie,
-    borderRadius: 16,
     overflow: "hidden",
   },
 });

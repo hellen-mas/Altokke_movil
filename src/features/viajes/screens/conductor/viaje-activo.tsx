@@ -347,7 +347,7 @@ export default function ViajeActivoConductor() {
 
   return (
     <View style={styles.pantalla}>
-      <CabeceraConductor titulo="Viaje activo" mostrarMarca mostrarAtras={false} compacta />
+      <CabeceraConductor titulo="Viaje activo" mostrarAtras compacta />
 
       <ScrollView
         style={styles.scroll}

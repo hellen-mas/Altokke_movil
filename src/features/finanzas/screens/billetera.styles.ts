@@ -85,14 +85,9 @@ export const crearEstilos = (c: ColoresConductor) =>
       marginTop: 4,
     },
     tarjetaMovimiento: {
-      backgroundColor: c.superficie,
-      borderRadius: 15,
-      padding: 14,
       marginBottom: 10,
       flexDirection: "row",
       alignItems: "center",
-      borderWidth: 1,
-      borderColor: c.borde,
       gap: 11,
     },
     iconoMovimiento: {

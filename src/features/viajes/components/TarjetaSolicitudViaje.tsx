@@ -94,17 +94,13 @@ export function TarjetaSolicitudViaje({
     <View style={styles.tarjeta}>
       {/* CABECERA */}
       <View style={styles.cabecera}>
-        <View style={styles.avatar}>
-          <Ionicons name="person" size={20} color={c.primario} />
-        </View>
         <View style={styles.cabeceraTextos}>
-          <Text style={styles.titulo}>Nueva solicitud</Text>
           <Text style={styles.subtitulo}>{tiempoTranscurrido(solicitud.creadoEn)}</Text>
         </View>
         <Text style={styles.tarifa}>{formatearSoles(solicitud.tarifaEstimada)}</Text>
       </View>
 
-      <View style={styles.divisor} />
+
 
       {/* RECOGIDA */}
       <View style={styles.ubicacionFila}>
@@ -121,8 +117,8 @@ export function TarjetaSolicitudViaje({
 
       {/* DESTINO */}
       <View style={styles.ubicacionFila}>
-        <View style={[styles.iconoUbicacion, { backgroundColor: c.errorSuave }]}>
-          <Ionicons name="location" size={16} color={c.error} />
+        <View style={[styles.iconoUbicacion, { backgroundColor: c.superficieSuave }]}>
+          <Ionicons name="location-outline" size={16} color={c.texto} />
         </View>
         <View style={styles.ubicacionContenido}>
           <Text style={styles.ubicacionEtiqueta}>Destino</Text>
@@ -132,7 +128,8 @@ export function TarjetaSolicitudViaje({
         </View>
       </View>
 
-      {/* DATOS */}
+      {/* Datos del trayecto */}
+
       <View style={styles.datosFila}>
         <View style={styles.dato}>
           <Ionicons name="navigate-outline" size={16} color={c.primario} />
@@ -211,7 +208,7 @@ export function TarjetaSolicitudViaje({
               mostrarContraoferta && { color: "#FFFFFF" },
             ]}
           >
-            Contraofertar
+            Ofertar
           </Text>
         </Pressable>
 
@@ -242,27 +239,15 @@ const crearEstilos = (c: ColoresConductor) =>
   StyleSheet.create({
     tarjeta: {
       padding: 12,
-      borderRadius: 12,
       backgroundColor: c.superficie,
-      borderWidth: 1,
-      borderColor: c.borde,
-      marginBottom: 14,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.borde,
+      marginBottom: 8,
     },
-    cabecera: { flexDirection: "row", alignItems: "center" },
-    avatar: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: c.primarioSuave,
-      marginRight: 11,
-    },
+    cabecera: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
     cabeceraTextos: { flex: 1 },
-    titulo: { fontSize: 15, fontWeight: "800", color: c.texto },
     subtitulo: { marginTop: 2, fontSize: 11, color: c.textoSec },
-    tarifa: { fontSize: 18, fontWeight: "800", color: c.primario },
-    divisor: { height: 1, backgroundColor: c.borde, marginVertical: 10 },
+    tarifa: { fontSize: 22, fontWeight: "800", color: c.primario },
     ubicacionFila: { flexDirection: "row", alignItems: "center", marginBottom: 7 },
     iconoUbicacion: {
       width: 32,
@@ -274,18 +259,14 @@ const crearEstilos = (c: ColoresConductor) =>
     },
     ubicacionContenido: { flex: 1 },
     ubicacionEtiqueta: { fontSize: 10, color: c.textoSec, marginBottom: 2 },
-    ubicacionValor: { fontSize: 13, fontWeight: "700", color: c.texto },
+    ubicacionValor: { fontSize: 15, fontWeight: "700", color: c.texto },
     datosFila: { flexDirection: "row", gap: 8, marginTop: 2 },
     dato: {
       flex: 1,
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
-      padding: 10,
-      borderRadius: 12,
-      backgroundColor: c.fondo,
-      borderWidth: 1,
-      borderColor: c.borde,
+      paddingVertical: 4,
     },
     datoTexto: { fontSize: 12, fontWeight: "700", color: c.texto },
     botones: { flexDirection: "row", gap: 8, marginTop: 12 },

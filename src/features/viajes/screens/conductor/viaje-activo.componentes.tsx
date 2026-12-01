@@ -207,7 +207,7 @@ export function VistaCargaViajeConductor({
 }) {
   return (
     <View style={styles.pantalla}>
-      <CabeceraConductor titulo="Viaje activo" mostrarMarca mostrarAtras={false} compacta />
+      <CabeceraConductor titulo="Viaje activo" mostrarAtras compacta />
       <View style={styles.centro}>
         <ActivityIndicator size="large" color={colores.primario} />
         <Text style={styles.centroTexto}>Verificando tu viaje...</Text>
@@ -225,7 +225,7 @@ export function VistaSinViajeConductor({
 }) {
   return (
     <View style={styles.pantalla}>
-      <CabeceraConductor titulo="Viaje activo" mostrarMarca mostrarAtras={false} compacta />
+      <CabeceraConductor titulo="Viaje activo" mostrarAtras compacta />
       <View style={styles.centro}>
         <IconoMototaxi size={52} color={colores.textoSec} />
         <Text style={styles.centroTitulo}>No tienes un viaje activo</Text>

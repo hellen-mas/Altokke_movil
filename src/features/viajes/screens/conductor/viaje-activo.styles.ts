@@ -317,11 +317,6 @@ export const crearEstilos = (c: ColoresConductor) =>
     },
     cobroTarjeta: {
       alignItems: "center",
-      padding: 20,
-      borderRadius: 20,
-      backgroundColor: c.superficie,
-      borderWidth: 1,
-      borderColor: c.borde,
     },
     cobroIcono: {
       width: 56,

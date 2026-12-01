@@ -325,12 +325,7 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     encabezadoCard: {
       flexDirection: "row",
       alignItems: "center",
-      backgroundColor: c.superficie,
-      borderRadius: 16,
-      padding: 16,
       gap: 14,
-      borderWidth: 1,
-      borderColor: c.borde,
     },
     iconoPrincipal: {
       width: 52,

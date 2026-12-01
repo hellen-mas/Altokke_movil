@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -42,6 +42,8 @@ export default function GananciasConductor() {
 
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [totalMes, setTotalMes] = useState(0);
+  const [comisionMes, setComisionMes] = useState<number | null>(null);
   const [totalSemana, setTotalSemana] = useState(0);
   const [totalHoy, setTotalHoy] = useState(0);
   const [viajesCompletadosHoy, setViajesCompletadosHoy] = useState(0);
@@ -62,42 +64,60 @@ export default function GananciasConductor() {
       setCargando(true);
       setError(null);
 
-      // 1. Obtener viajes finalizados del conductor
-      const { data: viajes, error: errorViajes } = await supabase
-        .from("viajes")
+      const ahora = new Date();
+      const inicioHoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+      const inicioMes = new Date(ahora.getFullYear(), ahora.getMonth(), 1);
+      const inicioSemana = new Date(inicioHoy);
+      inicioSemana.setDate(inicioHoy.getDate() - (ahora.getDay() + 6) % 7);
+      const inicio = new Date(Math.min(inicioMes.getTime(), inicioSemana.getTime()));
+
+      const consulta = () => supabase.from("viajes")
         .select("id, origen_texto, destino_texto, tarifa_final, tarifa_estimada, creado_en")
         .eq("conductor_id", userId)
         .eq("estado", "finalizado")
         .order("creado_en", { ascending: false })
-        .limit(60);
+        .order("id", { ascending: false });
 
-      if (errorViajes) throw errorViajes;
+      const [recientes, saldo] = await Promise.all([
+        consulta().limit(5),
+        supabase.from("conductores_perfil").select("saldo_billetera")
+          .eq("usuario_id", userId).maybeSingle(),
+      ]);
+      if (recientes.error) throw recientes.error;
+      setSaldoBilletera(Number(saldo.data?.saldo_billetera ?? 0));
 
-      // 2. Obtener saldo de billetera
-      try {
-        const { data: perfilCond } = await supabase
-          .from("conductores_perfil")
-          .select("saldo_billetera")
-          .eq("usuario_id", userId)
-          .maybeSingle();
-
-        if (perfilCond?.saldo_billetera != null) {
-          setSaldoBilletera(Number(perfilCond.saldo_billetera));
-        }
-      } catch {
-        setSaldoBilletera(0);
+      const lista = [];
+      const pagina = 250;
+      for (let desde = 0; ; desde += pagina) {
+        const { data, error: errorViajes } = await consulta()
+          .gte("creado_en", inicio.toISOString())
+          .lte("creado_en", ahora.toISOString())
+          .range(desde, desde + pagina - 1);
+        if (errorViajes) throw errorViajes;
+        lista.push(...data);
+        if (data.length < pagina) break;
       }
 
-      const lista = viajes || [];
-
-      const ahora = new Date();
-      const inicioHoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
-
-      // Lunes de la semana actual
-      const diaSemanaActual = (ahora.getDay() + 6) % 7; // 0 = Lunes, 6 = Domingo
-      const inicioSemana = new Date(inicioHoy);
-      inicioSemana.setDate(inicioHoy.getDate() - diaSemanaActual);
-
+      let sumaMes = 0;
+      let comision = 0;
+      let comisionDisponible = true;
+      for (let desde = 0; ; desde += pagina) {
+        const { data, error } = await supabase.from("billetera_movimientos")
+          .select("monto")
+          .eq("conductor_id", userId)
+          .eq("tipo", "comision_viaje")
+          .eq("estado", "completado")
+          .gte("creado_en", inicioMes.toISOString())
+          .lte("creado_en", ahora.toISOString())
+          .order("id")
+          .range(desde, desde + pagina - 1);
+        if (error) {
+          comisionDisponible = false;
+          break;
+        }
+        for (const movimiento of data) comision += Number(movimiento.monto);
+        if (data.length < pagina) break;
+      }
       let sumaSemana = 0;
       let sumaHoy = 0;
       let conteoHoy = 0;
@@ -105,21 +125,23 @@ export default function GananciasConductor() {
 
       const montosPorDia: number[] = [0, 0, 0, 0, 0, 0, 0];
 
-      const formateados: ViajeResumen[] = [];
+      const formateados: ViajeResumen[] = (recientes.data ?? []).map((v) => {
+        const fecha = new Date(v.creado_en);
+        return {
+          id: v.id,
+          origen: v.origen_texto,
+          destino: v.destino_texto,
+          fecha: fecha.toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit" }),
+          hora: fecha.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" }),
+          monto: Number(v.tarifa_final ?? v.tarifa_estimada ?? 0),
+        };
+      });
 
       for (const v of lista) {
         const fechaViaje = new Date(v.creado_en);
         const monto = Number(v.tarifa_final ?? v.tarifa_estimada ?? 0);
-
-        if (formateados.length < 5) {
-          formateados.push({
-            id: v.id,
-            origen: v.origen_texto,
-            destino: v.destino_texto,
-            fecha: fechaViaje.toLocaleDateString("es-PE", { day: "2-digit", month: "2-digit" }),
-            hora: fechaViaje.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" }),
-            monto,
-          });
+        if (fechaViaje >= inicioMes) {
+          sumaMes += monto;
         }
 
         if (fechaViaje >= inicioSemana) {
@@ -136,6 +158,8 @@ export default function GananciasConductor() {
         }
       }
 
+      setTotalMes(sumaMes);
+      setComisionMes(comisionDisponible ? comision : null);
       setTotalSemana(sumaSemana);
       setTotalHoy(sumaHoy);
       setViajesCompletadosHoy(conteoHoy);
@@ -196,40 +220,23 @@ export default function GananciasConductor() {
         ) : (
           <>
             {/* Resumen de la semana */}
-            <View style={styles.tarjeta}>
-              <View style={styles.filaResumen}>
-                <Text style={styles.montoGrande}>
-                  S/ {totalSemana.toFixed(2)}
-                </Text>
-
-                <View style={styles.variacion}>
-                  <Ionicons name="trending-up" size={14} color={c.primario} />
-                  <Text style={styles.variacionTexto}>Esta semana</Text>
-                </View>
-              </View>
-
-              <View style={styles.filaDatos}>
-                <View style={styles.dato}>
-                  <Text style={styles.datoEtiqueta}>Hoy</Text>
-                  <Text style={styles.datoValor}>S/ {totalHoy.toFixed(2)}</Text>
-                </View>
-
-                <View style={styles.dato}>
-                  <Text style={styles.datoEtiqueta}>Viajes hoy</Text>
-                  <Text style={styles.datoValor}>{viajesCompletadosHoy}</Text>
-                </View>
-
-                <View style={styles.dato}>
-                  <Text style={styles.datoEtiqueta}>Promedio/viaje</Text>
-                  <Text style={styles.datoValor}>S/ {promedioPorViaje.toFixed(2)}</Text>
-                </View>
-              </View>
+            <View style={styles.portada}>
+              <Text style={styles.datoEtiqueta}>Ganancias de hoy</Text>
+              <Text style={styles.montoGrande}>S/ {totalHoy.toFixed(2)}</Text>
+              <Text style={styles.datoEtiqueta}>{viajesCompletadosHoy} viajes completados</Text>
             </View>
+            <View style={styles.filaDatos}>
+              <View style={styles.dato}><Text style={styles.datoEtiqueta}>Esta semana</Text>
+                <Text style={styles.datoValor}>S/ {totalSemana.toFixed(2)}</Text></View>
+              <View style={styles.dato}><Text style={styles.datoEtiqueta}>Este mes</Text>
+                <Text style={styles.datoValor}>S/ {totalMes.toFixed(2)}</Text></View>
+            </View>
+            {comisionMes !== null && <Text style={styles.subtituloSeccion}>Comisiones del mes · S/ {comisionMes.toFixed(2)}</Text>}
 
             {/* Gráfico de barras */}
             <View style={styles.tarjeta}>
               <Text style={styles.tituloSeccion}>Esta semana</Text>
-              <Text style={styles.subtituloSeccion}>Ganancias por día (S/)</Text>
+              <Text style={styles.subtituloSeccion}>Por día · Promedio por viaje S/ {promedioPorViaje.toFixed(2)}</Text>
 
               <View style={styles.grafico}>
                 {porDia.map((dia) => {
@@ -264,7 +271,12 @@ export default function GananciasConductor() {
 
             {/* Últimos viajes */}
             <View style={styles.tarjeta}>
-              <Text style={styles.tituloSeccion}>Últimos viajes completados</Text>
+              <View style={styles.filaResumen}>
+                <Text style={styles.tituloSeccion}>Últimos movimientos</Text>
+                <Pressable accessibilityRole="button" onPress={() => router.push("/conductor/cuenta/historial")}>
+                  <Text style={styles.variacionTexto}>Historial</Text>
+                </Pressable>
+              </View>
 
               {ultimosViajes.length === 0 ? (
                 <View style={styles.vacioContenedor}>
@@ -363,14 +375,8 @@ const crearEstilos = (c: ColoresConductor) =>
       fontWeight: "700",
       fontSize: 14,
     },
-    tarjeta: {
-      marginBottom: 16,
-      padding: 18,
-      borderRadius: 18,
-      backgroundColor: c.superficie,
-      borderWidth: 1,
-      borderColor: c.borde,
-    },
+    portada: { padding: 16, gap: 5, backgroundColor: c.primarioSuave, borderRadius: 12 },
+    tarjeta: { marginTop: 22, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borde },
     filaResumen: {
       flexDirection: "row",
       alignItems: "center",
@@ -381,15 +387,6 @@ const crearEstilos = (c: ColoresConductor) =>
       fontWeight: "800",
       color: c.texto,
     },
-    variacion: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-      borderRadius: 10,
-      backgroundColor: c.primarioSuave,
-    },
     variacionTexto: {
       fontSize: 12,
       fontWeight: "700",
@@ -399,8 +396,7 @@ const crearEstilos = (c: ColoresConductor) =>
       flexDirection: "row",
       marginTop: 16,
       paddingTop: 14,
-      borderTopWidth: 1,
-      borderTopColor: c.borde,
+
     },
     dato: {
       flex: 1,
@@ -503,11 +499,9 @@ const crearEstilos = (c: ColoresConductor) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
-      padding: 16,
-      borderRadius: 16,
-      backgroundColor: c.superficie,
-      borderWidth: 1,
-      borderColor: c.borde,
+      paddingVertical: 14,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: c.borde,
       marginBottom: 20,
     },
     saldoTitulo: {

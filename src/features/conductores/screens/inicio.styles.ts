@@ -6,6 +6,7 @@ export const crearEstilos = (c: ColoresConductor) =>
     safeArea: { flex: 1, backgroundColor: c.fondo },
     container: { flex: 1, backgroundColor: c.fondo },
     scrollContent: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 34 },
+    identidad: { flexDirection: "row", alignItems: "center", gap: 10 },
     disponibilidad: {
       borderRadius: 14,
       padding: 12,

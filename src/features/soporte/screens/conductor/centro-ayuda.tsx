@@ -248,10 +248,7 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     alignItems: "center",
     marginHorizontal: 18,
     marginTop: 16,
-    padding: 15,
     gap: 12,
-    borderRadius: 17,
-    backgroundColor: c.primarioSuave,
   },
 
   introIcono: {
@@ -293,10 +290,6 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
   },
 
   temasCard: {
-    borderWidth: 1,
-    borderColor: c.borde,
-    borderRadius: 17,
-    backgroundColor: c.superficie,
     overflow: "hidden",
   },
 
@@ -340,10 +333,6 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
   },
 
   preguntasCard: {
-    borderWidth: 1,
-    borderColor: c.borde,
-    borderRadius: 17,
-    backgroundColor: c.superficie,
     overflow: "hidden",
   },
 
