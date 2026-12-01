@@ -334,6 +334,20 @@ export const conductorService = {
     return data;
   },
 
+  async obtenerCobroPendiente(conductorId: string) {
+    const { data, error } = await supabase
+      .from("viajes")
+      .select("*")
+      .eq("conductor_id", conductorId)
+      .eq("estado", "finalizado")
+      .eq("pago_estado", "pendiente")
+      .order("creado_en", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  },
+
   async finalizarViaje(viajeId: string, _tarifaFinal?: number, _conductorId?: string): Promise<void> {
     const { error } = await supabase.rpc("finalizar_viaje", { p_viaje_id: viajeId });
     if (error) throw error;

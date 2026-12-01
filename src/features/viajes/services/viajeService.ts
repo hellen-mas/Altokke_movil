@@ -198,6 +198,15 @@ export const viajeService = {
     }
   },
 
+  async confirmarPagoViaje(viajeId: string) {
+    if (!viajeId) throw new Error("Se requiere el identificador del viaje.");
+    const { data, error } = await supabase.rpc("confirmar_pago_viaje", {
+      p_viaje_id: viajeId,
+    });
+    if (error) throw new Error(`No se pudo confirmar el pago: ${error.message}`);
+    return data;
+  },
+
   async obtenerDatosViajeParaReporte(viajeId: string) {
     if (!viajeId) return null;
     const { data, error } = await supabase

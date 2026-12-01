@@ -13,6 +13,7 @@ interface Viaje {
   pasajero_id: string;
   conductor_id: string | null;
   estado: string;
+  pago_estado?: "pendiente" | "recibido" | null;
   origen_texto: string;
   destino_texto: string;
 }
@@ -123,6 +124,16 @@ async function obtenerGrupos(
 
   if (evento.type !== "UPDATE" || !anterior) {
     return grupos;
+  }
+
+  if (viaje.pago_estado === "recibido" && anterior.pago_estado !== "recibido") {
+    return [{
+      usuarios: [viaje.pasajero_id],
+      tipo: "pago_recibido",
+      destino: "notificaciones",
+      titulo: "Pago confirmado",
+      mensaje: "El conductor confirmó la recepción del pago de tu viaje.",
+    }];
   }
 
   // Pasajero: viaje aceptado.
@@ -414,7 +425,7 @@ Deno.serve(async (req: Request) => {
           priority: "high",
           channelId: "viajes_v3",
           data: {
-            categoria: "viajes",
+            categoria: grupo.tipo === "pago_recibido" ? "pagos" : "viajes",
             tipo: grupo.tipo,
             destino: grupo.destino,
             viaje_id: evento.record.id,

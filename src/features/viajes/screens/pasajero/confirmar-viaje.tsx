@@ -564,6 +564,15 @@ export default function PantallaConfirmarViaje() {
               })}
             </View>
 
+            {metodoPago !== "efectivo" && (
+              <View style={[styles.avisoRuta, { backgroundColor: colores.campo }]}>
+                <Ionicons name="information-circle-outline" size={18} color={colores.secundario} />
+                <Text style={[styles.opcionDetalle, { color: colores.secundario, flex: 1, lineHeight: 18 }]}>
+                  El pago por {metodoPago === "yape" ? "Yape" : "Plin"} se coordina directamente con el conductor al finalizar el viaje. Verifica el número o QR con él y realiza la transferencia solo cuando corresponda. El conductor confirmará la recepción después de comprobar el abono.
+                </Text>
+              </View>
+            )}
+
             {/* Tarifa */}
             <View
               style={[

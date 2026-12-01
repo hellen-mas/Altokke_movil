@@ -727,6 +727,9 @@ export type Database = {
           paga_con: number | null
           vuelto_estimado: number | null
           tipo_servicio: string
+          pago_estado: "pendiente" | "recibido" | null
+          pago_confirmado_en: string | null
+          pago_confirmado_por: string | null
         }
         Insert: {
           aceptado_en?: string | null
@@ -752,6 +755,9 @@ export type Database = {
           paga_con?: number | null
           vuelto_estimado?: number | null
           tipo_servicio?: string
+          pago_estado?: "pendiente" | "recibido" | null
+          pago_confirmado_en?: string | null
+          pago_confirmado_por?: string | null
         }
         Update: {
           aceptado_en?: string | null
@@ -777,6 +783,9 @@ export type Database = {
           paga_con?: number | null
           vuelto_estimado?: number | null
           tipo_servicio?: string
+          pago_estado?: "pendiente" | "recibido" | null
+          pago_confirmado_en?: string | null
+          pago_confirmado_por?: string | null
         }
         Relationships: [
           {
@@ -886,6 +895,7 @@ export type Database = {
       }
       aceptar_viaje: { Args: { p_viaje_id: string }; Returns: undefined }
       finalizar_viaje: { Args: { p_viaje_id: string }; Returns: undefined }
+      confirmar_pago_viaje: { Args: { p_viaje_id: string }; Returns: Json }
       eliminar_mi_cuenta: {
         Args: Record<PropertyKey, never>
         Returns: undefined
