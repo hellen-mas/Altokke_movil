@@ -36,8 +36,7 @@ export function TarjetaConductor({ conductor }: Props) {
   }
 
   const viajes = conductor.viajes ?? 0;
-  const vehiculo = conductor.vehiculo ?? "Mototaxi";
-  const placa = conductor.placa ?? "Sin placa";
+  const { vehiculo, placa } = conductor;
   
   //Conductor nuevo, sin viajes o aún sin promedio de calificacion
   const sinCalificaciones = viajes === 0 || conductor.calificacion == null;
@@ -93,9 +92,9 @@ export function TarjetaConductor({ conductor }: Props) {
       <View style={styles.vehiculo}>
         <IconoMototaxi size={30} color={colores.exitoTexto} />
         <Text style={[styles.vehiculoTitulo, { color: colores.texto }]}>
-          {vehiculo}
+          {vehiculo ?? "Vehículo no disponible"}
         </Text>
-        <Text
+        {placa && <Text
           style={[
             styles.vehiculoPlaca,
             {
@@ -106,7 +105,7 @@ export function TarjetaConductor({ conductor }: Props) {
           ]}
         >
           {placa}
-        </Text>
+        </Text>}
         {conductor.color && (
           <Text style={[styles.vehiculoColor, { color: colores.secundario }]} numberOfLines={1}>
             {conductor.color}

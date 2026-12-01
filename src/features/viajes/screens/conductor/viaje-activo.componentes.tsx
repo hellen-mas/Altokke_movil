@@ -281,7 +281,6 @@ export function CabeceraYMapaViajeConductor({
         <View style={styles.sosSuperpuesto}>
           <BotonSosEmergencia
             viajeId={viajeId}
-            coordenadasActuales={{ lat: origen.latitude, lng: origen.longitude }}
           />
         </View>
       </View>

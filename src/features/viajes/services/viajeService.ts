@@ -198,6 +198,25 @@ export const viajeService = {
     }
   },
 
+  async obtenerDatosViajeParaReporte(viajeId: string) {
+    if (!viajeId) return null;
+    const { data, error } = await supabase
+      .from("viajes")
+      .select("id, creado_en, origen_texto, destino_texto, tarifa_final, tarifa_estimada, estado")
+      .eq("id", viajeId)
+      .maybeSingle();
+    if (error) throw new Error(`No se pudo recuperar el viaje: ${error.message}`);
+    if (!data) return null;
+    return {
+      id: data.id,
+      fecha: new Date(data.creado_en),
+      origen: data.origen_texto,
+      destino: data.destino_texto,
+      tarifa: Number(data.tarifa_final ?? data.tarifa_estimada ?? 0),
+      estado: data.estado,
+    };
+  },
+
   async obtenerViajesParaNotificaciones(pasajeroId: string) {
     if (!pasajeroId) throw new Error("Se requiere el ID del pasajero.");
     const { data, error } = await supabase
