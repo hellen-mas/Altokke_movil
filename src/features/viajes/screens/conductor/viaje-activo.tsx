@@ -43,7 +43,7 @@ export default function ViajeActivoConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const { userId } = useAuth();
   const [viaje, setViaje] = useState<ViajeConductor | null>(null);
-  const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null } | null>(null);
+  const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null; foto: string | null } | null>(null);
   const [cargandoViaje, setCargandoViaje] = useState(true);
   const [avanzando, setAvanzando] = useState(false);
   const [modalCancelarVisible, setModalCancelarVisible] = useState(false);
@@ -91,7 +91,7 @@ export default function ViajeActivoConductor() {
     if (!viajeId) return;
     let activo = true;
     void conductorService.obtenerPasajeroViaje(viajeId).then((pasajero) => {
-      if (activo) setPasajeroCargado({ viajeId, nombre: pasajero?.nombreCompleto || null });
+      if (activo) setPasajeroCargado({ viajeId, nombre: pasajero?.nombreCompleto || null, foto: pasajero?.fotoUrl ?? null });
     });
     return () => {
       activo = false;
@@ -398,6 +398,7 @@ export default function ViajeActivoConductor() {
         viajeId={viaje.id}
         usuarioActualId={userId}
         rolUsuario="conductor"
+        fotoParticipante={pasajeroCargado?.viajeId === viaje.id ? pasajeroCargado.foto : null}
       />
     </View>
   );

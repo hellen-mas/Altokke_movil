@@ -56,7 +56,6 @@ export const comunicacionViajeService = {
           remitente_id: remitenteId,
           contenido: textoLimpio,
           tipo: "texto",
-          leido: false,
         })
         .select()
         .single();
@@ -97,7 +96,6 @@ export const comunicacionViajeService = {
           remitente_id: remitenteId,
           contenido: textoPreset,
           tipo: "quick_reply",
-          leido: false,
         })
         .select()
         .single();
@@ -163,7 +161,6 @@ export const comunicacionViajeService = {
           tipo: "audio",
           audio_url: signedData.signedUrl,
           duracion_segundos: Math.min(Math.max(1, Math.round(duracionSegundos)), 30),
-          leido: false,
         })
         .select()
         .single();

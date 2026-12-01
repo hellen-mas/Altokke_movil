@@ -316,6 +316,7 @@ export default function PantallaViajeActivo() {
         viajeId={viajeActivoId}
         usuarioActualId={userId}
         rolUsuario="pasajero"
+        fotoParticipante={conductor?.foto}
       />
 
       {/* MODAL DE CANCELACIÓN */}

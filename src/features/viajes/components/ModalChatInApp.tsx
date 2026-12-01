@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   FlatList,
   KeyboardAvoidingView,
   Modal,
@@ -24,6 +25,7 @@ export interface ModalChatInAppProps {
   viajeId: string | null;
   usuarioActualId: string | null;
   rolUsuario: "conductor" | "pasajero";
+  fotoParticipante?: string | null;
 }
 
 export function ModalChatInApp({
@@ -32,11 +34,13 @@ export function ModalChatInApp({
   viajeId,
   usuarioActualId,
   rolUsuario,
+  fotoParticipante,
 }: ModalChatInAppProps) {
   const { colores } = useAltokkeTheme();
   const insets = useSafeAreaInsets();
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [errorEnvio, setErrorEnvio] = useState(false);
 
   const {
     mensajes,
@@ -51,6 +55,8 @@ export function ModalChatInApp({
     rolUsuario,
   });
 
+  const mensajesRecientes = useMemo(() => [...mensajes].reverse(), [mensajes]);
+
   useEffect(() => {
     if (visible) {
       marcarComoLeidos();
@@ -60,10 +66,12 @@ export function ModalChatInApp({
   const handleEnviar = async () => {
     if (!texto.trim() || enviando) return;
     const contenido = texto.trim();
-    setTexto("");
+    setErrorEnvio(false);
     setEnviando(true);
     try {
-      await enviarTexto(contenido);
+      const enviado = await enviarTexto(contenido);
+      if (enviado) setTexto((actual) => actual.trim() === contenido ? "" : actual);
+      else setErrorEnvio(true);
     } finally {
       setEnviando(false);
     }
@@ -73,7 +81,8 @@ export function ModalChatInApp({
     if (enviando) return;
     setEnviando(true);
     try {
-      await enviarQuickReply(item);
+      setErrorEnvio(false);
+      if (!(await enviarQuickReply(item))) setErrorEnvio(true);
     } finally {
       setEnviando(false);
     }
@@ -91,7 +100,7 @@ export function ModalChatInApp({
           styles.contenedor,
           { backgroundColor: colores.fondo, paddingTop: insets.top },
         ]}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         {/* Cabecera */}
         <View
@@ -142,7 +151,9 @@ export function ModalChatInApp({
           </View>
         ) : (
           <FlatList
-            data={mensajes}
+            data={mensajesRecientes}
+            inverted
+            keyboardShouldPersistTaps="handled"
             keyExtractor={(m) => m.id}
             contentContainerStyle={styles.listaMensajes}
             showsVerticalScrollIndicator={false}
@@ -160,6 +171,9 @@ export function ModalChatInApp({
                     esMio ? styles.burbujaMiaContenedor : styles.burbujaOtroContenedor,
                   ]}
                 >
+                  {!esMio && fotoParticipante ? (
+                    <Image source={{ uri: fotoParticipante }} style={styles.avatar} />
+                  ) : null}
                   <View
                     style={[
                       styles.burbuja,
@@ -201,6 +215,7 @@ export function ModalChatInApp({
         <View style={styles.zonaQuickReplies}>
           <FlatList
             horizontal
+            keyboardShouldPersistTaps="handled"
             showsHorizontalScrollIndicator={false}
             data={quickRepliesDisponibles}
             keyExtractor={(q) => q.id}
@@ -224,6 +239,12 @@ export function ModalChatInApp({
             )}
           />
         </View>
+
+        {errorEnvio && (
+          <Text accessibilityRole="alert" style={{ color: colores.texto, paddingHorizontal: 16 }}>
+            No se pudo enviar el mensaje. Inténtalo de nuevo.
+          </Text>
+        )}
 
         {/* Input para escribir */}
         <View
@@ -328,6 +349,7 @@ const styles = StyleSheet.create({
   burbujaOtroContenedor: {
     justifyContent: "flex-start",
   },
+  avatar: { width: 30, height: 30, borderRadius: 15, marginRight: 8 },
   burbuja: {
     maxWidth: "80%",
     paddingHorizontal: 14,
