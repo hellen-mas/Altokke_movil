@@ -17,6 +17,7 @@ import { obtenerConectividad } from "@/shared/hooks/useNetworkStatus";
 import { AppState, Platform, StatusBar } from "react-native";
 import "@/features/notificaciones/services/configuracionNotificaciones";
 import { useSincronizarTokenPush } from "@/features/notificaciones/hooks/useSincronizarTokenPush";
+import { useNotificacionesStore } from "@/features/notificaciones/store/notificacionesStore";
 import { useNotificacionesPush } from "@/features/notificaciones/hooks/useNotificacionesPush";
 
 onlineManager.setEventListener((setOnline) =>
@@ -65,6 +66,7 @@ export default function TabLayout() {
     return useAuthStore.subscribe((estado, anterior) => {
       if (anterior.userId && estado.userId !== anterior.userId) {
         queryClient.clear();
+        useNotificacionesStore.getState().limpiarNotificaciones();
       }
     });
   }, []);

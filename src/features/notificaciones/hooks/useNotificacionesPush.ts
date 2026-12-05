@@ -1,6 +1,6 @@
 
 import { useEffect } from "react";
-import { router } from "expo-router";
+import { router, useRootNavigationState } from "expo-router";
 import * as Notifications from "expo-notifications";
 
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
@@ -10,17 +10,21 @@ import {
 } from "@/features/notificaciones/services/pushTokenService";
 
 import {
-  obtenerRutaNotificacion,
+  obtenerIdViajeNotificacion, obtenerRutaNotificacion,
 } from "@/features/notificaciones/services/navegacionNotificaciones";
+
+import { viajeService } from "@/features/viajes/services/viajeService";
+import { conductorService } from "@/features/conductores/services/conductorService";
 
 const respuestasProcesadas = new Set<string>();
 
 export function useNotificacionesPush() {
-  const { userId, userRole, isAuthenticated } = useAuth();
+  const { userId, userRole, isAuthenticated, isLoading } = useAuth();
+  const navegacionLista = Boolean(useRootNavigationState()?.key);
 
   useEffect(() => {
     if (
-      !isAuthenticated ||
+      isLoading || !navegacionLista || !isAuthenticated ||
       !userId ||
       (userRole !== "conductor" && userRole !== "pasajero")
     ) {
@@ -29,63 +33,50 @@ export function useNotificacionesPush() {
 
     let activo = true;
 
-    // Registrar el dispositivo del conductor.
-    void registrarTokenPush(userId).catch((error) => {
-      console.warn(
-        "No se pudo registrar el dispositivo para notificaciones:",
-        error
-      );
+    void registrarTokenPush(userId).catch(() => {
+      console.warn("No se pudo registrar el dispositivo para notificaciones.");
     });
 
-    // Procesar una respuesta de notificación.
-    const procesarRespuesta = (
-      respuesta: Notifications.NotificationResponse
-    ) => {
-      if (!activo) return;
-
-      const identificador =
-        respuesta.notification.request.identifier;
-
-      if (respuestasProcesadas.has(identificador)) {
-        return;
-      }
-
-      const datos =
-        respuesta.notification.request.content.data;
-
-      const ruta = obtenerRutaNotificacion(datos, userRole);
-
-      // Ignoramos notificaciones que no pertenecen
-      // a nuestro contrato de navegación.
-      if (!ruta) return;
-
-      respuestasProcesadas.add(identificador);
-
-      // Evitamos que el conjunto crezca indefinidamente.
-      if (respuestasProcesadas.size > 100) {
-        const primerId =
-          respuestasProcesadas.values().next().value;
-
-        if (primerId) {
-          respuestasProcesadas.delete(primerId);
+    const pendientes = new Set<string>();
+    const procesarRespuesta = async (respuesta: Notifications.NotificationResponse) => {
+      const { identifier, content } = respuesta.notification.request;
+      if (!activo || pendientes.has(identifier) || respuestasProcesadas.has(identifier)) return;
+      pendientes.add(identifier);
+      try {
+        let viajeActivoId: string | undefined;
+        if (obtenerIdViajeNotificacion(content.data)) {
+          try {
+            const viaje = userRole === "conductor"
+              ? await conductorService.obtenerViajeActivoConductor(userId)
+              : await viajeService.obtenerViajeActivoPasajero(userId);
+            viajeActivoId = viaje?.id;
+          } catch {
+            // La resolución cae en una pantalla segura cuando no se confirma el viaje.
+          }
         }
+        if (!activo) return;
+        const ruta = obtenerRutaNotificacion(content.data, userRole, viajeActivoId);
+        if (ruta) router.push(ruta);
+        respuestasProcesadas.add(identifier);
+        if (respuestasProcesadas.size > 100) {
+          const primero = respuestasProcesadas.values().next().value;
+          if (primero) respuestasProcesadas.delete(primero);
+        }
+        const ultima = await Notifications.getLastNotificationResponseAsync();
+        if (activo && ultima?.notification.request.identifier === identifier) {
+          await Notifications.clearLastNotificationResponseAsync();
+        }
+      } catch {
+        console.warn("No se pudo abrir la notificación.");
+      } finally {
+        pendientes.delete(identifier);
       }
-
-      router.push(ruta as never);
-
-      void Notifications.clearLastNotificationResponseAsync()
-        .catch((error) => {
-          console.warn(
-            "No se pudo limpiar la última respuesta push:",
-            error
-          );
-        });
     };
 
     // Detectar cuando el usuario pulsa una notificación.
     const respuestaSub =
       Notifications.addNotificationResponseReceivedListener(
-        procesarRespuesta
+        (respuesta) => { void procesarRespuesta(respuesta); }
       );
 
     // Recuperar la notificación que abrió la aplicación.
@@ -93,7 +84,7 @@ export function useNotificacionesPush() {
       .then((respuesta) => {
         if (!activo || !respuesta) return;
 
-        procesarRespuesta(respuesta);
+        return procesarRespuesta(respuesta);
       })
       .catch((error) => {
         console.warn(
@@ -106,5 +97,5 @@ export function useNotificacionesPush() {
       activo = false;
       respuestaSub.remove();
     };
-  }, [isAuthenticated, userRole, userId]);
+  }, [isAuthenticated, isLoading, navegacionLista, userRole, userId]);
 }
