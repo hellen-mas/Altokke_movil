@@ -17,11 +17,6 @@ export interface InfoFotoSeleccionada {
  * Selector y optimizador de foto de perfil (1:1, 400x400 JPEG, calidad 70%)
  */
 export async function seleccionarFotoGaleria(): Promise<InfoFotoSeleccionada | null> {
-  const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!permiso.granted) {
-    throw new Error("Se requiere permiso para acceder a la galería de fotos.");
-  }
-
   const resultado = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
     allowsEditing: true,
