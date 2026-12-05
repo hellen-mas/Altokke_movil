@@ -25,6 +25,7 @@ function aRadianes(grados: number) {
 
 // Distancia en línea recta entre dos puntos (ley esferica de los cosenos)
 export function distanciaKm(a: PuntoMapa, b: PuntoMapa) {
+  if (a.latitude === b.latitude && a.longitude === b.longitude) return 0;
   const latA = aRadianes(a.latitude);
   const latB = aRadianes(b.latitude);
 

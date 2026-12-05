@@ -5,7 +5,7 @@ import MapView, { Marker, Polyline } from "react-native-maps";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { IconoMototaxi } from "./IconoMototaxi";
-import type { MapaBaseProps } from "@/features/viajes/types/tiposMapa";
+import type { MapaBaseProps, PuntoMapa } from "@/features/viajes/types/tiposMapa";
 
 const ZOOM_INICIAL = 0.012;
 const RELLENO_AJUSTE = { top: 70, right: 60, bottom: 70, left: 60 };
@@ -26,6 +26,8 @@ export function MapaGoogle({
   const { colores } = useAltokkeTheme();
   const mapaRef = useRef<MapView>(null);
   const onErrorRef = useRef(onError);
+  const ultimoEncuadre = useRef<PuntoMapa[]>([]);
+  const encuadreManual = useRef(false);
   const [mapaListo, setMapaListo] = useState(false);
   const [mapaCargado, setMapaCargado] = useState(false);
   const posicionPasajero = ubicacionActual ?? origen ?? centro;
@@ -55,15 +57,26 @@ export function MapaGoogle({
 
   // Cuando hay origen y destino, se encuadra la ruta completa
   useEffect(() => {
-    if (!mapaListo || !origen || !destino) return;
+    if (!origen || !destino) {
+      ultimoEncuadre.current = [];
+      return;
+    }
+    if (!mapaListo || encuadreManual.current) return;
+    const puntos = [origen, ...(ruta ?? []), destino];
+    const anterior = ultimoEncuadre.current;
+    if (puntos.length === anterior.length && puntos.every((punto, i) =>
+      punto.latitude === anterior[i].latitude && punto.longitude === anterior[i].longitude
+    )) return;
+    ultimoEncuadre.current = puntos;
 
-    mapaRef.current?.fitToCoordinates([origen, destino], {
+    mapaRef.current?.fitToCoordinates(puntos, {
       edgePadding: RELLENO_AJUSTE,
       animated: true,
     });
-  }, [mapaListo, origen, destino]);
+  }, [mapaListo, origen, destino, ruta]);
 
   const centrarEnPasajero = () => {
+    encuadreManual.current = false;
     mapaRef.current?.animateToRegion(
       {
         ...posicionPasajero,
@@ -96,6 +109,7 @@ export function MapaGoogle({
         }}
         // Sube el logo del mapa y centra el contenido en la parte que sí se ve
         mapPadding={{ top: 0, left: 0, right: 0, bottom: margenMapa }}
+        onPanDrag={() => { encuadreManual.current = true; }}
         scrollEnabled={interactivo}
         zoomEnabled={interactivo}
         rotateEnabled={false}
