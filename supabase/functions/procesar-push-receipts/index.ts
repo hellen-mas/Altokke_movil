@@ -1,11 +1,19 @@
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+/// <reference path="../deno.d.ts" />
+import { createClient } from "@supabase/supabase-js";
+import { partirEnLotes } from "../_shared/seguridad.ts";
+import { autorizarCronPush } from "./pushAuth.ts";
 
 interface ReciboPendiente {
   id: string;
   ticket_id: string;
-  usuario_id: string;
-  push_token_id: string | null;
+}
+
+interface ResultadoRecibo {
+  id: string;
+  estado: "ok" | "error";
+  codigo_error?: string;
+  mensaje_error?: string;
 }
 
 interface ExpoPushReceipt {
@@ -19,12 +27,43 @@ interface ExpoPushReceipt {
 const EXPO_RECEIPTS_URL =
   "https://exp.host/--/api/v2/push/getReceipts";
 
-const TAMANO_LOTE = 1000;
 const ANTIGUEDAD_MINIMA_MS = 15 * 60 * 1000;
 const ANTIGUEDAD_MAXIMA_MS = 24 * 60 * 60 * 1000;
 
 const responder = (data: unknown, status = 200) =>
   Response.json(data, { status });
+
+async function consultarLoteExpo(
+  lote: ReciboPendiente[],
+  headers: Record<string, string>,
+): Promise<Record<string, ExpoPushReceipt>> {
+  const respuesta = await fetch(EXPO_RECEIPTS_URL, {
+    method: "POST",
+    signal: AbortSignal.timeout(15000),
+    headers,
+    body: JSON.stringify({ ids: lote.map((r) => r.ticket_id) }),
+  });
+
+  if (!respuesta.ok) {
+    throw new Error(`Error consultando Expo Receipts: HTTP ${respuesta.status}`);
+  }
+
+  let resultado: { data?: unknown; errors?: unknown } | null;
+  try {
+    resultado = await respuesta.json();
+  } catch {
+    throw new Error("Expo Receipts devolvió una respuesta JSON inválida.");
+  }
+
+  if (resultado?.errors) {
+    console.warn("[PUSH-RECEIPTS] Expo reportó errores parciales.");
+  }
+
+  if (!resultado?.data || typeof resultado.data !== "object" || Array.isArray(resultado.data)) {
+    throw new Error("Expo no devolvió los recibos esperados.");
+  }
+  return resultado.data as Record<string, ExpoPushReceipt>;
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
@@ -32,20 +71,19 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    // 1. Validar acceso exclusivo del backend.
+    // 1. Validar acceso exclusivo del backend (cron vía x-webhook-secret o service_role vigente).
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const serviceRoleKey = Deno.env.get(
-      "SUPABASE_SERVICE_ROLE_KEY"
-    );
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const webhookSecret = Deno.env.get("APPROVAL_WEBHOOK_SECRET");
 
     if (!supabaseUrl || !serviceRoleKey) {
       throw new Error("Faltan las credenciales de Supabase.");
     }
+    if (!webhookSecret) {
+      console.warn("[PUSH-RECEIPTS] APPROVAL_WEBHOOK_SECRET no configurado; solo se aceptará SUPABASE_SERVICE_ROLE_KEY vigente.");
+    }
 
-    if (
-      req.headers.get("Authorization") !==
-      `Bearer ${serviceRoleKey}`
-    ) {
+    if (!(await autorizarCronPush(req, serviceRoleKey, webhookSecret))) {
       return responder({ error: "No autorizado" }, 401);
     }
 
@@ -65,64 +103,16 @@ Deno.serve(async (req: Request) => {
       ahora - ANTIGUEDAD_MAXIMA_MS
     ).toISOString();
 
-    // 3. Marcar recibos que superaron las 24 horas.
-    const { data: vencidos, error: errorVencidos } =
-      await supabaseAdmin
-        .from("push_receipts")
-        .select("id")
-        .eq("estado", "pendiente")
-        .lt("creado_en", fechaVencimiento)
-        .limit(TAMANO_LOTE);
-
-    if (errorVencidos) {
-      throw new Error(
-        `Error consultando recibos vencidos: ${errorVencidos.message}`
-      );
+    const { data: lote, error: errorLote } = await supabaseAdmin.rpc("preparar_recibos_push", {
+      p_fecha_disponible: fechaDisponible,
+      p_fecha_vencimiento: fechaVencimiento,
+    });
+    if (errorLote || !Array.isArray(lote?.pendientes)) {
+      throw new Error(errorLote?.message ?? "El lote de recibos es inválido.");
     }
 
-    let recibosVencidos = 0;
-
-    if (vencidos && vencidos.length > 0) {
-      const { error } = await supabaseAdmin
-        .from("push_receipts")
-        .update({
-          estado: "error",
-          codigo_error: "ReceiptExpired",
-          mensaje_error:
-            "El recibo no pudo consultarse dentro del periodo de disponibilidad de Expo.",
-          consultado_en: new Date().toISOString(),
-        })
-        .in("id", vencidos.map((r) => r.id));
-
-      if (error) {
-        throw new Error(
-          `Error actualizando recibos vencidos: ${error.message}`
-        );
-      }
-
-      recibosVencidos = vencidos.length;
-    }
-
-    // 4. Obtener recibos pendientes que ya pueden consultarse.
-    const { data: pendientes, error: errorPendientes } =
-      await supabaseAdmin
-        .from("push_receipts")
-        .select(
-          "id, ticket_id, usuario_id, push_token_id"
-        )
-        .eq("estado", "pendiente")
-        .lte("creado_en", fechaDisponible)
-        .gte("creado_en", fechaVencimiento)
-        .order("creado_en", { ascending: true })
-        .limit(TAMANO_LOTE);
-
-    if (errorPendientes) {
-      throw new Error(
-        `Error consultando recibos pendientes: ${errorPendientes.message}`
-      );
-    }
-
-    const recibos = (pendientes ?? []) as ReciboPendiente[];
+    const recibos: ReciboPendiente[] = lote.pendientes;
+    const recibosVencidos = lote.vencidos;
 
     if (recibos.length === 0) {
       return responder({
@@ -145,144 +135,53 @@ Deno.serve(async (req: Request) => {
       headers.Authorization = `Bearer ${expoAccessToken}`;
     }
 
-    let actualizados = 0;
-    let errores = 0;
+    const datosExpo = await consultarLoteExpo(recibos, headers);
+    const resultados: ResultadoRecibo[] = [];
     let sinRecibo = 0;
 
-    const tokensInvalidos = new Set<string>();
-
-    // 6. Consultar los recibos por lotes.
-    for (
-      let inicio = 0;
-      inicio < recibos.length;
-      inicio += TAMANO_LOTE
-    ) {
-      const lote = recibos.slice(
-        inicio,
-        inicio + TAMANO_LOTE
-      );
-
-      const respuesta = await fetch(EXPO_RECEIPTS_URL, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          ids: lote.map((r) => r.ticket_id),
-        }),
-      });
-
-      if (!respuesta.ok) {
-        const detalle = await respuesta.text();
-
-        throw new Error(
-          `Error consultando Expo Receipts: HTTP ${respuesta.status}: ${detalle.slice(0, 500)}`
-        );
-      }
-
-      const resultado = await respuesta.json() as {
-        data?: Record<string, ExpoPushReceipt>;
-      };
-
-      if (!resultado.data) {
-        throw new Error(
-          "Expo no devolvió los recibos esperados."
-        );
-      }
-
-      // 7. Procesar cada respuesta.
-      const actualizaciones: PromiseLike<unknown>[] = [];
-
-      for (const registro of lote) {
-        const recibo = resultado.data[registro.ticket_id];
-
-        // Expo todavía no tiene disponible el recibo.
-        if (!recibo) {
-          sinRecibo++;
-          continue;
-        }
-
-        if (recibo.status === "ok") {
-          actualizaciones.push(
-            supabaseAdmin
-              .from("push_receipts")
-              .update({
-                estado: "ok",
-                codigo_error: null,
-                mensaje_error: null,
-                consultado_en: new Date().toISOString(),
-              })
-              .eq("id", registro.id)
-          );
-
-          actualizados++;
-          continue;
-        }
-
-        const codigoError =
-          recibo.details?.error ?? "UnknownError";
-
-        actualizaciones.push(
-          supabaseAdmin
-            .from("push_receipts")
-            .update({
-              estado: "error",
-              codigo_error: codigoError,
-              mensaje_error:
-                recibo.message ?? "Error de entrega informado por Expo.",
-              consultado_en: new Date().toISOString(),
-            })
-            .eq("id", registro.id)
-        );
-
-        errores++;
-
-        if (
-          codigoError === "DeviceNotRegistered" &&
-          registro.push_token_id
-        ) {
-          tokensInvalidos.add(registro.push_token_id);
-        }
-      }
-
-      // 8. Ejecutar actualizaciones en grupos pequeños.
-      for (
-        let i = 0;
-        i < actualizaciones.length;
-        i += 50
-      ) {
-        const resultados = await Promise.all(
-          actualizaciones.slice(i, i + 50)
-        );
-
-        for (const resultado of resultados) {
-          const operacion = resultado as {
-            error?: { message: string } | null;
-          };
-
-          if (operacion.error) {
-            throw new Error(
-              `Error actualizando un recibo: ${operacion.error.message}`
-            );
-          }
-        }
+    for (const registro of recibos) {
+      const recibo = datosExpo[registro.ticket_id];
+      if (recibo?.status === "ok") {
+        resultados.push({ id: registro.id, estado: "ok" });
+      } else if (recibo?.status === "error") {
+        resultados.push({
+          id: registro.id,
+          estado: "error",
+          codigo_error: typeof recibo.details?.error === "string" ? recibo.details.error : "UnknownError",
+          mensaje_error: typeof recibo.message === "string" ? recibo.message : "Error de entrega informado por Expo.",
+        });
+      } else {
+        sinRecibo++;
       }
     }
 
-    // 9. Eliminar dispositivos definitivamente inválidos.
-    let tokensEliminados = 0;
+    let actualizados = 0;
+    let errores = 0;
+    let idsInvalidos: string[] = [];
+    if (resultados.length) {
+      const { data, error } = await supabaseAdmin.rpc("aplicar_resultados_recibos_push", {
+        p_resultados: resultados,
+      });
+      if (error || !Array.isArray(data?.tokens_invalidos)) {
+        throw new Error(error?.message ?? "El resultado del lote de recibos es inválido.");
+      }
+      actualizados = data.actualizados;
+      errores = data.errores;
+      idsInvalidos = data.tokens_invalidos;
+    }
 
-    for (const tokenId of tokensInvalidos) {
+    // Mantener el retiro de dispositivos inválidos en bloques acotados.
+    let tokensEliminados = 0;
+    for (const chunkTokens of partirEnLotes(idsInvalidos, 100)) {
       const { error } = await supabaseAdmin
         .from("push_tokens")
         .delete()
-        .eq("id", tokenId);
+        .in("id", chunkTokens);
 
       if (error) {
-        console.warn(
-          "No se pudo eliminar un dispositivo inválido:",
-          error.message
-        );
+        console.warn("No se pudo eliminar dispositivos inválidos:", error.message);
       } else {
-        tokensEliminados++;
+        tokensEliminados += chunkTokens.length;
       }
     }
 
@@ -303,10 +202,6 @@ Deno.serve(async (req: Request) => {
       error
     );
 
-    return responder({
-      error: error instanceof Error
-        ? error.message
-        : "Error interno del servidor",
-    }, 500);
+    return responder({ error: "Error interno al procesar recibos push." }, 500);
   }
 });

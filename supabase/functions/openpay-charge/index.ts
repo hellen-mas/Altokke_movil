@@ -2,13 +2,14 @@
 /// <reference path="../deno.d.ts" />
 import { createClient } from "@supabase/supabase-js";
 import {
-  consultarCargoOpenpay,
   corsHeaders,
+  montosIgualesCentavos,
+  resolverBaseOpenpay,
+  resolverCargoOpenpay,
   responder,
+  utf8ABase64,
   validarCamposPayload,
   verificarConductorAutorizado,
-  type OpenpayCharge,
-  type OpenpayError,
   type Payload,
 } from "./helpers.ts";
 
@@ -131,18 +132,24 @@ Deno.serve(async (req: Request) => {
 
     if (intentoError || !intento?.ok) {
       console.error("[OPENPAY] Error registrando intento:", intentoError?.message);
+      const esConflicto = intentoError?.message?.toLowerCase().includes("otra operación") ?? false;
 
       return responder({
         ok: false,
-        error: "No se pudo registrar el intento de recarga.",
-      }, 500);
+        error: esConflicto
+          ? "La orden ya pertenece a otra operación."
+          : "No se pudo registrar el intento de recarga.",
+      }, esConflicto ? 409 : 500);
     }
 
-    // 5. Configurar autenticación Basic.
-    const baseUrl =
-      `https://sandbox-api.openpay.pe/v1/${merchantId}`;
+    // 5. Configurar autenticación Basic y URL según entorno.
+    const openpayBase = resolverBaseOpenpay(
+      Deno.env.get("OPENPAY_API_URL"),
+      Deno.env.get("OPENPAY_SANDBOX"),
+    );
+    const baseUrl = `${openpayBase}/${merchantId}`;
 
-    const authBasic = `Basic ${btoa(`${privateKey}:`)}`;
+    const authBasic = `Basic ${utf8ABase64(`${privateKey}:`)}`;
 
     const headers = {
       Authorization: authBasic,
@@ -150,159 +157,36 @@ Deno.serve(async (req: Request) => {
       "X-Forwarded-For": deviceIp,
     };
 
-    const consultarCargo = () => consultarCargoOpenpay(baseUrl, order_id, headers);
+    const resolucion = await resolverCargoOpenpay({
+      intento,
+      baseUrl,
+      headers,
+      token_id,
+      amount,
+      order_id,
+      device_session_id,
+      customer: {
+        name: usuario.nombre,
+        last_name: usuario.apellidos,
+        phone_number: telefono,
+        email: user.email,
+      },
+      supabaseAdmin,
+      userId: user.id,
+    });
 
-    let cargo: OpenpayCharge | null = null;
-
-    // Si la orden ya existe, jamás volvemos a enviar otro cargo
-    // sin comprobar primero su estado en Openpay.
-    if (intento.duplicada === true) {
-      if (intento.estado === "completado") {
-        return responder({
-          ok: true,
-          estado: "completado",
-          duplicada: true,
-          mensaje: "Esta recarga ya fue acreditada.",
-        });
-      }
-
-      if (intento.estado === "fallido") {
-        return responder({
-          ok: false,
-          estado: "fallido",
-          error: "Este intento de recarga ya fue rechazado.",
-        }, 402);
-      }
-
-      try {
-        cargo = await consultarCargo();
-      } catch {
-        return responder({
-          ok: true,
-          estado: "pendiente",
-          mensaje: "No se pudo verificar todavía el cargo anterior.",
-        });
-      }
-
-      if (!cargo) {
-        return responder({
-          ok: true,
-          estado: "pendiente",
-          mensaje: "La orden sigue pendiente de conciliación. No repitas el pago.",
-        });
-      }
-    } else {
-      // 6. Procesar el cargo en Openpay.
-      try {
-        const chargeResponse = await fetch(`${baseUrl}/charges`, { method: "POST", signal: AbortSignal.timeout(10000), headers, body: JSON.stringify({
-          source_id: token_id,
-          method: "card",
-          amount: Number(amount.toFixed(2)),
-          currency: "PEN",
-          description: "Recarga de billetera ALTOKKE",
-          order_id,
-          device_session_id,
-          customer: {
-            name: usuario.nombre,
-            last_name: usuario.apellidos,
-            phone_number: telefono,
-            email: user.email,
-          },
-        }) });
-
-        const chargeData: unknown = await chargeResponse.json();
-
-        if (chargeResponse.ok) {
-          cargo = chargeData as OpenpayCharge;
-        } else {
-          const errorData = chargeData as OpenpayError;
-
-          // Consultar si Openpay llegó a registrar la orden.
-          cargo = await consultarCargo();
-
-          if (!cargo) {
-            // No marcar como fallido cuando el resultado puede
-            // ser desconocido o requerir reintento técnico.
-            if (
-              chargeResponse.status >= 500 ||
-              chargeResponse.status === 409 ||
-              chargeResponse.status === 429
-            ) {
-              return responder({
-                ok: true,
-                estado: "pendiente",
-                order_id,
-                mensaje: "No se pudo confirmar el resultado. No repitas el pago.",
-              });
-            }
-
-            const { error: errorAlRegistrarFallo } = await supabaseAdmin.rpc(
-              "fallar_intento_recarga_openpay",
-              {
-                p_conductor_id: user.id,
-                p_order_id: order_id,
-              },
-            );
-            if (errorAlRegistrarFallo) {
-              return responder({
-                ok: true,
-                estado: "pendiente",
-                order_id,
-                mensaje: "La orden sigue pendiente de conciliación.",
-              });
-            }
-
-            return responder({
-              ok: false,
-              estado: "fallido",
-              error:
-                errorData.description ||
-                "Openpay rechazó el pago.",
-              codigo: errorData.error_code,
-            }, 402);
-          }
-        }
-      } catch (networkError) {
-        console.error("[OPENPAY] Error de comunicación:", networkError);
-
-        // Una interrupción no significa que el cargo no se haya realizado.
-        try {
-          cargo = await consultarCargo();
-        } catch {
-          return responder({
-            ok: true,
-            estado: "pendiente",
-            order_id,
-            mensaje: "No se pudo confirmar el resultado. No repitas el pago.",
-          });
-        }
-
-        if (!cargo) {
-          return responder({
-            ok: true,
-            estado: "pendiente",
-            order_id,
-            mensaje: "El cargo requiere conciliación antes de volver a intentar.",
-          });
-        }
-      }
+    if (resolucion.kind === "response") {
+      return resolucion.response;
     }
 
-    if (!cargo) {
-      return responder({
-        ok: true,
-        estado: "pendiente",
-        order_id,
-        mensaje: "La operación todavía no tiene un resultado confirmado.",
-      });
-    }
+    const cargo = resolucion.cargo;
 
     // 7. Verificar la respuesta del proveedor.
-    const estadoCargo = cargo.status?.toLowerCase();
+    const estadoCargo = typeof cargo.status === "string" ? cargo.status.toLowerCase() : undefined;
 
     if (
       cargo.order_id !== order_id ||
-      Number(cargo.amount) !== Number(amount) ||
+      !montosIgualesCentavos(cargo.amount, amount) ||
       cargo.currency !== "PEN" ||
       !cargo.id
     ) {
@@ -320,8 +204,8 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    if (estadoCargo === "failed") {
-      const { error: falloError } = await supabaseAdmin.rpc(
+    if (estadoCargo === "failed" || estadoCargo === "cancelled") {
+      const { data: rechazo, error: falloError } = await supabaseAdmin.rpc(
         "fallar_intento_recarga_openpay",
         {
           p_conductor_id: user.id,
@@ -329,14 +213,18 @@ Deno.serve(async (req: Request) => {
         },
       );
 
-      if (falloError) {
-        console.error("[OPENPAY] Error registrando rechazo:", falloError.message);
+      if (falloError || rechazo?.estado !== "fallido") {
+        console.error("[OPENPAY] Rechazo sin confirmar en la base:", falloError?.message);
+        return responder({
+          ok: true, estado: "pendiente", order_id,
+          mensaje: "La orden sigue pendiente de conciliación.",
+        });
       }
 
       return responder({
         ok: false,
         estado: "fallido",
-        error: cargo.error_message || "Openpay rechazó la tarjeta.",
+        error: cargo.error_message || "Openpay rechazó o canceló la operación.",
       }, 402);
     }
 

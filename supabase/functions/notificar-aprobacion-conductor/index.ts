@@ -1,10 +1,11 @@
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
-
+/// <reference path="../deno.d.ts" />
+import { createClient } from "@supabase/supabase-js";
 import {
   enviarPushExpo,
   type ExpoPushMessage,
 } from "../_shared/expoPush.ts";
+import { compararEnTiempoConstante, partirEnLotes } from "../_shared/seguridad.ts";
 
 interface RegistroConductor {
   usuario_id: string;
@@ -82,12 +83,21 @@ Deno.serve(async (req: Request) => {
       return responder({ error: "Configuración incompleta" }, 500);
     }
 
-    if (secretoRecibido !== secretoEsperado) {
+    if (!(await compararEnTiempoConstante(secretoRecibido, secretoEsperado))) {
       return responder({ error: "No autorizado" }, 401);
     }
 
     // 2. Validar el evento.
-    const evento = await req.json() as EventoWebhook;
+    let parsedEvento: unknown;
+    try {
+      parsedEvento = await req.json();
+    } catch {
+      return responder({ error: "JSON inválido" }, 400);
+    }
+    if (!parsedEvento || typeof parsedEvento !== "object" || Array.isArray(parsedEvento)) {
+      return responder({ error: "Evento inválido" }, 400);
+    }
+    const evento = parsedEvento as EventoWebhook;
 
     if (
       evento.type !== "UPDATE" ||
@@ -133,7 +143,8 @@ Deno.serve(async (req: Request) => {
 
     const supabaseAdmin = createClient(
       supabaseUrl,
-      serviceRoleKey
+      serviceRoleKey,
+      { auth: { persistSession: false, autoRefreshToken: false } },
     );
 
     // 5. Reclamar el evento antes de enviar.
@@ -244,17 +255,17 @@ Deno.serve(async (req: Request) => {
     await finalizarEvento("completado");
     finalizarEvento = null;
 
-    // 9. Eliminar dispositivos inválidos.
-    for (const tokenInvalido of resultadoPush.tokensInvalidos) {
+    // 9. Eliminar dispositivos inválidos en lotes.
+    for (const chunkTokens of partirEnLotes(resultadoPush.tokensInvalidos, 100)) {
       const { error } = await supabaseAdmin
         .from("push_tokens")
         .delete()
         .eq("usuario_id", nuevo.usuario_id)
-        .eq("token", tokenInvalido);
+        .in("token", chunkTokens);
 
       if (error) {
         console.warn(
-          "No se pudo eliminar un dispositivo inválido:",
+          "No se pudo eliminar dispositivos inválidos:",
           error.message
         );
       }

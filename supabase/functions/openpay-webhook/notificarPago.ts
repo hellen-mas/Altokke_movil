@@ -18,8 +18,9 @@ export interface OpenpayTransaction {
   id?: string;
   order_id?: string;
   status?: string;
-  amount?: number;
+  amount?: number | string;
   currency?: string;
+  method?: string;
   transaction_type?: string;
   operation_type?: string;
 }
@@ -86,13 +87,17 @@ export async function notificarPago(
     const dispositivos = (tokens ?? []) as TokenPush[];
 
     if (dispositivos.length === 0) {
-      await admin
+      const { error: errorCompletar } = await admin
         .from("push_webhook_events")
         .update({
           estado: "completado",
           actualizado_en: new Date().toISOString(),
         })
         .eq("id", eventId);
+
+      if (errorCompletar) {
+        console.warn("[OPENPAY] No se pudo completar evento sin tokens:", errorCompletar.message);
+      }
 
       return {
         duplicado: false,
@@ -128,7 +133,7 @@ export async function notificarPago(
       Deno.env.get("EXPO_ACCESS_TOKEN"),
     );
 
-    await admin
+    const { error: errorCompletar } = await admin
       .from("push_webhook_events")
       .update({
         estado: "completado",
@@ -136,12 +141,20 @@ export async function notificarPago(
       })
       .eq("id", eventId);
 
-    for (const token of resultado.tokensInvalidos) {
-      await admin
+    if (errorCompletar) {
+      console.warn("[OPENPAY] No se pudo marcar evento completado:", errorCompletar.message);
+    }
+
+    if (resultado.tokensInvalidos.length > 0) {
+      const { error: errorDelete } = await admin
         .from("push_tokens")
         .delete()
         .eq("usuario_id", usuarioId)
-        .eq("token", token);
+        .in("token", resultado.tokensInvalidos);
+
+      if (errorDelete) {
+        console.warn("[OPENPAY] No se pudieron limpiar tokens inválidos:", errorDelete.message);
+      }
     }
 
     const dispositivosPorToken = new Map(
@@ -193,14 +206,18 @@ export async function notificarPago(
       ? error.message
       : "Error enviando notificación de pago";
 
-    await admin
-      .from("push_webhook_events")
-      .update({
-        estado: "fallido",
-        ultimo_error: mensaje,
-        actualizado_en: new Date().toISOString(),
-      })
-      .eq("id", eventId);
+    try {
+      await admin
+        .from("push_webhook_events")
+        .update({
+          estado: "fallido",
+          ultimo_error: mensaje,
+          actualizado_en: new Date().toISOString(),
+        })
+        .eq("id", eventId);
+    } catch (updateErr) {
+      console.warn("[OPENPAY] No se pudo marcar push_webhook_events fallido:", updateErr);
+    }
 
     throw error;
   }

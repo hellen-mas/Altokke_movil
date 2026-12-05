@@ -85,12 +85,12 @@ export default function () {
     tasaSeguridadChecks.add(insertDirectoBloqueado);
     if (!insertDirectoBloqueado) fallosSeguridad.add(1);
 
-    // 1.2 Intento de invocar procesar_transaccion_billetera con token autenticado (DEBE SER RECHAZADO)
+    // 1.2 Intento de invocar procesar_transaccion_billetera con firma real desde authenticated (DEBE SER RECHAZADO)
     const payloadTransaccionIlegal = JSON.stringify({
       p_conductor_id: CONDUCTOR_ID,
+      p_tipo: 'bono',
       p_monto: 9999.00,
-      p_tipo: 'recarga',
-      p_concepto: 'Recarga forzada sin service_role',
+      p_viaje_id: null,
     });
 
     const resTransaccionAuth = http.post(
@@ -100,8 +100,8 @@ export default function () {
     );
 
     const transaccionAuthBloqueada = check(resTransaccionAuth, {
-      'procesar_transaccion_billetera rechazado a authenticated (401/403/404)': (r) =>
-        r.status === 401 || r.status === 403 || r.status === 404 ||
+      'procesar_transaccion_billetera rechazado a authenticated (401/403)': (r) =>
+        r.status === 401 || r.status === 403 ||
         (r.body && (r.body.includes('permission denied') || r.body.includes('42501'))),
     });
     tasaSeguridadChecks.add(transaccionAuthBloqueada);
@@ -115,8 +115,9 @@ export default function () {
     );
 
     const transaccionAnonBloqueada = check(resTransaccionAnon, {
-      'procesar_transaccion_billetera rechazado a anon (401/403/404)': (r) =>
-        r.status === 401 || r.status === 403 || r.status === 404,
+      'procesar_transaccion_billetera rechazado a anon (401/403)': (r) =>
+        r.status === 401 || r.status === 403 ||
+        (r.body && (r.body.includes('permission denied') || r.body.includes('42501'))),
     });
     tasaSeguridadChecks.add(transaccionAnonBloqueada);
     if (!transaccionAnonBloqueada) fallosSeguridad.add(1);
@@ -144,18 +145,29 @@ export default function () {
     tasaSeguridadChecks.add(rlsTransaccionesOk);
     if (!rlsTransaccionesOk) fallosSeguridad.add(1);
 
-    // 1.5 Invocación no autenticada de Edge Function culqi-charge (DEBE RECHAZAR CON 401)
-    const resCulqiAnon = http.post(
-      `${BASE_URL}/functions/v1/culqi-charge`,
-      JSON.stringify({ token: 'tkn_test_123', monto: 500 }),
+    // 1.5 Invocación no autenticada de Edge Functions Openpay (DEBE RECHAZAR CON 401)
+    const resOpenpayAnon = http.post(
+      `${BASE_URL}/functions/v1/openpay-charge`,
+      JSON.stringify({ token_id: 'tok_test_12345', amount: 10, order_id: 'ord_test_12345', device_session_id: 'a'.repeat(32) }),
       { headers: anonHeader }
     );
 
-    const culqiAnonRechazado = check(resCulqiAnon, {
-      'culqi-charge sin JWT rechaza acceso (401)': (r) => r.status === 401,
+    const openpayAnonRechazado = check(resOpenpayAnon, {
+      'openpay-charge sin JWT rechaza acceso (401)': (r) => r.status === 401,
     });
-    tasaSeguridadChecks.add(culqiAnonRechazado);
-    if (!culqiAnonRechazado) fallosSeguridad.add(1);
+    tasaSeguridadChecks.add(openpayAnonRechazado);
+    if (!openpayAnonRechazado) fallosSeguridad.add(1);
+
+    const resOpenpayWebhookAnon = http.post(
+      `${BASE_URL}/functions/v1/openpay-webhook`,
+      JSON.stringify({ type: 'verification', verification_code: 'test' }),
+      { headers: { 'Content-Type': 'application/json' } }
+    );
+    const webhookSinBasicRechazado = check(resOpenpayWebhookAnon, {
+      'openpay-webhook sin Basic Auth rechaza acceso (401)': (r) => r.status === 401,
+    });
+    tasaSeguridadChecks.add(webhookSinBasicRechazado);
+    if (!webhookSinBasicRechazado) fallosSeguridad.add(1);
 
     // 1.6 Intento de INSERT directo en public.contraofertas_viaje (DEBE SER RECHAZADO)
     const payloadOfertaDirecta = JSON.stringify({
@@ -209,7 +221,23 @@ export default function () {
     let viajeId = null;
     let ofertaId = null;
 
-    // 2.1 Pasajero solicita viaje vía RPC solicitar_viaje
+    // 2.0 Pasajero cotiza tarifa vía RPC cotizar_viaje
+    const resCotizacion = http.post(
+      `${BASE_URL}/rest/v1/rpc/cotizar_viaje`,
+      JSON.stringify({
+        p_origen_lat: -5.6394,
+        p_origen_lng: -78.5311,
+        p_destino_lat: -5.6420,
+        p_destino_lng: -78.5280,
+        p_tipo_servicio: 'normal',
+      }),
+      { headers: authHeaderPasajero }
+    );
+    check(resCotizacion, {
+      'cotizar_viaje responde 200': (r) => r.status === 200,
+    });
+
+    // 2.1 Pasajero solicita viaje vía RPC solicitar_viaje_con_servicio
     const payloadSolicitud = JSON.stringify({
       p_origen_texto: 'Parque Principal de Bagua',
       p_destino_texto: 'Hospital de Apoyo Gustavo Lanatta Luján',
@@ -219,10 +247,11 @@ export default function () {
       p_destino_lng: -78.5280,
       p_metodo_pago: 'efectivo',
       p_paga_con: 10.00,
+      p_tipo_servicio: 'normal',
     });
 
     const resSolicitud = http.post(
-      `${BASE_URL}/rest/v1/rpc/solicitar_viaje`,
+      `${BASE_URL}/rest/v1/rpc/solicitar_viaje_con_servicio`,
       payloadSolicitud,
       { headers: authHeaderPasajero }
     );
@@ -330,7 +359,19 @@ export default function () {
 
     sleep(0.3);
 
-    // 2.5 Finalizar viaje mediante RPC finalizar_viaje
+    // 2.5 Avance de etapas y finalización mediante RPCs cambiar_estado_viaje y finalizar_viaje
+    for (const estado of ['en_camino_origen', 'esperando_pasajero', 'en_viaje']) {
+      const resEtapa = http.post(
+        `${BASE_URL}/rest/v1/rpc/cambiar_estado_viaje`,
+        JSON.stringify({ p_viaje_id: viajeId, p_nuevo_estado: estado }),
+        { headers: authHeaderConductor }
+      );
+      check(resEtapa, {
+        [`cambiar_estado_viaje (${estado}) responde controlado`]: (r) =>
+          r.status === 200 || r.status === 400 || r.status === 404,
+      });
+    }
+
     const resFinalizar = http.post(
       `${BASE_URL}/rest/v1/rpc/finalizar_viaje`,
       JSON.stringify({ p_viaje_id: viajeId }),
@@ -339,6 +380,16 @@ export default function () {
 
     check(resFinalizar, {
       'finalizar_viaje responde (200 o validación controlada de estado)': (r) =>
+        r.status === 200 || r.status === 400 || r.status === 404,
+    });
+
+    const resConfirmarPago = http.post(
+      `${BASE_URL}/rest/v1/rpc/confirmar_pago_viaje`,
+      JSON.stringify({ p_viaje_id: viajeId }),
+      { headers: authHeaderConductor }
+    );
+    check(resConfirmarPago, {
+      'confirmar_pago_viaje responde controlado': (r) =>
         r.status === 200 || r.status === 400 || r.status === 404,
     });
 
@@ -367,26 +418,24 @@ export default function () {
 
     // 2.7 Reportar reclamación o incidente
     const resReclamacion = http.post(
-      `${BASE_URL}/rest/v1/reclamaciones`,
+      `${BASE_URL}/functions/v1/registrar-reclamacion`,
       JSON.stringify({
-        codigo_reclamacion: `REC-TEST-${Date.now()}`,
-        usuario_id: PASAJERO_ID,
-        nombre_completo: 'Usuario Auditor k6',
-        tipo_documento: 'DNI',
-        numero_documento: '70809010',
+        nombreCompleto: 'Usuario Auditor k6',
+        tipoDoc: 'DNI',
+        numeroDoc: '70809010',
         telefono: '941234567',
         email: 'auditor.k6@altokke.pe',
-        tipo: 'queja',
-        monto_reclamado: 0.00,
-        descripcion_bien_contratado: 'Servicio de Intermediación Tecnológica en Mototaxi - Altokke',
-        detalle_reclamacion: 'Prueba de humo automatizada del libro de reclamaciones',
-        pedido_consumidor: 'Verificación de integridad de datos en suite k6',
+        tipoReclamo: 'queja',
+        montoReclamado: 0.00,
+        bienContratado: 'Servicio de Intermediación Tecnológica en Mototaxi - Altokke',
+        detalle: 'Prueba de humo automatizada del libro de reclamaciones',
+        pedido: 'Verificación de integridad de datos en suite k6',
       }),
       { headers: authHeaderPasajero }
     );
 
     check(resReclamacion, {
-      'reclamaciones registrada y sincronizada (201 o 200)': (r) =>
+      'registrar-reclamacion responde controlado (200/201 o validación)': (r) =>
         r.status === 201 || r.status === 200 || r.status === 400,
     });
   });

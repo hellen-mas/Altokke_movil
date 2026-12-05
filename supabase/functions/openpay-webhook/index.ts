@@ -7,6 +7,12 @@ import {
   type OpenpayTransaction,
   type OpenpayWebhook,
 } from "./notificarPago.ts";
+import {
+  montosIgualesCentavos,
+  resolverBaseOpenpay,
+  utf8ABase64,
+  verificarBasicAuthConstante,
+} from "./webhookHelpers.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {
@@ -22,9 +28,7 @@ Deno.serve(async (req: Request) => {
 
   // Autenticación HTTP Basic configurada en Openpay.
   const authorization = req.headers.get("Authorization");
-  const expected = `Basic ${btoa(`${webhookUser}:${webhookPassword}`)}`;
-
-  if (authorization !== expected) {
+  if (!(await verificarBasicAuthConstante(authorization, webhookUser, webhookPassword))) {
     return responder({ ok: false }, 401);
   }
 
@@ -37,45 +41,61 @@ Deno.serve(async (req: Request) => {
     return responder({ ok: false }, 500);
   }
 
-  let event: OpenpayWebhook;
-
   try {
-    event = await req.json();
-  } catch {
-    return responder({ ok: false }, 400);
-  }
+    let event: OpenpayWebhook;
 
-  // Verificación inicial del webhook.
-  if (event.type === "verification") {
-    console.info(
-      "[OPENPAY] Código de verificación:",
-      event.verification_code,
-    );
+    try {
+      const parsed: unknown = await req.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return responder({ ok: false }, 400);
+      }
+      event = parsed as OpenpayWebhook;
+      if (typeof event.type !== "string") return responder({ ok: false }, 400);
+    } catch {
+      return responder({ ok: false }, 400);
+    }
 
-    return responder({
-      ok: true,
-      verification_code: event.verification_code ?? null,
-    });
-  }
+    // Verificación inicial del webhook.
+    if (event.type === "verification") {
+      console.info(
+        "[OPENPAY] Código de verificación:",
+        event.verification_code,
+      );
 
-  const eventType = event.type;
+      return responder({
+        ok: true,
+        verification_code: event.verification_code ?? null,
+      });
+    }
 
-  if (
-    !["charge.succeeded", "charge.failed", "charge.cancelled"].includes(
-      eventType ?? "",
-    )
-  ) {
-    // Aceptar eventos desconocidos sin acreditarlos.
-    return responder({ ok: true, ignorado: true });
-  }
+    const eventType = event.type;
 
-  const transactionId = event.transaction?.id;
+    if (
+      eventType &&
+      (eventType.startsWith("chargeback.") || eventType === "charge.refunded")
+    ) {
+      console.warn("[OPENPAY ALERTA] Evento financiero requiere revisión:", {
+        eventType,
+        transactionId: event.transaction?.id ?? null,
+      });
+      return responder({ ok: true, ignorado: true });
+    }
 
-  if (!transactionId) {
-    return responder({ ok: false, error: "Falta el ID de transacción." }, 400);
-  }
+    if (
+      !["charge.succeeded", "charge.failed", "charge.cancelled"].includes(
+        eventType ?? "",
+      )
+    ) {
+      // Aceptar eventos desconocidos sin acreditarlos.
+      return responder({ ok: true, ignorado: true });
+    }
 
-  try {
+    const transactionId = event.transaction?.id;
+
+    if (typeof transactionId !== "string" || !transactionId.trim()) {
+      return responder({ ok: false, error: "Falta el ID de transacción." }, 400);
+    }
+
     const admin = createClient(supabaseUrl, serviceKey, {
       auth: {
         persistSession: false,
@@ -83,11 +103,15 @@ Deno.serve(async (req: Request) => {
       },
     });
 
-    const basicAuth = btoa(`${privateKey}:`);
+    const basicAuth = utf8ABase64(`${privateKey}:`);
 
     // Consultar el cargo directamente a Openpay.
     // No confiamos únicamente en el cuerpo del webhook.
-    const chargeUrl = `https://sandbox-api.openpay.pe/v1/${merchantId}/charges/${encodeURIComponent(transactionId)}`;
+    const openpayBase = resolverBaseOpenpay(
+      Deno.env.get("OPENPAY_API_URL"),
+      Deno.env.get("OPENPAY_SANDBOX"),
+    );
+    const chargeUrl = `${openpayBase}/${merchantId}/charges/${encodeURIComponent(transactionId)}`;
     const chargeResponse = await fetch(chargeUrl, { method: "GET", signal: AbortSignal.timeout(10000), headers: { Authorization: `Basic ${basicAuth}` } });
 
     if (!chargeResponse.ok) {
@@ -99,12 +123,22 @@ Deno.serve(async (req: Request) => {
       }, 500);
     }
 
-    const charge = await chargeResponse.json() as OpenpayTransaction;
+    const chargeText = await chargeResponse.text();
+    let charge: OpenpayTransaction;
+    try {
+      charge = JSON.parse(chargeText) as OpenpayTransaction;
+    } catch {
+      console.error("[OPENPAY] Respuesta no JSON de Openpay al consultar cargo.");
+      return responder({ ok: false, error: "Respuesta inválida de Openpay." }, 502);
+    }
 
     if (
+      !charge ||
+      typeof charge !== "object" ||
       charge.id !== transactionId ||
       charge.transaction_type !== "charge" ||
       charge.operation_type !== "in" ||
+      (charge.method && charge.method !== "card") ||
       !charge.order_id ||
       charge.currency !== "PEN"
     ) {
@@ -135,7 +169,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (
-      Number(movimiento.monto) !== Number(charge.amount)
+      !montosIgualesCentavos(movimiento.monto, charge.amount)
     ) {
       console.error("[OPENPAY] El monto no coincide.");
 
@@ -146,8 +180,14 @@ Deno.serve(async (req: Request) => {
     }
 
     // 1. Pago aprobado.
+    const statusCargo = typeof charge.status === "string" ? charge.status.toLowerCase() : undefined;
+
     if (eventType === "charge.succeeded") {
-      if (charge.status !== "completed") {
+      if (statusCargo !== "completed") {
+        if (["failed", "cancelled", "refunded"].includes(statusCargo ?? "")) {
+          console.warn("[OPENPAY] Evento succeeded recibido pero el cargo quedó terminal:", statusCargo);
+          return responder({ ok: true, ignorado: true, estado_cargo: statusCargo });
+        }
         return responder({
           ok: false,
           error: "El cargo todavía no está completado.",
@@ -169,15 +209,21 @@ Deno.serve(async (req: Request) => {
         return responder({ ok: false }, 500);
       }
 
-      // La acreditacion ya fue confirmada por PostgreSQL
-      // Ahora notificamos al conductor
-      const notificacion = await notificarPago(
-        admin,
-        movimiento.conductor_id,
-        charge.id,
-        "recarga_aprobada",
-        Number(movimiento.monto),
-      );
+      // La acreditación ya fue confirmada por PostgreSQL; un fallo push no debe revertir ni provocar reintentos 500.
+      let notificacion: Record<string, unknown>;
+      try {
+        notificacion = await notificarPago(
+          admin,
+          movimiento.conductor_id,
+          charge.id,
+          "recarga_aprobada",
+          Number(movimiento.monto),
+        );
+      } catch (notifError) {
+        const detalle = notifError instanceof Error ? notifError.message : "Error enviando notificación";
+        console.error("[OPENPAY] Fallo de notificación post-acreditación:", detalle);
+        notificacion = { ok: false, error: detalle };
+      }
 
       console.info("[OPENPAY] Notificación de recarga:", notificacion);
 
@@ -196,7 +242,11 @@ Deno.serve(async (req: Request) => {
       const estadoEsperado =
         eventType === "charge.failed" ? "failed" : "cancelled";
 
-      if (charge.status?.toLowerCase() !== estadoEsperado) {
+      if (statusCargo !== estadoEsperado) {
+        if (["completed", "failed", "cancelled", "refunded"].includes(statusCargo ?? "")) {
+          console.warn("[OPENPAY] Evento rechazo/cancelación discrepante con estado terminal:", statusCargo);
+          return responder({ ok: true, ignorado: true, estado_cargo: statusCargo });
+        }
         return responder({
           ok: false,
           error: "El estado del cargo no coincide con el evento.",
@@ -213,8 +263,18 @@ Deno.serve(async (req: Request) => {
         );
 
         if (error) {
-          console.error("[OPENPAY] Error registrando rechazo:", error.message);
-          return responder({ ok: false }, 500);
+          const { data: actualizado, error: lecturaError } = await admin
+            .from("billetera_movimientos")
+            .select("estado")
+            .eq("id", movimiento.id)
+            .maybeSingle();
+          if (!lecturaError && actualizado?.estado === "completado") {
+            return responder({ ok: true, ignorado: true, motivo: "La recarga ya fue acreditada." });
+          }
+          if (lecturaError || actualizado?.estado !== "fallido") {
+            console.error("[OPENPAY] Error registrando rechazo:", error.message);
+            return responder({ ok: false }, 500);
+          }
         }
       } else if (movimiento.estado !== "fallido") {
         // No notificar un rechazo si el movimiento ya fue completado
@@ -225,20 +285,28 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      // Notificar únicamente después de confimrar el rechazo
-      const notificacion = await notificarPago(
-        admin,
-        movimiento.conductor_id,
-        charge.id,
-        "recarga_fallida",
-        Number(movimiento.monto),
-      );
+      // Notificar únicamente después de confirmar el rechazo sin fallar el webhook si falla el push.
+      let notificacion: Record<string, unknown>;
+      try {
+        notificacion = await notificarPago(
+          admin,
+          movimiento.conductor_id,
+          charge.id,
+          "recarga_fallida",
+          Number(movimiento.monto),
+        );
+      } catch (notifError) {
+        const detalle = notifError instanceof Error ? notifError.message : "Error enviando notificación";
+        console.error("[OPENPAY] Fallo de notificación post-rechazo:", detalle);
+        notificacion = { ok: false, error: detalle };
+      }
 
       console.info("[OPENPAY] Notificación de recarga:", notificacion);
 
       return responder({
         ok: true,
         estado: "fallido",
+        notificacion,
       });
     }
 

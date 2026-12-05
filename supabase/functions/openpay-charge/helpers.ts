@@ -64,7 +64,8 @@ export function validarCamposPayload(payload: Payload): {
   if (
     typeof token_id !== "string" ||
     token_id.length < 10 ||
-    token_id.length > 45
+    token_id.length > 45 ||
+    /\s/.test(token_id)
   ) {
     return { valido: false, error: "Token de Openpay inválido." };
   }
@@ -85,7 +86,7 @@ export function validarCamposPayload(payload: Payload): {
 
   if (
     typeof device_session_id !== "string" ||
-    device_session_id.length !== 32
+    !/^[A-Za-z0-9_-]{16,64}$/.test(device_session_id)
   ) {
     return { valido: false, error: "Identificador de dispositivo inválido." };
   }
@@ -99,6 +100,38 @@ export function validarCamposPayload(payload: Payload): {
   };
 }
 
+export function utf8ABase64(valor: string): string {
+  const bytes = new TextEncoder().encode(valor);
+  let binario = "";
+  for (const byte of bytes) {
+    binario += String.fromCharCode(byte);
+  }
+  return btoa(binario);
+}
+
+export function montosIgualesCentavos(a: unknown, b: unknown): boolean {
+  const esImporte = (valor: unknown): boolean =>
+    typeof valor === "number" ||
+    (typeof valor === "string" && /^\d+(?:\.\d{1,2})?$/.test(valor.trim()));
+  if (!esImporte(a) || !esImporte(b)) return false;
+
+  const numA = Number(a);
+  const numB = Number(b);
+  if (!Number.isFinite(numA) || !Number.isFinite(numB)) return false;
+  return Math.round(numA * 100) === Math.round(numB * 100);
+}
+
+export function resolverBaseOpenpay(
+  apiUrlEnv?: string,
+  sandboxEnv?: string,
+): string {
+  const custom = apiUrlEnv?.trim();
+  if (custom) return custom.replace(/\/+$/, "");
+  return sandboxEnv?.trim().toLowerCase() === "false"
+    ? "https://api.openpay.pe/v1"
+    : "https://sandbox-api.openpay.pe/v1";
+}
+
 export async function consultarCargoOpenpay(
   baseUrl: string,
   orderId: string,
@@ -109,14 +142,25 @@ export async function consultarCargoOpenpay(
 
   if (!response.ok) return null;
 
-  const data: unknown = await response.json();
+  const texto = await response.text();
+  let data: unknown;
+  try {
+    data = JSON.parse(texto);
+  } catch {
+    return null;
+  }
 
   if (!Array.isArray(data)) return null;
 
   return (
     data.find(
-      (item: OpenpayCharge) => item.order_id === orderId,
-    ) ?? null
+      (item: OpenpayCharge | null) =>
+        item?.order_id === orderId && typeof item.status === "string" && item.status.toLowerCase() === "completed",
+    ) ??
+    data.find(
+      (item: OpenpayCharge | null) => item?.order_id === orderId,
+    ) ??
+    null
   );
 }
 
@@ -162,7 +206,9 @@ export async function verificarConductorAutorizado(
     return { ok: false, status: 403, error: "El conductor no está autorizado para recargar." };
   }
 
-  if (!userEmail || !usuario.nombre || !usuario.apellidos || !usuario.telefono) {
+  const nombre = usuario.nombre?.trim();
+  const apellidos = usuario.apellidos?.trim();
+  if (!userEmail || !nombre || !apellidos || !usuario.telefono || /^sin numero/i.test(usuario.telefono.trim())) {
     return { ok: false, status: 400, error: "Faltan datos del conductor para procesar el pago." };
   }
 
@@ -171,5 +217,100 @@ export async function verificarConductorAutorizado(
     return { ok: false, status: 400, error: "El teléfono registrado no es válido." };
   }
 
-  return { ok: true, nombre: usuario.nombre, apellidos: usuario.apellidos, telefono };
+  return { ok: true, nombre, apellidos, telefono };
+}
+
+export type ResolucionCargo =
+  | { kind: "cargo"; cargo: OpenpayCharge }
+  | { kind: "response"; response: Response };
+
+export async function resolverCargoOpenpay(params: {
+  intento: { duplicada?: boolean; estado?: string };
+  baseUrl: string;
+  headers: Record<string, string>;
+  token_id: string;
+  amount: number;
+  order_id: string;
+  device_session_id: string;
+  customer: { name: string; last_name: string; phone_number: string; email?: string };
+  supabaseAdmin: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ error: { message: string } | null }> };
+  userId: string;
+}): Promise<ResolucionCargo> {
+  const { intento, baseUrl, headers, token_id, amount, order_id, device_session_id, customer, supabaseAdmin, userId } = params;
+  const consultar = () => consultarCargoOpenpay(baseUrl, order_id, headers);
+
+  if (intento.duplicada === true) {
+    if (intento.estado === "completado") {
+      return { kind: "response", response: responder({ ok: true, estado: "completado", duplicada: true, mensaje: "Esta recarga ya fue acreditada." }) };
+    }
+    if (intento.estado === "fallido") {
+      return { kind: "response", response: responder({ ok: false, estado: "fallido", error: "Este intento de recarga ya fue rechazado." }, 402) };
+    }
+    try {
+      const cargo = await consultar();
+      if (cargo) return { kind: "cargo", cargo };
+      return { kind: "response", response: responder({ ok: true, estado: "pendiente", mensaje: "La orden sigue pendiente de conciliación. No repitas el pago." }) };
+    } catch {
+      return { kind: "response", response: responder({ ok: true, estado: "pendiente", mensaje: "No se pudo verificar todavía el cargo anterior." }) };
+    }
+  }
+
+  try {
+    const chargeResponse = await fetch(`${baseUrl}/charges`, {
+      method: "POST",
+      signal: AbortSignal.timeout(10000),
+      headers,
+      body: JSON.stringify({
+        source_id: token_id,
+        method: "card",
+        amount: Number(amount.toFixed(2)),
+        currency: "PEN",
+        description: "Recarga de billetera ALTOKKE",
+        order_id,
+        device_session_id,
+        customer,
+      }),
+    });
+    const responseText = await chargeResponse.text();
+    let chargeData: unknown = null;
+    try {
+      chargeData = responseText ? JSON.parse(responseText) : null;
+    } catch {
+      chargeData = null;
+    }
+
+    if (chargeResponse.ok && chargeData && typeof chargeData === "object") {
+      return { kind: "cargo", cargo: chargeData as OpenpayCharge };
+    }
+
+    const errorData = (chargeData && typeof chargeData === "object" ? chargeData : {}) as OpenpayError;
+    let cargoExistente: OpenpayCharge | null = null;
+    try {
+      cargoExistente = await consultar();
+    } catch {
+      cargoExistente = null;
+    }
+    if (cargoExistente) return { kind: "cargo", cargo: cargoExistente };
+
+    const rechazoExplicito = [400, 402, 422].includes(chargeResponse.status) &&
+      typeof errorData.error_code === "number" && Number.isFinite(errorData.error_code);
+    if (!rechazoExplicito) {
+      return { kind: "response", response: responder({ ok: true, estado: "pendiente", order_id, mensaje: "No se pudo confirmar el resultado. No repitas el pago." }) };
+    }
+
+    const { error: falloErr } = await supabaseAdmin.rpc("fallar_intento_recarga_openpay", { p_conductor_id: userId, p_order_id: order_id });
+    if (falloErr) {
+      return { kind: "response", response: responder({ ok: true, estado: "pendiente", order_id, mensaje: "La orden sigue pendiente de conciliación." }) };
+    }
+    return { kind: "response", response: responder({ ok: false, estado: "fallido", error: errorData.description || "Openpay rechazó el pago.", codigo: errorData.error_code }, 402) };
+  } catch (networkError) {
+    console.error("[OPENPAY] Error de comunicación:", networkError);
+    try {
+      const cargo = await consultar();
+      if (cargo) return { kind: "cargo", cargo };
+      return { kind: "response", response: responder({ ok: true, estado: "pendiente", order_id, mensaje: "El cargo requiere conciliación antes de volver a intentar." }) };
+    } catch {
+      return { kind: "response", response: responder({ ok: true, estado: "pendiente", order_id, mensaje: "No se pudo confirmar el resultado. No repitas el pago." }) };
+    }
+  }
 }

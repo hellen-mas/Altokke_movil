@@ -32,7 +32,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS public.contraofertas_viaje (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     viaje_id UUID NOT NULL REFERENCES public.viajes(id),
-    conductor_id UUID NOT NULL REFERENCES public.conductores(id),
+    conductor_id UUID NOT NULL REFERENCES public.conductores_perfil(usuario_id),
     tarifa_ofertada NUMERIC(10,2) NOT NULL,
     tiempo_llegada_min INT NOT NULL DEFAULT 3,
     estado TEXT NOT NULL DEFAULT 'pendiente',
@@ -79,8 +79,8 @@ ON public.contraofertas_viaje FOR INSERT
 WITH CHECK (
   conductor_id = auth.uid()
   AND EXISTS (
-    SELECT 1 FROM public.conductores c
-    WHERE c.id = auth.uid() AND c.estado = 'activo'
+    SELECT 1 FROM public.conductores_perfil c
+    WHERE c.usuario_id = auth.uid() AND c.estado = 'aprobado'
   )
 );
 
@@ -125,12 +125,12 @@ BEGIN
         RAISE EXCEPTION 'No autenticado';
     END IF;
 
-    -- Validar que el conductor esté aprobado y activo
-    SELECT estado, aprobado INTO v_conductor_estado, v_conductor_aprobado
-    FROM public.conductores
-    WHERE id = v_conductor_id;
+    -- Validar que el conductor esté aprobado
+    SELECT estado::text, (estado = 'aprobado') INTO v_conductor_estado, v_conductor_aprobado
+    FROM public.conductores_perfil
+    WHERE usuario_id = v_conductor_id;
 
-    IF NOT FOUND OR v_conductor_estado != 'activo' OR v_conductor_aprobado IS NOT TRUE THEN
+    IF NOT FOUND OR v_conductor_estado != 'aprobado' OR v_conductor_aprobado IS NOT TRUE THEN
         RAISE EXCEPTION 'El conductor no está habilitado o no está en servicio activo';
     END IF;
 
@@ -466,9 +466,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
          v.placa, v.marca, v.modelo, v.color,
          c.lat_actual, c.lng_actual
   FROM public.viajes vj
-  JOIN public.conductores c ON c.id = vj.conductor_id
-  JOIN public.usuarios u ON u.id = c.id
-  LEFT JOIN public.vehiculos v ON v.conductor_id = c.id AND v.activo = true
+  JOIN public.conductores_perfil c ON c.usuario_id = vj.conductor_id
+  JOIN public.usuarios u ON u.id = c.usuario_id
+  LEFT JOIN public.vehiculos v ON v.conductor_id = c.usuario_id AND v.activo = true
   WHERE vj.id = p_viaje_id
     AND vj.pasajero_id = auth.uid()
   LIMIT 1;
@@ -492,16 +492,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     COALESCE(p.calificacion_promedio, 5.0),
     0 AS viajes_completados
   FROM public.viajes vj
-  JOIN public.pasajeros p ON p.id = vj.pasajero_id
-  JOIN public.usuarios u ON u.id = p.id
+  JOIN public.pasajeros_perfil p ON p.usuario_id = vj.pasajero_id
+  JOIN public.usuarios u ON u.id = p.usuario_id
   WHERE vj.id = p_viaje_id
     AND (
       vj.conductor_id = auth.uid()
       OR (
         vj.estado = 'buscando'
         AND EXISTS (
-          SELECT 1 FROM public.conductores
-          WHERE id = auth.uid() AND estado = 'activo'
+          SELECT 1 FROM public.conductores_perfil
+          WHERE usuario_id = auth.uid() AND estado = 'aprobado'
         )
       )
     )

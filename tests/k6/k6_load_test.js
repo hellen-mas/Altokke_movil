@@ -102,7 +102,7 @@ export function flujoMovilidadCompleto() {
     'Content-Type': 'application/json',
   };
 
-  // 1. Pasajero solicita carrera en Bagua
+  // 1. Pasajero solicita carrera en Bagua con contrato vigente
   const payloadSolicitud = JSON.stringify({
     p_origen_texto: 'Plaza de Armas de Bagua',
     p_destino_texto: 'Universidad Nacional Toribio Rodríguez de Mendoza (UNTRM)',
@@ -112,10 +112,11 @@ export function flujoMovilidadCompleto() {
     p_destino_lng: -78.5250,
     p_metodo_pago: 'efectivo',
     p_paga_con: 20.00,
+    p_tipo_servicio: 'normal',
   });
 
   const resSolicitud = http.post(
-    `${BASE_URL}/rest/v1/rpc/solicitar_viaje`,
+    `${BASE_URL}/rest/v1/rpc/solicitar_viaje_con_servicio`,
     payloadSolicitud,
     { headers: headersPasajero }
   );
@@ -140,59 +141,75 @@ export function flujoMovilidadCompleto() {
     return;
   }
 
-  sleep(0.5);
-
-  // 2. Conductor del pool oferta tarifa regulada
-  const payloadOferta = JSON.stringify({
-    p_viaje_id: viajeId,
-    p_tarifa: 4.50,
-    p_tiempo_llegada_min: 3,
-  });
-
-  const resOferta = http.post(
-    `${BASE_URL}/rest/v1/rpc/crear_contraoferta`,
-    payloadOferta,
-    { headers: headersConductor }
-  );
-
-  duracionContraoferta.add(resOferta.timings.duration);
-  const ofertaOk = check(resOferta, {
-    'crear_contraoferta responde 200': (r) => r.status === 200,
-  });
-  tasaExitoOperaciones.add(ofertaOk);
-
-  if (!ofertaOk) {
-    sleep(1);
+  if (!viajeId) {
+    tasaExitoOperaciones.add(false);
     return;
   }
 
-  let ofertaId;
   try {
-    const ofertaData = JSON.parse(resOferta.body);
-    ofertaId = ofertaData.oferta_id || ofertaData.id;
-  } catch (err) {
-    console.warn('Error al parsear oferta:', err);
-    return;
-  }
+    sleep(0.5);
 
-  sleep(0.5);
+    // 2. Conductor del pool oferta tarifa regulada
+    const payloadOferta = JSON.stringify({
+      p_viaje_id: viajeId,
+      p_tarifa: 4.50,
+      p_tiempo_llegada_min: 3,
+    });
 
-  // 3. Pasajero acepta la contraoferta seleccionada
-  if (ofertaId) {
-    const resSeleccion = http.post(
-      `${BASE_URL}/rest/v1/rpc/seleccionar_oferta_viaje`,
-      JSON.stringify({ p_oferta_id: ofertaId }),
-      { headers: headersPasajero }
+    const resOferta = http.post(
+      `${BASE_URL}/rest/v1/rpc/crear_contraoferta`,
+      payloadOferta,
+      { headers: headersConductor }
     );
 
-    duracionSeleccionOferta.add(resSeleccion.timings.duration);
-    const seleccionOk = check(resSeleccion, {
-      'seleccionar_oferta responde 200': (r) => r.status === 200,
+    duracionContraoferta.add(resOferta.timings.duration);
+    const ofertaOk = check(resOferta, {
+      'crear_contraoferta responde 200': (r) => r.status === 200,
     });
-    tasaExitoOperaciones.add(seleccionOk);
-    if (seleccionOk) {
-      viajesPactadosTotal.add(1);
+    tasaExitoOperaciones.add(ofertaOk);
+
+    if (!ofertaOk) {
+      sleep(1);
+      return;
     }
+
+    let ofertaId;
+    try {
+      const ofertaData = JSON.parse(resOferta.body);
+      ofertaId = ofertaData.oferta_id || ofertaData.id;
+    } catch (err) {
+      console.warn('Error al parsear oferta:', err);
+      return;
+    }
+
+    sleep(0.5);
+
+    // 3. Pasajero acepta la contraoferta seleccionada
+    if (ofertaId) {
+      const resSeleccion = http.post(
+        `${BASE_URL}/rest/v1/rpc/seleccionar_oferta_viaje`,
+        JSON.stringify({ p_oferta_id: ofertaId }),
+        { headers: headersPasajero }
+      );
+
+      duracionSeleccionOferta.add(resSeleccion.timings.duration);
+      const seleccionOk = check(resSeleccion, {
+        'seleccionar_oferta responde 200': (r) => r.status === 200,
+      });
+      tasaExitoOperaciones.add(seleccionOk);
+      if (seleccionOk) {
+        viajesPactadosTotal.add(1);
+      }
+    }
+  } finally {
+    const cierre = http.post(
+      `${BASE_URL}/rest/v1/rpc/cancelar_viaje_pasajero`,
+      JSON.stringify({ p_viaje_id: viajeId, p_motivo: 'Limpieza iteración k6' }),
+      { headers: headersPasajero }
+    );
+    tasaExitoOperaciones.add(check(cierre, {
+      'se liberó el viaje de prueba': (r) => r.status === 200 || r.status === 204,
+    }));
   }
 
   sleep(Math.random() * 2 + 1);
@@ -218,7 +235,7 @@ export function simularCarreraConcurrente() {
   const resAceptar = http.post(
     `${BASE_URL}/rest/v1/rpc/aceptar_viaje`,
     JSON.stringify({ p_viaje_id: viajeIdContendido }),
-    { headers: headersConductor }
+    { headers: headersConductor, responseCallback: http.expectedStatuses(200, 204, 400, 409) }
   );
 
   duracionAceptarViajeConcurrente.add(resAceptar.timings.duration);
@@ -226,7 +243,7 @@ export function simularCarreraConcurrente() {
   // Verificación atómica de concurrencia:
   // - Estado 200: El conductor ganó la asignación (solo 1 conductor por viaje)
   // - Estado 400 / 409 / error de fila bloqueada: El viaje ya fue tomado por otro conductor
-  const esGanador = resAceptar.status === 200;
+  const esGanador = resAceptar.status === 200 || resAceptar.status === 204;
   const esRechazoEsperado = resAceptar.status === 409 || resAceptar.status === 400;
 
   if (esGanador) {
@@ -236,7 +253,7 @@ export function simularCarreraConcurrente() {
   }
 
   check(resAceptar, {
-    'respuesta concurrente controlada (200 o 400/409)': (r) => r.status === 200 || r.status === 409 || r.status === 400,
+    'respuesta concurrente controlada (200 o 400/409)': (r) => r.status === 200 || r.status === 204 || r.status === 409 || r.status === 400,
   });
 
   sleep(0.5);

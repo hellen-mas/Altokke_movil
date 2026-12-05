@@ -42,11 +42,45 @@ const EXPO_PUSH_URL =
 
 const TAMANO_LOTE = 100;
 
-// Envía notificaciones mediante Expo Push Service.
+async function enviarLoteExpo(
+  lote: ExpoPushMessage[],
+  headers: Record<string, string>,
+): Promise<ExpoPushTicket[]> {
+  const respuesta = await fetch(EXPO_PUSH_URL, {
+    method: "POST",
+    signal: AbortSignal.timeout(15000),
+    headers,
+    body: JSON.stringify(lote),
+  });
+
+  const contenido = await respuesta.text();
+  if (!respuesta.ok) {
+    throw new Error(
+      `Expo Push respondió con HTTP ${respuesta.status}: ${contenido.slice(0, 500)}`,
+    );
+  }
+
+  let respuestaJson: { data?: ExpoPushTicket[] };
+  try {
+    respuestaJson = JSON.parse(contenido);
+  } catch {
+    throw new Error("Expo Push devolvió una respuesta JSON inválida.");
+  }
+
+  if (!Array.isArray(respuestaJson.data) || respuestaJson.data.length !== lote.length) {
+    throw new Error(
+      "Expo Push devolvió una cantidad de tickets diferente a los mensajes enviados.",
+    );
+  }
+
+  return respuestaJson.data;
+}
+
+// Envía notificaciones mediante Expo Push Service en lotes concurrentes de 100 mensajes.
 // Conserva la relación entre cada ticket y su dispositivo.
 export async function enviarPushExpo(
   mensajes: ExpoPushMessage[],
-  accessToken?: string
+  accessToken?: string,
 ): Promise<ResultadoEnvioPush> {
   const resultado: ResultadoEnvioPush = {
     aceptadosPorExpo: 0,
@@ -69,59 +103,34 @@ export async function enviarPushExpo(
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
-  for (
-    let inicio = 0;
-    inicio < mensajes.length;
-    inicio += TAMANO_LOTE
-  ) {
-    const lote = mensajes.slice(
-      inicio,
-      inicio + TAMANO_LOTE
-    );
+  const lotes: ExpoPushMessage[][] = [];
+  for (let inicio = 0; inicio < mensajes.length; inicio += TAMANO_LOTE) {
+    lotes.push(mensajes.slice(inicio, inicio + TAMANO_LOTE));
+  }
 
-    const respuesta = await fetch(EXPO_PUSH_URL, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(lote),
-    });
+  const respuestasPorLote = await Promise.all(
+    lotes.map((lote) => enviarLoteExpo(lote, headers)),
+  );
 
-    const contenido = await respuesta.text();
-
-    if (!respuesta.ok) {
-      throw new Error(
-        `Expo Push respondió con HTTP ${respuesta.status}: ${contenido.slice(0, 500)}`
-      );
-    }
-
-    let respuestaJson: {
-      data?: ExpoPushTicket[];
-    };
-
-    try {
-      respuestaJson = JSON.parse(contenido);
-    } catch {
-      throw new Error(
-        "Expo Push devolvió una respuesta JSON inválida."
-      );
-    }
-
-    if (
-      !Array.isArray(respuestaJson.data) ||
-      respuestaJson.data.length !== lote.length
-    ) {
-      throw new Error(
-        "Expo Push devolvió una cantidad de tickets diferente a los mensajes enviados."
-      );
-    }
+  lotes.forEach((lote, idxLote) => {
+    const ticketsLote = respuestasPorLote[idxLote];
 
     lote.forEach((mensaje, indice) => {
-      const ticket = respuestaJson.data![indice];
+      const ticket = ticketsLote[indice];
+
+      if (!ticket || typeof ticket !== "object") {
+        resultado.fallidos++;
+        resultado.tickets.push({
+          token: mensaje.to,
+          status: "error",
+          error: "MalformedTicket",
+        });
+        return;
+      }
 
       if (ticket.status !== "ok") {
         resultado.fallidos++;
-
         const codigoError = ticket.details?.error;
-
         resultado.tickets.push({
           token: mensaje.to,
           status: "error",
@@ -135,14 +144,12 @@ export async function enviarPushExpo(
 
         console.warn(
           "Notificación rechazada por Expo:",
-          codigoError ?? ticket.message ?? "Sin detalle"
+          codigoError ?? ticket.message ?? "Sin detalle",
         );
-
         return;
       }
 
       resultado.aceptadosPorExpo++;
-
       resultado.tickets.push({
         token: mensaje.to,
         status: "ok",
@@ -152,12 +159,10 @@ export async function enviarPushExpo(
       if (ticket.id) {
         resultado.ticketIds.push(ticket.id);
       } else {
-        console.warn(
-          "Expo aceptó una notificación sin devolver un ticket ID."
-        );
+        console.warn("Expo aceptó una notificación sin devolver un ticket ID.");
       }
     });
-  }
+  });
 
   return resultado;
 }
