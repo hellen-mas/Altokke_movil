@@ -1,6 +1,5 @@
-// @ts-nocheck
-import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
+/// <reference path="../deno.d.ts" />
+import { createClient } from "@supabase/supabase-js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -102,10 +101,14 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Anonimizar información personal en public.usuarios (sin referenciar columna inexistente email ni actualizado_en)
+    // Anonimizar información personal en public.usuarios (mantener email sintético único para no bloquear re-registros).
+    const correoInterno =
+      `eliminado-${usuarioId.replace(/-/g, "")}@example.invalid`;
+
     const { error: errorPerfil } = await admin
       .from("usuarios")
       .update({
+        email: correoInterno,
         nombre: "Usuario",
         apellidos: "Eliminado",
         telefono: `eliminado-${usuarioId}`,
@@ -117,9 +120,6 @@ Deno.serve(async (req) => {
       })
       .eq("id", usuarioId);
 
-    // Limpiar tokens de push para evitar notificaciones residuales
-    await admin.from("push_tokens").delete().eq("usuario_id", usuarioId);
-
     if (errorPerfil) {
       console.error(
         "Error anonimizando datos en public.usuarios:",
@@ -130,10 +130,17 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Liberar el correo en auth.users mediante admin.auth.admin.updateUserById()
-    const correoInterno =
-      `eliminado-${usuarioId.replace(/-/g, "")}@example.invalid`;
+    // Retirar los tokens antes de cambiar el acceso en Auth para permitir reintentos.
+    const { error: errorTokens } = await admin
+      .from("push_tokens")
+      .delete()
+      .eq("usuario_id", usuarioId);
+    if (errorTokens) {
+      console.error("No se pudieron limpiar push_tokens:", errorTokens.message);
+      return respuestaJson({ error: "No se pudieron retirar los dispositivos. Reintenta la eliminación." }, 503);
+    }
 
+    // Liberar el correo en auth.users mediante admin.auth.admin.updateUserById()
     const { error: errorCorreo } =
       await admin.auth.admin.updateUserById(usuarioId, {
         email: correoInterno,
@@ -155,9 +162,11 @@ Deno.serve(async (req) => {
 
     // Revocar sesiones activas del usuario
     try {
-      await admin.auth.admin.signOut(token);
-    } catch (_e) {
-      // Continuar si la revocación no es soportada directamente
+      const { error: errorSesion } = await admin.auth.admin.signOut(token);
+      if (errorSesion) console.warn("No se confirmó la revocación de sesiones:", errorSesion.message);
+    } catch (errorSesion) {
+      const detalle = errorSesion instanceof Error ? errorSesion.message : String(errorSesion);
+      console.warn("Revocación directa de sesión no aplicada:", detalle);
     }
 
     return respuestaJson({

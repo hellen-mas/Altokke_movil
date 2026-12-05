@@ -2,6 +2,25 @@
 -- ALTOKKE MOVIL - INFRAESTRUCTURA DE NOTIFICACIONES PUSH
 -- Crea/asegura recibos Expo, idempotencia de webhook, trigger y cron.
 
+-- En una instalación limpia estas extensiones se habilitan solo si están disponibles en el motor.
+DO $ext$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'supabase_vault') THEN
+    CREATE SCHEMA IF NOT EXISTS vault;
+    CREATE EXTENSION IF NOT EXISTS supabase_vault WITH SCHEMA vault;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_net') THEN
+    CREATE SCHEMA IF NOT EXISTS extensions;
+    CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_cron') THEN
+    CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
+  END IF;
+END;
+$ext$;
+
 -- 1. Recibos de Expo -----------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS public.push_receipts (

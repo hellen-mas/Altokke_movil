@@ -34,8 +34,8 @@ CREATE INDEX IF NOT EXISTS idx_mensajes_viaje_id_creado
     ON public.mensajes_viaje (viaje_id, creado_en ASC);
 
 CREATE INDEX IF NOT EXISTS idx_conductores_en_linea 
-    ON public.conductores (estado)
-    WHERE estado = 'activo';
+    ON public.conductores_perfil (estado)
+    WHERE estado = 'aprobado';
 
 -- 3. OPTIMIZACIÓN RADICAL DE RLS CON SUBQUERY CACHING (SELECT auth.uid())
 
@@ -56,9 +56,9 @@ USING (
     OR (
         estado = 'buscando' 
         AND EXISTS (
-            SELECT 1 FROM public.conductores c
-            WHERE c.id = (SELECT auth.uid())
-              AND c.estado = 'activo'
+            SELECT 1 FROM public.conductores_perfil c
+            WHERE c.usuario_id = (SELECT auth.uid())
+              AND c.estado = 'aprobado'
         )
     )
 );
@@ -90,9 +90,9 @@ TO authenticated
 WITH CHECK (
     conductor_id = (SELECT auth.uid())
     AND EXISTS (
-        SELECT 1 FROM public.conductores c
-        WHERE c.id = (SELECT auth.uid())
-          AND c.estado = 'activo'
+        SELECT 1 FROM public.conductores_perfil c
+        WHERE c.usuario_id = (SELECT auth.uid())
+          AND c.estado = 'aprobado'
     )
 );
 

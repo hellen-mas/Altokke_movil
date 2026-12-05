@@ -36,6 +36,7 @@ END $$;
 REVOKE ALL ON FUNCTION public.aceptar_viaje(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.aceptar_viaje(UUID) TO authenticated;
 
+DROP FUNCTION IF EXISTS public.finalizar_viaje(UUID);
 CREATE OR REPLACE FUNCTION public.finalizar_viaje(p_viaje_id UUID)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE

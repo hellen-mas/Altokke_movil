@@ -131,6 +131,7 @@ END;
 $$;
 
 -- 2. Idempotencia en finalizar_viaje ante reintentos por cortes de red
+DROP FUNCTION IF EXISTS public.finalizar_viaje(uuid);
 CREATE OR REPLACE FUNCTION public.finalizar_viaje(p_viaje_id UUID)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -194,6 +195,7 @@ END;
 $$;
 
 -- 3. Actualizar procedimiento de purga LPDP (30 dias chats / 90 dias coordenadas exactas)
+DROP FUNCTION IF EXISTS public.purgar_datos_efimeros_altokke();
 CREATE OR REPLACE FUNCTION public.purgar_datos_efimeros_altokke()
 RETURNS void
 LANGUAGE plpgsql
