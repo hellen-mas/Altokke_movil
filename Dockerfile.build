@@ -30,7 +30,7 @@ RUN mkdir -p $ANDROID_SDK_ROOT/cmdline-tools \
 
 # Aceptación de licencias del SDK de Android
 RUN yes | sdkmanager --licenses \
-    && sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+    && sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
 
 # 4. Instalación global de EAS CLI (Expo local via npx)
 RUN npm install -g eas-cli@28.2.0 \
