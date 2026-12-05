@@ -92,7 +92,7 @@ La rama **main** contiene la versión principal una vez fusionados los cambios a
 ### 2. Instalar dependencias
 
 ```bash
-npm install
+npm ci
 ```
 
 ### 3. Configurar el entorno
@@ -109,8 +109,12 @@ EXPO_PUBLIC_SUPABASE_KEY=TU_CLAVE_PUBLICA
 Para los mapas nativos de Android, configurar si corresponde:
 
 ```dotenv
-EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=TU_CLAVE_DE_MAPAS_RESTRINGIDA
+GOOGLE_MAPS_API_KEY=TU_CLAVE_DE_MAPAS_RESTRINGIDA
 ```
+
+El nombre anterior `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` sigue disponible durante la transición. Si ambos faltan, Android utiliza MapLibre.
+
+Para recargas de prueba, configurar `EXPO_PUBLIC_OPENPAY_SANDBOX` junto con `EXPO_PUBLIC_OPENPAY_MERCHANT_ID` y `EXPO_PUBLIC_OPENPAY_PUBLIC_KEY` del comercio de sandbox. Sin el valor explícito `true` para el flag, la recarga está bloqueada. Sin los identificadores, no se puede tokenizar la tarjeta.
 
 **Importante:** toda variable `EXPO_PUBLIC_*` se incorpora al cliente y **no es secreta**. Restringir la clave de Google Maps por aplicación y API en Google Cloud. No colocar tokens de ApiPeru, Sightengine ni `SUPABASE_SERVICE_ROLE_KEY` en `.env` del cliente. Esos secretos pertenecen al entorno seguro de las Edge Functions. No subir archivos `.env` con credenciales reales al repositorio.
 
@@ -136,7 +140,22 @@ Scripts adicionales:
 | `npm run ios` | Abre el flujo de Expo para iOS, si el entorno lo permite |
 | `npm run web` | Ejecuta el proyecto en entorno web |
 | `npm run lint` | Ejecuta ESLint |
-| `npx tsc --noEmit` | Comprueba tipos TypeScript |
+| `npx --no-install tsc --noEmit` | Comprueba tipos TypeScript |
+
+### Validar cambios y perfiles
+
+Con Node.js 24, ejecutar las mismas comprobaciones que el Pull Request:
+
+```bash
+npm ci
+npm run lint
+npx --no-install tsc --noEmit
+node --test tests/unit/*.test.js
+```
+
+Antes de compilar, ejecutar `npx expo install --check`, `npx expo-doctor@latest` y `npx expo config --type public`. Revisar esta última salida en local y compartir solo el resultado de la comprobación, sin valores.
+
+EAS usa `development` para el cliente de desarrollo, `preview` para el APK interno y `production` para el AAB con incremento de versión remoto. La pista configurada para el envío de producción es `internal`. Probar el APK instalado sin Metro, incluyendo arranque, acceso, mapa y notificaciones. Si se genera un AAB, comprobar su versión, firma y permisos.
 
 ## Trabajo colaborativo
 
