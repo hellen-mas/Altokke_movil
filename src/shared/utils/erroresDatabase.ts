@@ -21,8 +21,6 @@ const MENSAJES_SQLSTATE: Record<string, string> = {
 
   // Consultas y PostgREST
   "PGRST116": "El registro solicitado no fue encontrado.",
-  "PGRST204": "Las columnas especificadas en la consulta no existen.",
-  "PGRST200": "La relación solicitada en la base de datos es ambigua.",
 
   // Conexión y tiempo de espera
   "57014": "La operación tardó demasiado tiempo y fue cancelada por seguridad.",
@@ -84,6 +82,18 @@ function traducirMensajeTexto(mensaje: string, fallback: string): string {
   if (m.includes("jwt expired") || m.includes("token expired")) {
     return "Tu sesión ha expirado. Por favor, vuelve a iniciar sesión.";
   }
+  if (m.includes("user not found")) {
+    return "La cuenta solicitada no está disponible.";
+  }
+  if (m.includes("invalid input syntax")) {
+    return "Revisa el formato de los datos ingresados.";
+  }
+  if (m.includes("permission denied")) {
+    return "No cuentas con los permisos necesarios para realizar esta acción.";
+  }
+  if (m.includes("bucket not found")) {
+    return "El almacenamiento de archivos no está disponible en este momento.";
+  }
 
   // Errores de red y conectividad
   if (m.includes("network request failed") || m.includes("failed to fetch") || m.includes("aborted")) {
@@ -94,7 +104,9 @@ function traducirMensajeTexto(mensaje: string, fallback: string): string {
   }
 
   // Si el mensaje es una oración limpia en español de un RAISE EXCEPTION, preservarla
-  if (/^[A-ZÁÉÍÓÚÑ][a-záéíóúñ0-9\s.,:;()/-]+$/.test(mensaje.trim()) && !mensaje.includes("relation") && !mensaje.includes("syntax error")) {
+  if (/^[A-ZÁÉÍÓÚÑ¿¡][A-Za-zÁÉÍÓÚÑáéíóúñ0-9 .,;()¿?¡!%/-]+$/.test(mensaje.trim()) &&
+      !/\b(relation|column|table|constraint|syntax error|schema|bucket|sqlstate)\b/i.test(mensaje) &&
+      /[áéíóúñ¿¡]|\b(el|la|los|las|del|una|para|puedes|intenta|revisa)\b/i.test(mensaje)) {
     return mensaje.trim();
   }
 
