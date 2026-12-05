@@ -50,7 +50,7 @@ export function PantallaCuenta({
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.contenido, { paddingTop: insets.top + 20 }]}
+        contentContainerStyle={[styles.contenido, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 36 }]}
       >
         <View style={styles.encabezado}>
           <TituloAltokke texto="Mi cuenta" style={styles.titulo} />
@@ -99,7 +99,7 @@ export function PantallaCuenta({
 
 const styles = StyleSheet.create({
   pantalla: { flex: 1 },
-  contenido: { paddingHorizontal: 20, paddingBottom: 36 },
+  contenido: { paddingHorizontal: 20 },
   encabezado: {
     flexDirection: "row",
     alignItems: "center",
