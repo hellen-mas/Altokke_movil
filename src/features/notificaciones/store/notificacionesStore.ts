@@ -2,9 +2,9 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { almacenamientoSeguro } from "@/shared/api/almacenamientoSeguro";
 import {
-  NotificacionItem,
+  type NotificacionItem,
   PREFERENCIAS_POR_DEFECTO,
-  PreferenciasNotificaciones,
+  type PreferenciasNotificaciones,
 } from "../types/notificaciones";
 import { pasajeroService } from "@/features/pasajeros/services/pasajeroService";
 
