@@ -80,6 +80,7 @@ export function SelectorFotoPerfil({
         disabled={validando}
         accessibilityRole="button"
         accessibilityLabel="Seleccionar foto de perfil"
+        accessibilityState={{ busy: validando, disabled: validando }}
       >
         {validando ? (
           <ActivityIndicator size="small" color={colores.primario} />
@@ -106,9 +107,9 @@ export function SelectorFotoPerfil({
           ]}
         >
           {validando ? (
-            <Ionicons name="hourglass-outline" size={13} color="#FFFFFF" />
+            <Ionicons name="hourglass-outline" size={13} color={colores.textoBoton} />
           ) : (
-            <Ionicons name="camera-outline" size={14} color="#FFFFFF" />
+            <Ionicons name="camera-outline" size={14} color={colores.textoBoton} />
           )}
         </View>
       </Pressable>
@@ -131,9 +132,10 @@ export function SelectorFotoPerfil({
         </View>
 
         <Text
+          accessibilityLiveRegion="polite"
           style={[
             styles.descripcion,
-            { color: validando ? colores.primario : colores.secundario },
+            { color: validando ? colores.exitoTexto : colores.secundario },
           ]}
         >
           {validando ? "Verificando foto..." : descripcion}
@@ -142,7 +144,9 @@ export function SelectorFotoPerfil({
         <Pressable 
           style={({ pressed }) => [styles.boton, pressed && styles.presionado,]}
           onPress={elegirFoto}
+          disabled={validando}
           accessibilityRole="button"
+          accessibilityState={{ busy: validando, disabled: validando }}
           accessibilityLabel={
             fotoUri
               ? "Cambiar fotografía"
@@ -228,6 +232,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   boton: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",

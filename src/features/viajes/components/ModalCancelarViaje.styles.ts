@@ -44,6 +44,10 @@ export const styles = StyleSheet.create({
   },
   botonCerrar: {
     padding: 8,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   titulo: {
     fontSize: 21,

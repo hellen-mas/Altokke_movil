@@ -33,8 +33,6 @@ export function BannerSinConexion() {
           borderColor: esOscuro ? "#FF8383" : "#B42323",
         },
       ]}
-      accessibilityRole="alert"
-      accessibilityLabel="Sin conexión a internet"
     >
       <View style={styles.filaInfo}>
         <Ionicons
@@ -44,6 +42,8 @@ export function BannerSinConexion() {
         />
         <View style={styles.textos}>
           <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
             style={[
               styles.titulo,
               { color: esOscuro ? "#FF8383" : "#B42323" },
@@ -74,11 +74,12 @@ export function BannerSinConexion() {
         ]}
         accessibilityRole="button"
         accessibilityLabel="Reintentar conexión"
+        accessibilityState={{ disabled: verificando, busy: verificando }}
       >
         {verificando ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+          <ActivityIndicator size="small" color={esOscuro ? "#0C211C" : "#FFFFFF"} />
         ) : (
-          <Text style={styles.textoBoton}>Reintentar</Text>
+          <Text style={[styles.textoBoton, { color: esOscuro ? "#0C211C" : "#FFFFFF" }]}>Reintentar</Text>
         )}
       </Pressable>
     </View>
@@ -123,6 +124,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   botonReintentar: {
+    minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
@@ -132,6 +134,5 @@ const styles = StyleSheet.create({
   textoBoton: {
     fontFamily: "Outfit_500Medium",
     fontSize: 12,
-    color: "#FFFFFF",
   },
 });

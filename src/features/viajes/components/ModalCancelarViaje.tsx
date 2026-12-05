@@ -98,6 +98,7 @@ export function ModalCancelarViaje({
                 style={styles.contenedorTeclado}
             >
                 <View
+                accessibilityViewIsModal
                 style={[
                     styles.contenedor,
                     { backgroundColor: colores.superficie },
@@ -130,6 +131,9 @@ export function ModalCancelarViaje({
                                 <Pressable
                                     onPress={onCerrar}
                                     disabled={cargando}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Cerrar cancelación"
+                                    accessibilityState={{ disabled: cargando }}
                                     style={styles.botonCerrar}
                                 >
                                     <Ionicons
@@ -140,7 +144,7 @@ export function ModalCancelarViaje({
                                 </Pressable>
                             </View>
 
-                            <Text style={[styles.titulo, { color: colores.texto }]}>
+                            <Text accessibilityRole="header" style={[styles.titulo, { color: colores.texto }]}>
                                 ¿Por qué deseas cancelar?
                             </Text>
 
@@ -188,7 +192,7 @@ export function ModalCancelarViaje({
                                 onPress={() => setMotivoSeleccionado(motivo)}
                                 disabled={cargando}
                                 accessibilityRole="radio"
-                                accessibilityState={{ selected: seleccionado }}
+                                accessibilityState={{ checked: seleccionado, disabled: cargando }}
                                 style={[
                                     styles.opcion,
                                     {
@@ -259,6 +263,8 @@ export function ModalCancelarViaje({
                     <Pressable
                     onPress={onCerrar}
                     disabled={cargando}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: cargando }}
                     style={[
                         styles.botonSecundario,
                         { borderColor: colores.linea },
@@ -277,6 +283,8 @@ export function ModalCancelarViaje({
                     <Pressable
                     onPress={confirmar}
                     disabled={!puedeConfirmar}
+                    accessibilityRole="button"
+                    accessibilityState={{ busy: cargando, disabled: !puedeConfirmar }}
                     style={[
                         styles.botonConfirmar,
                         {
@@ -291,7 +299,7 @@ export function ModalCancelarViaje({
                         styles.textoConfirmar,
                         {
                             color: puedeConfirmar
-                            ? "#FFFFFF"
+                            ? colores.textoSobreError
                             : colores.secundario,
                         },
                         ]}
