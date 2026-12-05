@@ -1,3 +1,4 @@
+import { formatearFechaHora as formatearFechaHoraComun } from "../../../shared/utils/formato.ts";
 import type { PuntoMapa } from "@/features/viajes/types/tiposMapa";
 import type { MetodoPago, TipoServicio } from "@/features/viajes/context/ViajeContext";
 
@@ -51,31 +52,10 @@ export function calcularMinutos(km: number, servicio: TipoServicio) {
   return Math.max(1, Math.ceil(km * MINUTOS_POR_KM * factor));
 }
 
-export function formatearSoles(monto: number) {
-  return `S/ ${monto.toFixed(2)}`;
-}
+export { formatearHora, formatearSoles } from "../../../shared/utils/formato.ts";
 
-// Hora en formato "9:44 a. m."
-export function formatearHora(fecha: Date) {
-  const horas = fecha.getHours();
-  const minutos = fecha.getMinutes().toString().padStart(2, "0");
-  const sufijo = horas >= 12 ? "p. m." : "a. m.";
-
-  return `${horas % 12 || 12}:${minutos} ${sufijo}`;
-}
-
-const DIAS_SEMANA = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
-const MESES = [
-  "ene", "feb", "mar", "abr", "may", "jun",
-  "jul", "ago", "sep", "oct", "nov", "dic",
-];
-
-// Fecha y hora en formato "Lun, 12 may 2025 • 10:24 a. m."
 export function formatearFechaHora(fecha: Date) {
-  const dia = DIAS_SEMANA[fecha.getDay()];
-  const mes = MESES[fecha.getMonth()];
-
-  return `${dia}, ${fecha.getDate()} ${mes} ${fecha.getFullYear()} • ${formatearHora(fecha)}`;
+  return formatearFechaHoraComun(fecha, "historial");
 }
 
 // Punto de la ruta al que se llegó tras recorrer `avance` (0 a 1) del camino

@@ -7,13 +7,14 @@ import {
   StyleSheet,
   ViewStyle,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 
 interface PropsContenedorPantalla {
   children: React.ReactNode;
   estilo?: StyleProp<ViewStyle>;
   estiloContenedorContenido?: StyleProp<ViewStyle>;
   conScroll?: boolean;
+  edges?: readonly Edge[];
 }
 
 export function ContenedorPantalla({
@@ -21,11 +22,12 @@ export function ContenedorPantalla({
   estilo,
   estiloContenedorContenido,
   conScroll = true,
+  edges,
 }: PropsContenedorPantalla) {
   const { colores } = useAltokkeTheme();
 
   return (
-    <SafeAreaView 
+    <SafeAreaView edges={edges}
       style={[
         estilos.areaSegura,
         {
