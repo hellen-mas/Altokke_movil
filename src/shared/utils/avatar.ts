@@ -80,8 +80,8 @@ export async function validarFotoModeracion(
       mimeType: "image/jpeg",
     });
     return { ok: true };
-  } catch (err: any) {
-    return { ok: false, error: err.message || "La foto no cumple con las políticas de contenido." };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : "La foto no cumple con las políticas de contenido." };
   }
 }
 
@@ -102,7 +102,7 @@ export async function subirFotoAvatar(
       mimeType: "image/jpeg",
     });
     return { ok: true, url: data.url };
-  } catch (err: any) {
-    return { ok: false, error: err.message || "Error al subir foto de perfil." };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : "Error al subir foto de perfil." };
   }
 }

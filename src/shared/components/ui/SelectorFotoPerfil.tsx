@@ -51,9 +51,9 @@ export function SelectorFotoPerfil({
       }
 
       alCambiarFoto(resultado.uri, resultado.base64 || null);
-    } catch (error: any) {
+    } catch (error: unknown) {
       setValidando(false);
-      Alert.alert("Foto de perfil", error?.message || "No se pudo seleccionar la imagen.");
+      Alert.alert("Foto de perfil", error instanceof Error ? error.message : "No se pudo seleccionar la imagen.");
     }
   };
 
