@@ -157,6 +157,13 @@ Antes de compilar, ejecutar `npx expo install --check`, `npx expo-doctor@latest`
 
 EAS usa `development` para el cliente de desarrollo, `preview` para el APK interno y `production` para el AAB con incremento de versión remoto. La pista configurada para el envío de producción es `internal`. Probar el APK instalado sin Metro, incluyendo arranque, acceso, mapa y notificaciones. Si se genera un AAB, comprobar su versión, firma y permisos.
 
+### Validación de entrega interna
+
+- Registrar perfil, commit, paquete, versión y resultado de la verificación de firma de cada artefacto. En Android, distinguir el certificado del APK local, la clave de subida del AAB y el certificado con el que firma Google Play. La identidad publicada se conserva como `pe.altokke.movil`.
+- Validar en un dispositivo el retorno `altokkemovil:///google-auth`, Maps con las restricciones del paquete y certificado del artefacto, FCM, los sonidos y el módulo nativo. La prueba de APNs requiere un artefacto iOS firmado y un iPhone. Registrar recepción y navegación de una notificación por separado.
+- Una variante con otro identificador requiere su propio cliente Firebase, restricciones de Maps, configuración OAuth y prueba de instalación paralela. El repositorio contiene un único cliente Android para el paquete actual. Para evaluar EAS Update se necesitan una política de versiones de runtime y canales compatibles. Los cambios nativos requieren una compilación nueva.
+- Separar la compilación de cualquier envío por `eas submit`. Antes de enviar, verificar App content, App Privacy, declaraciones de permisos y privacidad, y la URL pública de eliminación de cuenta. Confirmar si aplica la [prueba cerrada exigida por Google Play](https://support.google.com/googleplay/android-developer/answer/14151465) y si la [revisión de TestFlight externo](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/) corresponde al perfil de distribución.
+
 ## Trabajo colaborativo
 
 El equipo utiliza ramas de funcionalidades, revisión por Pull Requests y una rama `develop` para integrar avances. Los cambios aprobados se incorporan después a `main` como versión principal del proyecto.
