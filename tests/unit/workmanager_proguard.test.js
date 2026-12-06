@@ -20,8 +20,7 @@ test("ignora reglas comentadas y mantiene una sola regla activa tras repetir el 
     assert.equal(await readFile(ruta, "utf8"), primero);
     const reglas = primero.split("\n").filter((linea) => linea.startsWith("-keep"));
     assert.deepEqual(reglas, [
-      "-keep class androidx.work.impl.WorkDatabase { *; }",
-      "-keep class androidx.work.impl.WorkDatabase_Impl { *; }",
+      "-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }",
     ]);
   } finally {
     await rm(directorio, { recursive: true, force: true });
