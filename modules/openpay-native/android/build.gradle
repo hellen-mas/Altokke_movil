@@ -12,6 +12,7 @@ android {
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
+    consumerProguardFiles 'consumer-rules.pro'
   }
 
   lintOptions {
@@ -20,7 +21,7 @@ android {
 }
 
 dependencies {
-  implementation files("libs/openpay-android-release.aar")
+  implementation project(path: ':' + project.name + '$sdk', configuration: 'default')
   implementation 'com.google.http-client:google-http-client:1.28.0'
   implementation 'com.google.http-client:google-http-client-android:1.28.0'
   implementation 'com.google.http-client:google-http-client-jackson2:1.28.0'

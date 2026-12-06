@@ -3,8 +3,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 
 const WORKMANAGER_RULES = [
-  "-keep class androidx.work.impl.WorkDatabase { *; }",
-  "-keep class androidx.work.impl.WorkDatabase_Impl { *; }",
+  "-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }",
 ];
 
 module.exports = function withWorkManagerProguard(config) {

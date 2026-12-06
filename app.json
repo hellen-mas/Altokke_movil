@@ -8,6 +8,7 @@
     "userInterfaceStyle": "automatic",
     "icon": "./assets/images/icon.png",
     "plugins": [
+      "./plugins/with-workmanager-proguard",
       "expo-router",
       "@react-native-community/datetimepicker",
       "expo-image",

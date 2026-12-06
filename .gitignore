@@ -68,3 +68,6 @@ docs/*
 # Archivos generados por módulos Android
 modules/**/android/build/
 modules/**/android/.gradle/
+
+crash-actual.txt
+error-arranque.txt
