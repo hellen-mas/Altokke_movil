@@ -20,12 +20,13 @@ export function AvatarPerfil({
   const { colores } = useAltokkeTheme();
 
   const iniciales = nombre
-    .split(" ")
+    .trim()
+    .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((palabra) => palabra[0])
     .join("")
-    .toUpperCase();
+    .toUpperCase() || "?";
 
   const circulo = {
     width: tamano,

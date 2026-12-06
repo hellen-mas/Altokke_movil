@@ -48,7 +48,7 @@ export function TarjetaPerfilCuenta({
       <View style={styles.estadisticas}>
         <Ionicons name="star" size={15} color="#D3A33B" />
         <Text style={[styles.textoEstadisticas, { color: colores.secundario }]}>
-          {calificacion.toFixed(1)} · {viajes} viajes
+          {calificacion.toFixed(1)} · {viajes} {viajes === 1 ? "viaje" : "viajes"}
         </Text>
       </View>
 

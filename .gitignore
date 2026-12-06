@@ -13,6 +13,7 @@ expo-env.d.ts
 .kotlin/
 *.orig.*
 *.jks
+*.keystore
 *.p8
 *.p12
 *.key
@@ -32,8 +33,8 @@ yarn-error.*
 
 # local env files
 .env
-.env*.local
-.env.local
+.env.*
+!.env.example
 
 # typescript
 *.tsbuildinfo
@@ -67,3 +68,6 @@ docs/*
 # Archivos generados por módulos Android
 modules/**/android/build/
 modules/**/android/.gradle/
+
+crash-actual.txt
+error-arranque.txt

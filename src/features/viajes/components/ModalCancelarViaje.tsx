@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAsyncLock } from "@/shared/hooks/useAsyncLock";
 import { 
     FlatList,
     KeyboardAvoidingView,
@@ -51,6 +52,12 @@ export function ModalCancelarViaje({
     const { colores } = useAltokkeTheme();
     const [motivoSeleccionado, setMotivoSeleccionado] = useState<string | null>(null);
     const [detalleOtro, setDetalleOtro] = useState("");
+    const [error, setError] = useState("");
+    const { bloqueado, cerrojoRef, ejecutarSeguro } = useAsyncLock();
+    const ocupado = cargando || bloqueado;
+    const cerrar = () => {
+        if (!cargando && !cerrojoRef.current) onCerrar();
+    };
 
     const motivos =
         rol === "pasajero"
@@ -64,6 +71,7 @@ export function ModalCancelarViaje({
                 if (!efectoActivo) return;
                 setMotivoSeleccionado(null);
                 setDetalleOtro("");
+                setError("");
             });
         }
         return () => {
@@ -78,10 +86,17 @@ export function ModalCancelarViaje({
             : ""
         : motivoSeleccionado ?? "";
     
-    const puedeConfirmar = Boolean(motivoFinal.trim()) && !cargando;
+    const puedeConfirmar = Boolean(motivoFinal) && !ocupado;
     const confirmar = () => {
         if (!puedeConfirmar) return;
-        void onConfirmar(motivoFinal);
+        void ejecutarSeguro(async () => {
+            setError("");
+            try {
+                await onConfirmar(motivoFinal);
+            } catch {
+                setError("No se pudo cancelar el viaje. Vuelve a intentarlo.");
+            }
+        });
     };
 
     return (
@@ -90,7 +105,7 @@ export function ModalCancelarViaje({
             transparent
             animationType="fade"
             statusBarTranslucent
-            onRequestClose={onCerrar}
+            onRequestClose={cerrar}
         >  
             <View style={styles.overlay}>
             <KeyboardAvoidingView
@@ -98,6 +113,7 @@ export function ModalCancelarViaje({
                 style={styles.contenedorTeclado}
             >
                 <View
+                accessibilityViewIsModal
                 style={[
                     styles.contenedor,
                     { backgroundColor: colores.superficie },
@@ -128,8 +144,11 @@ export function ModalCancelarViaje({
                                 </View>
 
                                 <Pressable
-                                    onPress={onCerrar}
-                                    disabled={cargando}
+                                    onPress={cerrar}
+                                    disabled={ocupado}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Cerrar cancelación"
+                                    accessibilityState={{ disabled: ocupado }}
                                     style={styles.botonCerrar}
                                 >
                                     <Ionicons
@@ -140,7 +159,7 @@ export function ModalCancelarViaje({
                                 </Pressable>
                             </View>
 
-                            <Text style={[styles.titulo, { color: colores.texto }]}>
+                            <Text accessibilityRole="header" style={[styles.titulo, { color: colores.texto }]}>
                                 ¿Por qué deseas cancelar?
                             </Text>
 
@@ -185,10 +204,13 @@ export function ModalCancelarViaje({
 
                         return (
                             <Pressable
-                                onPress={() => setMotivoSeleccionado(motivo)}
-                                disabled={cargando}
+                                onPress={() => {
+                                    setError("");
+                                    setMotivoSeleccionado(motivo);
+                                }}
+                                disabled={ocupado}
                                 accessibilityRole="radio"
-                                accessibilityState={{ selected: seleccionado }}
+                                accessibilityState={{ checked: seleccionado, disabled: ocupado }}
                                 style={[
                                     styles.opcion,
                                     {
@@ -230,8 +252,11 @@ export function ModalCancelarViaje({
                         requiereDetalle ? (
                             <TextInput
                                 value={detalleOtro}
-                                onChangeText={setDetalleOtro}
-                                editable={!cargando}
+                                onChangeText={(texto) => {
+                                    setError("");
+                                    setDetalleOtro(texto);
+                                }}
+                                editable={!ocupado}
                                 placeholder="Describe brevemente el motivo..."
                                 placeholderTextColor={colores.secundario}
                                 multiline
@@ -250,6 +275,7 @@ export function ModalCancelarViaje({
                     }
                 />
 
+                {!!error && <Text accessibilityRole="alert" style={{ color: colores.error }}>{error}</Text>}
                 <View
                     style={[
                     styles.botones,
@@ -257,8 +283,10 @@ export function ModalCancelarViaje({
                     ]}
                 >
                     <Pressable
-                    onPress={onCerrar}
-                    disabled={cargando}
+                    onPress={cerrar}
+                    disabled={ocupado}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: ocupado }}
                     style={[
                         styles.botonSecundario,
                         { borderColor: colores.linea },
@@ -277,6 +305,8 @@ export function ModalCancelarViaje({
                     <Pressable
                     onPress={confirmar}
                     disabled={!puedeConfirmar}
+                    accessibilityRole="button"
+                    accessibilityState={{ busy: ocupado, disabled: !puedeConfirmar }}
                     style={[
                         styles.botonConfirmar,
                         {
@@ -291,12 +321,12 @@ export function ModalCancelarViaje({
                         styles.textoConfirmar,
                         {
                             color: puedeConfirmar
-                            ? "#FFFFFF"
+                            ? colores.textoSobreError
                             : colores.secundario,
                         },
                         ]}
                     >
-                        {cargando ? "Cancelando..." : "Confirmar cancelación"}
+                        {ocupado ? "Cancelando..." : "Confirmar cancelación"}
                     </Text>
                     </Pressable>
                 </View>

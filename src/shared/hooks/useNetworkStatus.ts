@@ -3,9 +3,15 @@ import NetInfo, { type NetInfoState, NetInfoStateType } from "@react-native-comm
 
 export interface AltokkeNetworkState {
   sinConexion: boolean;
-  conectado: boolean;
+  conectado: boolean | null;
   tipoConexion: NetInfoStateType;
   reverificar: () => Promise<boolean>;
+}
+
+export function obtenerConectividad(estado: NetInfoState): boolean | null {
+  if (estado.isConnected === false || estado.isInternetReachable === false) return false;
+  if (estado.isConnected === true && estado.isInternetReachable === true) return true;
+  return null;
 }
 
 /**
@@ -13,45 +19,20 @@ export interface AltokkeNetworkState {
  * Monitorea caídas de señal 3G/4G en Bagua sin provocar render loops infinitos.
  */
 export function useNetworkStatus(): AltokkeNetworkState {
-  const [conectado, setConectado] = useState(true);
+  const [conectado, setConectado] = useState<boolean | null>(null);
   const [tipoConexion, setTipoConexion] = useState<NetInfoStateType>(NetInfoStateType.unknown);
 
   useEffect(() => {
-    let montado = true;
-
-    // Suscripción con filtro de cambios primitivos para evitar re-renders innecesarios
-    const unsub = NetInfo.addEventListener((estado: NetInfoState) => {
-      if (!montado) return;
-      const estaConectado = Boolean(estado.isConnected && estado.isInternetReachable !== false);
-      setConectado((anterior) => (anterior !== estaConectado ? estaConectado : anterior));
-      setTipoConexion((anterior) => (anterior !== estado.type ? estado.type : anterior));
+    return NetInfo.addEventListener((estado) => {
+      setConectado(obtenerConectividad(estado));
+      setTipoConexion(estado.type);
     });
-
-    // Consulta inicial inmediata
-    NetInfo.fetch()
-      .then((estado) => {
-        if (!montado) return;
-        const estaConectado = Boolean(estado.isConnected && estado.isInternetReachable !== false);
-        setConectado(estaConectado);
-        setTipoConexion(estado.type);
-      })
-      .catch((err: unknown) => {
-        console.warn("Aviso al verificar estado inicial de red:", err);
-      });
-
-    return () => {
-      montado = false;
-      unsub();
-    };
   }, []);
 
   const reverificar = useCallback(async (): Promise<boolean> => {
     try {
       const estado = await NetInfo.refresh();
-      const estaConectado = Boolean(estado.isConnected && estado.isInternetReachable !== false);
-      setConectado(estaConectado);
-      setTipoConexion(estado.type);
-      return estaConectado;
+      return obtenerConectividad(estado) === true;
     } catch (err) {
       console.warn("Aviso al refrescar conexión:", err);
       return false;
@@ -59,7 +40,7 @@ export function useNetworkStatus(): AltokkeNetworkState {
   }, []);
 
   return {
-    sinConexion: !conectado,
+    sinConexion: conectado === false,
     conectado,
     tipoConexion,
     reverificar,

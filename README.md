@@ -92,7 +92,7 @@ La rama **main** contiene la versión principal una vez fusionados los cambios a
 ### 2. Instalar dependencias
 
 ```bash
-npm install
+npm ci
 ```
 
 ### 3. Configurar el entorno
@@ -109,8 +109,12 @@ EXPO_PUBLIC_SUPABASE_KEY=TU_CLAVE_PUBLICA
 Para los mapas nativos de Android, configurar si corresponde:
 
 ```dotenv
-EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=TU_CLAVE_DE_MAPAS_RESTRINGIDA
+GOOGLE_MAPS_API_KEY=TU_CLAVE_DE_MAPAS_RESTRINGIDA
 ```
+
+El nombre anterior `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` sigue disponible durante la transición. Si ambos faltan, Android utiliza MapLibre.
+
+Para recargas de prueba, configurar `EXPO_PUBLIC_OPENPAY_SANDBOX` junto con `EXPO_PUBLIC_OPENPAY_MERCHANT_ID` y `EXPO_PUBLIC_OPENPAY_PUBLIC_KEY` del comercio de sandbox. Sin el valor explícito `true` para el flag, la recarga está bloqueada. Sin los identificadores, no se puede tokenizar la tarjeta.
 
 **Importante:** toda variable `EXPO_PUBLIC_*` se incorpora al cliente y **no es secreta**. Restringir la clave de Google Maps por aplicación y API en Google Cloud. No colocar tokens de ApiPeru, Sightengine ni `SUPABASE_SERVICE_ROLE_KEY` en `.env` del cliente. Esos secretos pertenecen al entorno seguro de las Edge Functions. No subir archivos `.env` con credenciales reales al repositorio.
 
@@ -136,7 +140,29 @@ Scripts adicionales:
 | `npm run ios` | Abre el flujo de Expo para iOS, si el entorno lo permite |
 | `npm run web` | Ejecuta el proyecto en entorno web |
 | `npm run lint` | Ejecuta ESLint |
-| `npx tsc --noEmit` | Comprueba tipos TypeScript |
+| `npx --no-install tsc --noEmit` | Comprueba tipos TypeScript |
+
+### Validar cambios y perfiles
+
+Con Node.js 24, ejecutar las mismas comprobaciones que el Pull Request:
+
+```bash
+npm ci
+npm run lint
+npx --no-install tsc --noEmit
+node --test tests/unit/*.test.js
+```
+
+Antes de compilar, ejecutar `npx expo install --check`, `npx expo-doctor@latest` y `npx expo config --type public`. Revisar esta última salida en local y compartir solo el resultado de la comprobación, sin valores.
+
+EAS usa `development` para el cliente de desarrollo, `preview` para el APK interno y `production` para el AAB con incremento de versión remoto. La pista configurada para el envío de producción es `internal`. Probar el APK instalado sin Metro, incluyendo arranque, acceso, mapa y notificaciones. Si se genera un AAB, comprobar su versión, firma y permisos.
+
+### Validación de entrega interna
+
+- Registrar perfil, commit, paquete, versión y resultado de la verificación de firma de cada artefacto. En Android, distinguir el certificado del APK local, la clave de subida del AAB y el certificado con el que firma Google Play. La identidad publicada se conserva como `pe.altokke.movil`.
+- Validar en un dispositivo el retorno `altokkemovil:///google-auth`, Maps con las restricciones del paquete y certificado del artefacto, FCM, los sonidos y el módulo nativo. La prueba de APNs requiere un artefacto iOS firmado y un iPhone. Registrar recepción y navegación de una notificación por separado.
+- Una variante con otro identificador requiere su propio cliente Firebase, restricciones de Maps, configuración OAuth y prueba de instalación paralela. El repositorio contiene un único cliente Android para el paquete actual. Para evaluar EAS Update se necesitan una política de versiones de runtime y canales compatibles. Los cambios nativos requieren una compilación nueva.
+- Separar la compilación de cualquier envío por `eas submit`. Antes de enviar, verificar App content, App Privacy, declaraciones de permisos y privacidad, y la URL pública de eliminación de cuenta. Confirmar si aplica la [prueba cerrada exigida por Google Play](https://support.google.com/googleplay/android-developer/answer/14151465) y si la [revisión de TestFlight externo](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/) corresponde al perfil de distribución.
 
 ## Trabajo colaborativo
 

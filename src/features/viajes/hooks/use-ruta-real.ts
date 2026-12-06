@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { calcularRutaMototaxi } from "@/features/viajes/services/routingService";
+import { useEffect, useEffectEvent, useState } from "react";
+import { calcularRutaMototaxi, claveRuta } from "@/features/viajes/services/routingService";
 import type { PuntoMapa } from "@/features/viajes/types/tiposMapa";
 
 export interface RutaReal {
@@ -25,57 +25,34 @@ export function useRutaReal(
   origen: PuntoMapa | null | undefined,
   destino: PuntoMapa | null | undefined
 ): RutaReal {
-  // Se usan números sueltos (no los objetos) como dependencias del efecto:
-  // un objeto nuevo con las mismas coordenadas no debe repetir la consulta.
-  const origenLat = origen?.latitude;
-  const origenLng = origen?.longitude;
-  const destinoLat = destino?.latitude;
-  const destinoLng = destino?.longitude;
-
-  const clave =
-    origenLat !== undefined &&
-    origenLng !== undefined &&
-    destinoLat !== undefined &&
-    destinoLng !== undefined
-      ? `${origenLat},${origenLng},${destinoLat},${destinoLng}`
-      : null;
-
+  const clave = origen && destino ? claveRuta(origen, destino) : null;
   const [guardada, setGuardada] = useState<RutaGuardada | null>(null);
 
-  useEffect(() => {
-    if (
-      clave === null ||
-      origenLat === undefined ||
-      origenLng === undefined ||
-      destinoLat === undefined ||
-      destinoLng === undefined
-    ) {
-      return;
-    }
-
-    // Si el origen o destino cambia antes de que responda OSRM, se ignora la respuesta vieja.
-    let activo = true;
-
-    calcularRutaMototaxi(
-      { latitude: origenLat, longitude: origenLng },
-      { latitude: destinoLat, longitude: destinoLng }
-    )
+  const solicitar = useEffectEvent((claveActual: string, signal: AbortSignal) => {
+    if (!origen || !destino) return;
+    void calcularRutaMototaxi(origen, destino, signal)
       .then((resultado) => {
-        if (!activo) return;
-        setGuardada({
-          clave,
-          ruta: resultado.coordenadasRuta,
-          esRespaldo: resultado.esRespaldo,
-        });
+        if (!signal.aborted) {
+          setGuardada({
+            clave: claveActual,
+            ruta: resultado.coordenadasRuta,
+            esRespaldo: resultado.esRespaldo,
+          });
+        }
       })
-      .catch((error) => {
-        console.warn("No se pudo calcular la ruta:", error);
+      .catch(() => {
+        if (!signal.aborted) {
+          setGuardada({ clave: claveActual, ruta: [origen, destino], esRespaldo: true });
+        }
       });
+  });
 
-    return () => {
-      activo = false;
-    };
-  }, [clave, origenLat, origenLng, destinoLat, destinoLng]);
+  useEffect(() => {
+    if (!clave) return;
+    const controller = new AbortController();
+    solicitar(clave, controller.signal);
+    return () => controller.abort();
+  }, [clave]);
 
   if (!origen || !destino) {
     return { ruta: [], esRespaldo: false, cargando: false };

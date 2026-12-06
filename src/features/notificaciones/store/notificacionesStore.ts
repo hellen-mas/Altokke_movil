@@ -2,17 +2,18 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { almacenamientoSeguro } from "@/shared/api/almacenamientoSeguro";
 import {
-  NotificacionItem,
+  type NotificacionItem,
   PREFERENCIAS_POR_DEFECTO,
-  PreferenciasNotificaciones,
+  type PreferenciasNotificaciones,
 } from "../types/notificaciones";
 import { pasajeroService } from "@/features/pasajeros/services/pasajeroService";
 
-function formatearHora(fecha: Date): string {
-  const horas = fecha.getHours().toString().padStart(2, "0");
-  const minutos = fecha.getMinutes().toString().padStart(2, "0");
-  return `${horas}:${minutos}`;
-}
+import { formatearHora } from "@/shared/utils/formato";
+
+const LIMITE_HISTORIAL = 50;
+const NOTIFICACIONES_VACIAS: NotificacionItem[] = [];
+let colaPreferencias: Promise<void> = Promise.resolve();
+let generacionCuenta = 0;
 
 export function crearNotificacionBienvenida(): NotificacionItem {
   const ahora = new Date();
@@ -140,12 +141,13 @@ export function mapearEstadoANotificacion(
 }
 
 export interface NotificacionesStore {
+  usuarioId: string | null;
   notificaciones: NotificacionItem[];
   preferencias: PreferenciasNotificaciones;
   cargando: boolean;
 
   // Acciones
-  setCargando: (cargando: boolean) => void;
+  activarCuenta: (usuarioId: string) => void;
   marcarComoLeida: (id: string) => void;
   marcarTodasLeidas: () => void;
   eliminarNotificacion: (id: string) => void;
@@ -159,25 +161,36 @@ export interface NotificacionesStore {
     estado: string,
     metadata?: { conductorNombre?: string }
   ) => void;
-  agregarNotificacion: (notificacion: NotificacionItem) => void;
-  inicializarHistorialNotificaciones: (viajes: { id: string; estado: string | null; creado_en?: string | null }[]) => void;
   limpiarNotificaciones: () => void;
 }
 
 export const useNotificacionesStore = create<NotificacionesStore>()(
   persist(
     (set, get) => ({
-      notificaciones: [crearNotificacionBienvenida()],
+      usuarioId: null,
+      notificaciones: NOTIFICACIONES_VACIAS,
       preferencias: PREFERENCIAS_POR_DEFECTO,
       cargando: false,
 
-      limpiarNotificaciones: () =>
+      limpiarNotificaciones: () => {
+        generacionCuenta++;
         set({
-          notificaciones: [crearNotificacionBienvenida()],
+          usuarioId: null,
+          notificaciones: NOTIFICACIONES_VACIAS,
+          preferencias: PREFERENCIAS_POR_DEFECTO,
           cargando: false,
-        }),
+        });
+      },
 
-      setCargando: (cargando) => set({ cargando }),
+      activarCuenta: (usuarioId) => {
+        if (get().usuarioId === usuarioId) return;
+        generacionCuenta++;
+        set({
+          usuarioId,
+          notificaciones: [crearNotificacionBienvenida()],
+          preferencias: PREFERENCIAS_POR_DEFECTO,
+        });
+      },
 
       marcarComoLeida: (id) =>
         set((state) => ({
@@ -199,37 +212,31 @@ export const useNotificacionesStore = create<NotificacionesStore>()(
           notificaciones: state.notificaciones.filter((item) => item.id !== id),
         })),
 
-      actualizarPreferencia: async (clave, valor, userId) => {
-        const nuevoEstado = {
-          ...get().preferencias,
-          [clave]: valor,
-        };
-        set({ preferencias: nuevoEstado });
-
-        if (userId) {
+      actualizarPreferencia: (clave, valor, userId) => {
+        const generacion = generacionCuenta;
+        const operacion = colaPreferencias.then(async () => {
+          if (!userId || get().usuarioId !== userId || generacion !== generacionCuenta) return;
+          const previo = get().preferencias;
+          const siguiente = { ...previo, [clave]: valor };
+          set({ preferencias: siguiente });
           try {
-            await pasajeroService.guardarPreferencias(userId, {
-              notificaciones: nuevoEstado,
-            });
-          } catch (err) {
-            console.warn("Aviso al guardar preferencias en perfil:", err);
+            await pasajeroService.guardarPreferencias(userId, { notificaciones: siguiente });
+          } catch {
+            if (get().usuarioId === userId && generacion === generacionCuenta) {
+              set({ preferencias: previo });
+              throw new Error("No se pudo guardar la preferencia de notificaciones.");
+            }
           }
-        }
+        });
+        colaPreferencias = operacion.catch(() => {});
+        return operacion;
       },
 
-      agregarNotificacion: (notificacion) =>
-        set((state) => {
-          if (state.notificaciones.some((n) => n.id === notificacion.id)) {
-            return state;
-          }
-          return { notificaciones: [notificacion, ...state.notificaciones].slice(0, 50) };
-        }),
-
       procesarEstadoViaje: (viajeId, estado, metadata) => {
-        const { preferencias, notificaciones } = get();
+        const { usuarioId, preferencias, notificaciones } = get();
 
         // Verificar si las notificaciones de viaje están activadas
-        if (!preferencias.viaje) {
+        if (!usuarioId || !preferencias.viaje) {
           return;
         }
 
@@ -250,45 +257,40 @@ export const useNotificacionesStore = create<NotificacionesStore>()(
         }
 
         set((state) => ({
-          notificaciones: [nuevaNotificacion, ...state.notificaciones],
+          notificaciones: [nuevaNotificacion, ...state.notificaciones].slice(0, LIMITE_HISTORIAL),
         }));
       },
 
-      inicializarHistorialNotificaciones: (viajes) => {
-        const existentes = get().notificaciones;
-        const nuevasDerivadas: NotificacionItem[] = [];
-
-        for (const v of viajes) {
-          if (!v.id || !v.estado) continue;
-          const idEvento = `${v.id}_${v.estado}`;
-          if (existentes.some((n) => n.id === idEvento)) continue;
-
-          const item = mapearEstadoANotificacion(
-            v.id,
-            v.estado,
-            v.creado_en ? new Date(v.creado_en) : new Date()
-          );
-
-          if (item) {
-            item.leida = true; // Pasadas se marcan leídas
-            nuevasDerivadas.push(item);
-          }
-        }
-
-        if (nuevasDerivadas.length > 0) {
-          set((state) => ({
-            notificaciones: [...nuevasDerivadas, ...state.notificaciones],
-          }));
-        }
-      },
     }),
     {
       name: "altokke-notificaciones-almacenadas",
       storage: createJSONStorage(() => almacenamientoSeguro),
+      version: 1,
+      skipHydration: true,
+      migrate: () => ({
+        usuarioId: null,
+        notificaciones: NOTIFICACIONES_VACIAS,
+        preferencias: PREFERENCIAS_POR_DEFECTO,
+      }),
+      merge: (persistido, actual) => {
+        const anterior = persistido as Partial<NotificacionesStore> | undefined;
+        if (!anterior?.usuarioId || actual.usuarioId) return actual;
+        return {
+          ...actual,
+          usuarioId: anterior.usuarioId,
+          notificaciones: (anterior.notificaciones ?? NOTIFICACIONES_VACIAS).slice(0, LIMITE_HISTORIAL),
+          preferencias: { ...PREFERENCIAS_POR_DEFECTO, ...anterior.preferencias },
+        };
+      },
       partialize: (state) => ({
+        usuarioId: state.usuarioId,
         notificaciones: state.notificaciones,
         preferencias: state.preferencias,
       }),
     }
   )
 );
+
+export const cargarHistorialNotificaciones = Promise.resolve()
+  .then(() => useNotificacionesStore.persist.rehydrate())
+  .catch(() => console.warn("No se pudo cargar el historial local de notificaciones."));

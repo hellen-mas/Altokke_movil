@@ -13,14 +13,17 @@ import { useEffect } from "react";
 import NetInfo from "@react-native-community/netinfo";
 import { focusManager, onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/shared/api/queryClient";
+import { obtenerConectividad } from "@/shared/hooks/useNetworkStatus";
 import { AppState, Platform, StatusBar } from "react-native";
 import "@/features/notificaciones/services/configuracionNotificaciones";
 import { useSincronizarTokenPush } from "@/features/notificaciones/hooks/useSincronizarTokenPush";
+import { useNotificacionesStore } from "@/features/notificaciones/store/notificacionesStore";
 import { useNotificacionesPush } from "@/features/notificaciones/hooks/useNotificacionesPush";
 
 onlineManager.setEventListener((setOnline) =>
   NetInfo.addEventListener((estado) => {
-    setOnline(Boolean(estado.isConnected));
+    const conectado = obtenerConectividad(estado);
+    if (conectado !== null) setOnline(conectado);
   })
 );
 
@@ -49,6 +52,9 @@ export default function TabLayout() {
   useEffect(() => {
     if (Platform.OS === "web") return;
     const suscripcion = AppState.addEventListener("change", (estado) => {
+      if (estado === "active") {
+        void NetInfo.refresh().catch(() => console.warn("No se pudo verificar la conexión."));
+      }
       focusManager.setFocused(estado === "active");
     });
     return () => suscripcion.remove();
@@ -60,6 +66,7 @@ export default function TabLayout() {
     return useAuthStore.subscribe((estado, anterior) => {
       if (anterior.userId && estado.userId !== anterior.userId) {
         queryClient.clear();
+        useNotificacionesStore.getState().limpiarNotificaciones();
       }
     });
   }, []);

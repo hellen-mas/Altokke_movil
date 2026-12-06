@@ -21,7 +21,13 @@ export function usePuntoConLimite(
   const longitud = punto?.longitude;
 
   useEffect(() => {
-    if (latitud === undefined || longitud === undefined) return;
+    if (latitud === undefined || longitud === undefined) {
+      anclaRef.current = null;
+      ultimoCambioRef.current = 0;
+      let activo = true;
+      queueMicrotask(() => { if (activo) setAncla(null); });
+      return () => { activo = false; };
+    }
 
     const nuevo = { latitude: latitud, longitude: longitud };
     const anterior = anclaRef.current;
@@ -39,5 +45,5 @@ export function usePuntoConLimite(
     setAncla(nuevo);
   }, [latitud, longitud, metrosMinimos, msMinimos]);
 
-  return ancla;
+  return punto ? ancla ?? punto : null;
 }

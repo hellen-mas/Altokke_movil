@@ -1,9 +1,20 @@
 // 1. edad - calcula mayoria de edad
-export function calcularEdad(fecha: Date | string): number {
-  if (!fecha) return 0;
-  const d = typeof fecha === "string" ? new Date(fecha.includes("T") ? fecha : `${fecha}T00:00:00`) : fecha;
-  if (isNaN(d.getTime())) return 0;
-  const hoy = new Date();
+export function interpretarFechaNacimiento(fecha: Date | string): Date | null {
+  if (typeof fecha !== "string") return Number.isFinite(fecha.getTime()) ? fecha : null;
+  const partes = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(fecha);
+  if (!partes) return null;
+  const [, anio, mes, dia] = partes;
+  const literal = `${anio}-${mes}-${dia}`;
+  const local = new Date(`${literal}T00:00:00`);
+  if (local.getFullYear() !== Number(anio) || local.getMonth() + 1 !== Number(mes) ||
+      local.getDate() !== Number(dia)) return null;
+  const resultado = fecha === literal ? local : new Date(fecha);
+  return Number.isFinite(resultado.getTime()) ? resultado : null;
+}
+
+export function calcularEdad(fecha: Date | string, hoy = new Date()): number {
+  const d = interpretarFechaNacimiento(fecha);
+  if (!d) return 0;
   let edad = hoy.getFullYear() - d.getFullYear();
   const m = hoy.getMonth() - d.getMonth();
   return (m < 0 || (m === 0 && hoy.getDate() < d.getDate())) ? edad - 1 : edad;

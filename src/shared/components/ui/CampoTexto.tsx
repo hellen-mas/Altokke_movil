@@ -23,7 +23,7 @@ export interface PropsCampoTexto extends TextInputProps {
 export const CampoTexto = ({
   nombreIcono,
   esPassword = false,
-  variante = "automático",
+  variante = "automatico",
   error = false,
   textoError,
   etiqueta,
@@ -63,6 +63,7 @@ export const CampoTexto = ({
           },
         ]}
       >
+          {nombreIcono && <Ionicons name={nombreIcono} size={19} color={colores.secundario} />}
           <View style={estilos.contenido}>
             <Text
               style={[
@@ -89,7 +90,7 @@ export const CampoTexto = ({
                 },
                 style,
               ]}
-              placeholder=""
+              placeholder={etiqueta !== placeholder && etiqueta ? placeholder : undefined}
               placeholderTextColor={colores.secundario}
               selectionColor={colores.exitoTexto}
               cursorColor={colores.exitoTexto}
@@ -198,7 +199,7 @@ const estilos = StyleSheet.create({
   },
 
   botonOjo: {
-    width: 38,
+    width: 44,
     height: 44,
     justifyContent: "center",
     alignItems: "center",

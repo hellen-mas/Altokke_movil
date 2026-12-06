@@ -18,8 +18,6 @@ export const ESPACIO_OCULTO_PANEL = Math.round(
   Dimensions.get("window").height * (POSICION_ALTA - POSICION_BAJA)
 );
 
-const FRACCIONES = [POSICION_BAJA, POSICION_ALTA];
-
 interface Props {
   children: ReactNode;
   footer?: ReactNode;
@@ -28,7 +26,7 @@ interface Props {
   posiciones?: (string | number)[];
   alCambiarPosicion?: (indice: number) => void;
   // Avisa cuántos píxeles tapa el panel; el mapa lo usa como margen inferior
-  // para centrarse en la parte visible. (Solo con las posiciones base.)
+  // para centrarse en la parte visible.
   alCambiarAlturaPanel?: (alturaPx: number) => void;
   // Avisa cuánta parte de la lista queda escondida bajo la pantalla en la posición
   // actual: en la baja hay que dejar ese espacio extra al final; en la alta es 0.
@@ -58,12 +56,16 @@ export function PanelDeslizableViaje({
   const [altoZona, setAltoZona] = useState(0);
   const [indice, setIndice] = useState(posicionInicial);
 
+  const puntos = posiciones ?? posicionesBase;
   useEffect(() => {
     if (altoZona === 0) return;
-    const fraccion = FRACCIONES[indice] ?? POSICION_BAJA;
-    alCambiarAlturaPanel?.(Math.round(altoZona * fraccion));
-    alCambiarEspacioOculto?.(Math.round(altoZona * (POSICION_ALTA - fraccion)));
-  }, [altoZona, indice, alCambiarAlturaPanel, alCambiarEspacioOculto]);
+    const alturas = puntos.map((punto) =>
+      typeof punto === "number" ? punto : (parseFloat(punto) / 100) * altoZona
+    );
+    const altura = alturas[indice] ?? alturas[0] ?? 0;
+    alCambiarAlturaPanel?.(Math.round(altura));
+    alCambiarEspacioOculto?.(Math.round(Math.max(0, ...alturas) - altura));
+  }, [altoZona, indice, puntos, alCambiarAlturaPanel, alCambiarEspacioOculto]);
 
   return (
     <>
@@ -76,7 +78,7 @@ export function PanelDeslizableViaje({
       <BottomSheet
         ref={referencia}
         index={posicionInicial}
-        snapPoints={posiciones ?? posicionesBase}
+        snapPoints={puntos}
         enableDynamicSizing={false}
         enablePanDownToClose={false}
         enableHandlePanningGesture

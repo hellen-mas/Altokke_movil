@@ -18,7 +18,7 @@ import { crearEstilos } from "./billetera.styles";
 import RecargaOpenpay from "./recarga-openpay";
 import { router, useLocalSearchParams } from "expo-router";
 
-const formatearMonto = (monto: number) => `S/ ${monto.toFixed(2)}`;
+import { formatearFechaHora, formatearSoles as formatearMonto } from "@/shared/utils/formato";
 
 const obtenerTipo = (tipo:MovimientoBilletera["tipo"]) => {
     const tipos = {
@@ -54,14 +54,7 @@ const obtenerIcono = (
   return iconos[tipo];
 };
 
-const formatearFecha = (fecha: string) =>
-  new Date(fecha).toLocaleDateString("es-PE", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const formatearFecha = (fecha: string) => formatearFechaHora(new Date(fecha), "historial");
 
 export default function BilleteraScreen() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);

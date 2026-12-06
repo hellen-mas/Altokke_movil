@@ -3,6 +3,7 @@ import { decode } from "base64-arraybuffer";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImageManipulator from "expo-image-manipulator";
 import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
+import { mapearErrorDatabase } from "./erroresDatabase";
 
 export type TipoDocumento =
   | "DNI_FRONTAL"
@@ -118,7 +119,7 @@ export const storageService = {
         const existente = await almacenamiento.exists(rutaFinal);
         if (existente.data === true) return rutaFinal;
       }
-      throw new Error(error.message);
+      throw new Error(mapearErrorDatabase(error, "No se pudo subir el archivo. Vuelve a intentarlo."));
     }
 
     return rutaFinal;
@@ -147,7 +148,7 @@ export const storageService = {
 
     if (errorConsulta) {
       throw new Error(
-        `No se pudieron consultar los documentos: ${errorConsulta.message}`
+        mapearErrorDatabase(errorConsulta, "No se pudieron consultar los documentos.")
       );
     }
 
@@ -207,7 +208,7 @@ export const storageService = {
 
       if (errorRegistro) {
         throw new Error(
-          `No se pudo registrar ${tipo}: ${errorRegistro.message}`
+        mapearErrorDatabase(errorRegistro, `No se pudo registrar el documento ${tipo}.`)
         );
       }
 

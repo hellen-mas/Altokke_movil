@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
+import React, { useState } from "react";
+import { useAsyncLock } from "@/shared/hooks/useAsyncLock";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -22,7 +23,7 @@ export interface PropsModalEdicionTexto {
   valor: string;
   onChangeValor: (texto: string) => void;
   onCerrar: () => void;
-  onGuardar: () => void;
+  onGuardar: (valor: string) => void | Promise<void>;
   guardando?: boolean;
   opciones?: readonly string[];
   tipoTeclado?: "default" | "email-address" | "phone-pad" | "numeric";
@@ -43,13 +44,41 @@ export function ModalEdicionTexto({
   tipoTeclado = "default",
 }: PropsModalEdicionTexto) {
   const { colores } = useAltokkeTheme();
+  const { bloqueado, cerrojoRef, ejecutarSeguro } = useAsyncLock();
+  const [error, setError] = useState("");
+  const ocupado = guardando || bloqueado;
+  const valorLimpio = valor.trim();
+  const deshabilitado = ocupado || !valorLimpio || Boolean(opciones && !opciones.includes(valorLimpio));
+
+  const cerrar = () => {
+    if (guardando || cerrojoRef.current) return;
+    setError("");
+    onCerrar();
+  };
+
+  const cambiar = (texto: string) => {
+    setError("");
+    onChangeValor(texto);
+  };
+
+  const guardar = () => {
+    if (deshabilitado) return;
+    void ejecutarSeguro(async () => {
+      setError("");
+      try {
+        await onGuardar(valorLimpio);
+      } catch {
+        setError("No se pudieron guardar los cambios. Vuelve a intentarlo.");
+      }
+    });
+  };
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onCerrar}
+      onRequestClose={cerrar}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -70,8 +99,8 @@ export function ModalEdicionTexto({
             </Text>
 
             <Pressable
-              onPress={onCerrar}
-              disabled={guardando}
+              onPress={cerrar}
+              disabled={ocupado}
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel="Cerrar modal"
@@ -98,9 +127,9 @@ export function ModalEdicionTexto({
                 <Pressable
                   key={opcion}
                   accessibilityRole="radio"
-                  accessibilityState={{ checked: valor === opcion, disabled: guardando }}
-                  disabled={guardando}
-                  onPress={() => onChangeValor(opcion)}
+                  accessibilityState={{ checked: valor === opcion, disabled: ocupado }}
+                  disabled={ocupado}
+                  onPress={() => cambiar(opcion)}
                   style={{
                     minHeight: 44,
                     flexDirection: "row",
@@ -125,15 +154,17 @@ export function ModalEdicionTexto({
               etiqueta={etiqueta}
               placeholder={placeholder}
               value={valor}
-              onChangeText={onChangeValor}
+              onChangeText={cambiar}
+              editable={!ocupado}
               keyboardType={tipoTeclado}
               autoFocus
             />
           )}
 
+          {!!error && <Text accessibilityRole="alert" style={{ color: colores.error }}>{error}</Text>}
           <Pressable
-            onPress={onGuardar}
-            disabled={guardando || !valor.trim() || Boolean(opciones && !opciones.includes(valor))}
+            onPress={guardar}
+            disabled={deshabilitado}
             accessibilityRole="button"
             accessibilityLabel="Guardar cambios"
             style={({ pressed }) => [
@@ -142,11 +173,11 @@ export function ModalEdicionTexto({
                 backgroundColor: pressed
                   ? colores.primarioPresionado
                   : colores.primario,
-                opacity: guardando || !valor.trim() ? 0.5 : 1,
+                opacity: deshabilitado ? 0.5 : 1,
               },
             ]}
           >
-            {guardando ? (
+            {ocupado ? (
               <ActivityIndicator size="small" color={colores.textoBoton} />
             ) : (
               <Text
