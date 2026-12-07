@@ -1,5 +1,5 @@
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import { calcularEdad } from "@/shared/utils/validaciones";
+import { calcularEdad, interpretarFechaNacimiento } from "@/shared/utils/validaciones";
 import { Ionicons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import React, { useState } from "react";
@@ -28,7 +28,7 @@ export function CampoFechaNacimiento({
   const { esOscuro, colores } = useAltokkeTheme();
 
   // Normalizar fecha
-  const fechaObj: Date | null = valorFecha || (valorIso ? new Date(`${valorIso}T00:00:00`) : null);
+  const fechaObj: Date | null = valorFecha ?? (valorIso ? interpretarFechaNacimiento(valorIso) : null);
   const fechaValida =
     fechaObj !== null &&
     !Number.isNaN(fechaObj.getTime());
@@ -50,10 +50,11 @@ export function CampoFechaNacimiento({
 
   const aplicarFecha = (fecha?: Date) => {
     if (Platform.OS === "android") setMostrar(false);
-    if (!fecha) return;
+    if (!fecha || !interpretarFechaNacimiento(fecha)) return;
 
     if (calcularEdad(fecha) < 18) {
       Alert.alert("Restricción de edad (+18)", "Debes tener al menos 18 años para registrarte en Altokke.");
+      return;
     }
 
     if (alCambiarFecha) {

@@ -1,0 +1,2 @@
+-keep class mx.openpay.android.** { *; }
+-keepattributes RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations,AnnotationDefault,Signature

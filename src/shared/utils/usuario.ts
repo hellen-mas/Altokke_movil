@@ -24,18 +24,14 @@ export function extraerDatosUsuario(
 ): DatosUsuarioExtraidos {
   const meta = user?.user_metadata || {};
 
-  const nombreRaw = (
-    meta.nombre ||
-    meta.full_name?.split(" ")[0] ||
-    fallbackRol
-  ).trim();
-
-  const apellidosRaw = (meta.apellidos || "").trim();
-
-  const nombreCompleto =
-    apellidosRaw.length > 0
-      ? `${nombreRaw} ${apellidosRaw}`.trim()
-      : nombreRaw || user?.email?.split("@")[0] || fallbackRol;
+  const texto = (valor: unknown) => typeof valor === "string" ? valor.trim() : "";
+  const completo = texto(meta.full_name);
+  const [nombreMeta, ...otrosNombres] = completo.split(/\s+/);
+  const nombreRaw = texto(meta.nombre) || nombreMeta || user?.email?.split("@")[0] || fallbackRol;
+  const apellidosRaw = texto(meta.apellidos) || otrosNombres.join(" ");
+  const nombreCompleto = texto(meta.apellidos)
+    ? `${nombreRaw} ${apellidosRaw}`
+    : completo || nombreRaw;
 
   const primerNombre = nombreRaw.split(" ")[0] || fallbackRol;
 

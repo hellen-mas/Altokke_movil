@@ -22,7 +22,13 @@ export function usePuntoConLimite(
   useEffect(() => {
     if (!asignacion || latitud === undefined || longitud === undefined) {
       anclaRef.current = null;
-      return;
+      let activo = true;
+      queueMicrotask(() => {
+        if (activo) setAncla(null);
+      });
+      return () => {
+        activo = false;
+      };
     }
 
     const nuevo = { latitude: latitud, longitude: longitud };

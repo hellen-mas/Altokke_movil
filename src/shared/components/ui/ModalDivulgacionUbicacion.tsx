@@ -33,6 +33,7 @@ export function ModalDivulgacionUbicacion({
     >
       <View style={styles.modalFondo}>
         <View
+          accessibilityViewIsModal
           style={[
             styles.modalCaja,
             {
@@ -45,7 +46,7 @@ export function ModalDivulgacionUbicacion({
             <Ionicons name="navigate" size={32} color={colores.primario} />
           </View>
 
-          <Text style={[styles.titulo, { color: colores.texto }]}>
+          <Text accessibilityRole="header" style={[styles.titulo, { color: colores.texto }]}>
             Uso de tu ubicación
           </Text>
 
@@ -58,8 +59,8 @@ export function ModalDivulgacionUbicacion({
             <View style={[styles.avisoSegundoPlano, { backgroundColor: colores.campo }]}>
               <Ionicons name="shield-checkmark-outline" size={18} color={colores.primario} />
               <Text style={[styles.textoSegundoPlano, { color: colores.texto }]}>
-                Durante un viaje activo, la ubicación se actualiza en segundo plano incluso si
-                minimizas la aplicación, garantizando tu seguridad y la sincronización continua.
+                Durante un viaje activo, Altokke usa tu ubicación para actualizar el recorrido
+                aunque minimices la aplicación. Puedes retirar el permiso en los ajustes del teléfono.
               </Text>
             </View>
           )}
@@ -164,7 +165,8 @@ const styles = StyleSheet.create({
   },
   botonPrimario: {
     width: "100%",
-    height: 48,
+    minHeight: 48,
+    padding: 8,
     borderRadius: 12,
     justifyContent: "center",
     alignItems: "center",
@@ -175,7 +177,8 @@ const styles = StyleSheet.create({
   },
   botonSecundario: {
     width: "100%",
-    height: 42,
+    minHeight: 44,
+    padding: 8,
     justifyContent: "center",
     alignItems: "center",
   },

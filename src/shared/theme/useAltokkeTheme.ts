@@ -17,8 +17,9 @@ const coloresClaro = {
   progresoInactivo: "#DCE5DF",
   linea: "#DCE5DF",
   exitoFondo: "#EAF5EF",
-  exitoTexto: "#16804D",
+  exitoTexto: "#126E40",
   error: "#B42323",
+  textoSobreError: "#FFFFFF",
   errorFondo: "#F6EDED",
 } as const;
 
@@ -39,6 +40,7 @@ const coloresOscuro = {
   exitoFondo: "#173526",
   exitoTexto: "#80DBA5",
   error: "#FF8383",
+  textoSobreError: "#211010",
   errorFondo: "#382323",
 } as const;
 

@@ -58,10 +58,6 @@ class AlmacenamientoSeguro {
       await AsyncStorage.removeItem(clave);
       return;
     }
-    if (isWeb) {
-      await AsyncStorage.removeItem(clave);
-      return;
-    }
     await Promise.all([
       AsyncStorage.removeItem(clave),
       SecureStore.deleteItemAsync(normalizarClave(clave)),

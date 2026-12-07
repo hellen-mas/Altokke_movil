@@ -8,6 +8,19 @@ import { supabase } from "@/shared/api/supabase";
 import { configurarCanalesNotificacion } from "./canalesNotificaciones";
 import { configurarCategoriasNotificacion } from "./configuracionNotificaciones";
 
+const operacionesPorCuenta = new Map<string, Promise<unknown>>();
+
+function encolarToken<T>(usuarioId: string, operacion: () => Promise<T>): Promise<T> {
+  const anterior = operacionesPorCuenta.get(usuarioId) ?? Promise.resolve();
+  const actual = anterior.catch(() => {}).then(operacion);
+  operacionesPorCuenta.set(usuarioId, actual);
+  const limpiar = () => {
+    if (operacionesPorCuenta.get(usuarioId) === actual) operacionesPorCuenta.delete(usuarioId);
+  };
+  void actual.then(limpiar, limpiar);
+  return actual;
+}
+
 type PlataformaPush = "android" | "ios";
 
 const obtenerProjectId = (): string | null => {
@@ -97,7 +110,7 @@ async function guardarTokenPush(
 }
 
 // Registra o actualiza el Expo Push Token del dispositivo
-export async function registrarTokenPush(
+async function registrarToken(
     usuarioId: string
 ): Promise<string | null> {
     if (!usuarioId) {
@@ -110,11 +123,7 @@ export async function registrarTokenPush(
         );
     }
 
-    if (!Device.isDevice) {
-        throw new Error(
-        "Para registrar notificaciones push necesitas un dispositivo físico."
-        );
-    } 
+    if (!Device.isDevice || (isRunningInExpoGo() && Platform.OS === "android")) return null;
 
     await validarUsuarioActual(usuarioId);
 
@@ -146,11 +155,6 @@ export async function registrarTokenPush(
         throw new Error("No se encontró el Project ID de EAS.");
     }
 
-    // En Expo Go Android (SDK 53+) las notificaciones push remotas no están soportadas.
-    if (isRunningInExpoGo() && Platform.OS === "android") {
-        return null;
-    }
-
     // Generamos el Expo Push Token.
     const { data: tokenPush } =
         await Notifications.getExpoPushTokenAsync({
@@ -165,7 +169,7 @@ export async function registrarTokenPush(
 }
 
 // Elimina únicamente el token del dispositivo actual, debe ejecutarse antes de cerrar la sesión de Supabase
-export async function eliminarTokenPush(
+async function eliminarToken(
   usuarioId: string
 ): Promise<void> {
   if (!usuarioId) return;
@@ -205,7 +209,7 @@ export async function eliminarTokenPush(
  * Actualiza el Expo Push Token cuando cambia
  * el token nativo de FCM o APNs.
  */
-export async function actualizarTokenPushDesdeTokenNativo(
+async function actualizarToken(
   usuarioId: string,
   tokenNativo: Notifications.DevicePushToken
 ): Promise<string> {
@@ -239,4 +243,19 @@ export async function actualizarTokenPushDesdeTokenNativo(
   }
 
   return guardarTokenPush(usuarioId, nuevoToken);
+}
+
+export function registrarTokenPush(usuarioId: string) {
+  return encolarToken(usuarioId, () => registrarToken(usuarioId));
+}
+
+export function eliminarTokenPush(usuarioId: string) {
+  return encolarToken(usuarioId, () => eliminarToken(usuarioId));
+}
+
+export function actualizarTokenPushDesdeTokenNativo(
+  usuarioId: string,
+  tokenNativo: Notifications.DevicePushToken
+) {
+  return encolarToken(usuarioId, () => actualizarToken(usuarioId, tokenNativo));
 }

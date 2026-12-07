@@ -1,11 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import type { MapaBaseProps, PuntoMapa } from "@/features/viajes/types/tiposMapa";
 
 const ZOOM_INICIAL = 15;
+const SIN_CONDUCTORES: PuntoMapa[] = [];
 
 // OpenStreetMap bloquea las peticiones sin "Referer". Con baseUrl el WebView
 // trata la página como si viniera de esta dirección y lo envía.
@@ -64,17 +65,38 @@ function crearHtml(centro: PuntoMapa, colorPrimario: string, colorError: string)
     let cargado = false;
     let datosPendientes = null;
     let interactivo = true;
-    let ultimoEncuadre = "";
-    let marcadores = [];
+    let ultimoEncuadre = [];
+    let encuadreManual = false;
+    const marcadores = new Map();
+    mapa.on("dragstart", function () { encuadreManual = true; });
+    mapa.on("zoomstart", function (evento) {
+      if (evento.originalEvent) encuadreManual = true;
+    });
 
     function aLngLat(punto) {
       return [punto.longitude, punto.latitude];
     }
 
-    function agregarMarcador(punto, opciones) {
-      const marcador = new maplibregl.Marker(opciones).setLngLat(aLngLat(punto)).addTo(mapa);
-      marcadores.push(marcador);
+    function actualizarMarcador(clave, punto, crearOpciones) {
+      const anterior = marcadores.get(clave);
+      if (!punto) {
+        if (anterior) anterior.remove();
+        marcadores.delete(clave);
+      } else if (anterior) {
+        const posicion = anterior.getLngLat();
+        if (posicion.lng !== punto.longitude || posicion.lat !== punto.latitude) {
+          anterior.setLngLat(aLngLat(punto));
+        }
+      } else {
+        marcadores.set(clave, new maplibregl.Marker(crearOpciones()).setLngLat(aLngLat(punto)).addTo(mapa));
+      }
     }
+
+    window.ajustarMargen = function (margen) {
+      mapa.setPadding({ top: 0, left: 0, right: 0, bottom: margen });
+      const control = document.querySelector(".maplibregl-ctrl-bottom-right");
+      if (control?.style) control.style.bottom = margen + "px";
+    };
 
     // React Native llama a esta función cada vez que cambian las props
     window.actualizar = function (datos) {
@@ -91,34 +113,25 @@ function crearHtml(centro: PuntoMapa, colorPrimario: string, colorError: string)
       });
       mapa.touchZoomRotate.disableRotation();
 
-      // Equivale al mapPadding de Google: el panel tapa la parte de abajo
-      mapa.setPadding({ top: 0, left: 0, right: 0, bottom: datos.margenInferior });
-      document.querySelector(".maplibregl-ctrl-bottom-right").style.bottom =
-        datos.margenInferior + "px";
-
-      marcadores.forEach(function (marcador) { marcador.remove(); });
-      marcadores = [];
-
-      datos.conductores.forEach(function (conductor) {
-        const moto = crearElemento("moto", crearElemento("moto-centro"));
-        agregarMarcador(conductor, { element: moto });
-      });
-
-      if (datos.destino) {
-        agregarMarcador(datos.destino, { color: "${colorError}" });
-      }
-
-      // Punto de recojo
-      agregarMarcador(datos.origen || datos.centro, {
-        element: crearElemento("halo", crearElemento("punto")),
-      });
-
-      // Ubicación GPS actual del pasajero
-      if (datos.ubicacionActual) {
-        agregarMarcador(datos.ubicacionActual, {
-          element: crearElemento("halo-gps", crearElemento("punto-gps")),
+      const conductores = new Set();
+      datos.conductores.forEach(function (punto) {
+        const clave = "moto:" + punto.latitude + "," + punto.longitude;
+        conductores.add(clave);
+        actualizarMarcador(clave, punto, function () {
+          return { element: crearElemento("moto", crearElemento("moto-centro")) };
         });
+      });
+      for (const clave of marcadores.keys()) {
+        if (clave.startsWith("moto:") && !conductores.has(clave)) actualizarMarcador(clave, null);
       }
+
+      actualizarMarcador("destino", datos.destino, function () { return { color: "${colorError}" }; });
+      actualizarMarcador("origen", datos.origen || datos.centro, function () {
+        return { element: crearElemento("halo", crearElemento("punto")) };
+      });
+      actualizarMarcador("gps", datos.ubicacionActual, function () {
+        return { element: crearElemento("halo-gps", crearElemento("punto-gps")) };
+      });
 
       const ruta = datos.ruta && datos.ruta.length > 1 ? datos.ruta.map(aLngLat) : [];
       mapa.getSource("ruta").setData({
@@ -128,20 +141,27 @@ function crearHtml(centro: PuntoMapa, colorPrimario: string, colorError: string)
 
       // Cuando hay origen y destino, se encuadra la ruta completa (solo si cambiaron)
       if (datos.origen && datos.destino) {
-        const encuadre = JSON.stringify([datos.origen, datos.destino]);
-        if (encuadre !== ultimoEncuadre) {
+        const encuadre = [aLngLat(datos.origen), ...ruta, aLngLat(datos.destino)];
+        const cambio = encuadre.length !== ultimoEncuadre.length ||
+          encuadre.some(function (punto, i) {
+            return punto[0] !== ultimoEncuadre[i][0] || punto[1] !== ultimoEncuadre[i][1];
+          });
+        if (cambio && !encuadreManual) {
           ultimoEncuadre = encuadre;
-          const limites = new maplibregl.LngLatBounds(aLngLat(datos.origen), aLngLat(datos.origen))
-            .extend(aLngLat(datos.destino));
+          const limites = new maplibregl.LngLatBounds();
+          encuadre.forEach(function (punto) { limites.extend(punto); });
           mapa.fitBounds(limites, {
             padding: { top: 70, right: 60, bottom: 70, left: 60 },
             maxZoom: 16,
           });
         }
+      } else {
+        ultimoEncuadre = [];
       }
     };
 
     window.centrar = function (punto) {
+      encuadreManual = false;
       mapa.easeTo({ center: aLngLat(punto), zoom: ${ZOOM_INICIAL}, duration: 400 });
     };
 
@@ -201,33 +221,40 @@ export function MapaMapLibre({
   onSeleccionarPunto,
   destino,
   ruta,
-  conductores = [],
+  conductores = SIN_CONDUCTORES,
   interactivo = true,
   margenInferior = 0,
   style,
   onError,
 }: MapaBaseProps) {
   const { colores } = useAltokkeTheme();
-  const webviewRef = useRef<any>(null);
+  const webviewRef = useRef<WebView<object>>(null);
+  const onErrorRef = useRef(onError);
+  const [intento, setIntento] = useState(0);
   const [listo, setListo] = useState(false);
   const [errorCarga, setErrorCarga] = useState(false);
   const posicionPasajero = ubicacionActual ?? origen ?? centro;
 
-  // Timeout para detectar falta de respuesta o error de red
   useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
+  useEffect(() => {
+    if (listo) return;
     const timer = setTimeout(() => {
       if (!listo) {
         setErrorCarga(true);
-        onError?.();
+        onErrorRef.current?.();
       }
     }, 12000);
 
     return () => clearTimeout(timer);
-  }, [listo, onError]);
+  }, [listo, intento]);
 
   const reintentarCarga = () => {
     setErrorCarga(false);
     setListo(false);
+    setIntento((valor) => valor + 1);
     webviewRef.current?.reload();
   };
 
@@ -235,7 +262,8 @@ export function MapaMapLibre({
   // Los cambios posteriores se envían con injectJavaScript.
   const [html] = useState(() => crearHtml(centro, colores.primario, colores.error));
 
-  const datos = JSON.stringify({
+  const fuente = useMemo(() => ({ html, baseUrl: URL_BASE }), [html]);
+  const datos = useMemo(() => JSON.stringify({
     centro,
     origen,
     ubicacionActual,
@@ -243,14 +271,17 @@ export function MapaMapLibre({
     ruta,
     conductores,
     interactivo,
-    margenInferior,
-  });
+  }), [centro, origen, ubicacionActual, destino, ruta, conductores, interactivo]);
 
   useEffect(() => {
     if (!listo) return;
 
     webviewRef.current?.injectJavaScript(`window.actualizar(${datos}); true;`);
   }, [listo, datos]);
+
+  useEffect(() => {
+    if (listo) webviewRef.current?.injectJavaScript(`window.ajustarMargen(${margenInferior}); true;`);
+  }, [listo, margenInferior]);
 
   const centrarEnPasajero = () => {
     webviewRef.current?.injectJavaScript(
@@ -260,32 +291,34 @@ export function MapaMapLibre({
 
   const recibirMensaje = (evento: WebViewMessageEvent) => {
     try {
-      const mensaje = JSON.parse(evento.nativeEvent.data);
+      const mensaje: { tipo?: unknown; latitude?: unknown; longitude?: unknown } | null = JSON.parse(evento.nativeEvent.data);
 
-      if (mensaje.tipo === "listo") {
+      if (mensaje?.tipo === "listo") {
         setListo(true);
         setErrorCarga(false);
-      } else if (mensaje.tipo === "puntoSeleccionado" && interactivo) {
+      } else if (mensaje?.tipo === "puntoSeleccionado" && interactivo &&
+        typeof mensaje.latitude === "number" && typeof mensaje.longitude === "number" &&
+        Math.abs(mensaje.latitude) <= 90 && Math.abs(mensaje.longitude) <= 180) {
         onSeleccionarPunto?.({
           latitude: mensaje.latitude,
           longitude: mensaje.longitude,
         });
       }
     } catch {
-      // Ignorar mensajes mal formateados
+      console.warn("El mapa devolvió un mensaje con formato inválido.");
     }
   };
 
   return (
     <View style={[styles.contenedor, style]}>
-      <WebView
+      <WebView<object>
         ref={webviewRef}
-        source={{ html, baseUrl: URL_BASE }}
+        source={fuente}
         originWhitelist={["*"]}
         onMessage={recibirMensaje}
         onError={() => {
           setErrorCarga(true);
-          onError?.();
+          onErrorRef.current?.();
         }}
         onHttpError={() => {
           setErrorCarga(true);
