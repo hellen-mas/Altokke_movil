@@ -4,6 +4,9 @@ import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { DatosConductorPasajero } from "./DatosConductorPasajero";
+import { DetallePagoViaje } from "./DetallePagoViaje";
+import { formatearSoles } from "@/shared/utils/formato";
+import type { ResumenPagoViaje } from "../utils/pagoViajePasajero";
 import { EstadoRecuperacionViaje } from "./EstadoRecuperacionViaje";
 import type { ConsultaConductorViaje } from "../hooks/use-conductor-viaje";
 import type { EstadoConexionViaje } from "../hooks/use-viaje-en-vivo";
@@ -18,8 +21,7 @@ export interface ContenidoViajeActivoProps {
   destino: { nombre: string };
   horaSalida: Date;
   horaLlegada: Date | null;
-  tarifa: number;
-  tarifaAcordada: boolean;
+  pago: ResumenPagoViaje;
   esCancelable: boolean;
   cancelando: boolean;
   colores: {
@@ -38,7 +40,6 @@ export interface ContenidoViajeActivoProps {
   onSolicitarCancelacion: () => void;
   onReportarProblema?: () => void;
   formatearHora: (fecha: Date) => string;
-  formatearSoles: (monto: number) => string;
   // Espacio al final de la lista para que el botón fijo no tape el contenido.
   espacioFinal: number;
 }
@@ -53,8 +54,7 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
   destino,
   horaSalida,
   horaLlegada,
-  tarifa,
-  tarifaAcordada,
+  pago,
   esCancelable,
   cancelando,
   colores,
@@ -64,7 +64,6 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
   onSolicitarCancelacion,
   onReportarProblema,
   formatearHora,
-  formatearSoles,
   espacioFinal,
 }) => {
   return (
@@ -176,11 +175,13 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
           <Ionicons name="ticket-outline" size={24} color={colores.exitoTexto} />
           <View>
             <Text style={[styles.etiqueta, { color: colores.secundario }]}>
-              {tarifaAcordada ? "Tarifa acordada" : "Tarifa estimada"}
+              {pago.tarifaAcordada ? "Tarifa acordada" : "Tarifa estimada"}
             </Text>
-            <Text style={[styles.tarifaValor, { color: colores.texto }]}>{formatearSoles(tarifa)}</Text>
+            <Text style={[styles.tarifaValor, { color: colores.texto }]}>{formatearSoles(pago.tarifa)}</Text>
           </View>
         </View>
+
+        <DetallePagoViaje pago={pago} />
 
         <View style={styles.seguridad}>
           <Ionicons name="shield-checkmark" size={22} color={colores.exitoTexto} />

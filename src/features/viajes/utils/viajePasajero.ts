@@ -2,7 +2,7 @@ import type { Tables } from "@/shared/types/database.types";
 import type { Lugar } from "../constants/pasajero";
 
 export const CAMPOS_VIAJE_PASAJERO =
-  "id, pasajero_id, conductor_id, aceptado_en, estado, actualizado_en, cancelado_por, motivo_cancelacion, origen_texto, destino_texto, origen_lat, origen_lng, destino_lat, destino_lng, distancia_km, tipo_servicio, metodo_pago, tarifa_estimada, tarifa_final, paga_con, vuelto_estimado, pago_estado";
+  "id, pasajero_id, conductor_id, aceptado_en, estado, actualizado_en, cancelado_por, motivo_cancelacion, origen_texto, destino_texto, origen_lat, origen_lng, destino_lat, destino_lng, distancia_km, tipo_servicio, metodo_pago, tarifa_estimada, tarifa_final, paga_con, vuelto_estimado, pago_estado, finalizado_en";
 
 export type ViajePasajero = Pick<Tables<"viajes">,
   "id" | "pasajero_id" | "conductor_id" | "aceptado_en" | "estado" |
@@ -10,7 +10,7 @@ export type ViajePasajero = Pick<Tables<"viajes">,
   "origen_texto" | "destino_texto" | "origen_lat" | "origen_lng" |
   "destino_lat" | "destino_lng" | "distancia_km" | "tipo_servicio" |
   "metodo_pago" | "tarifa_estimada" | "tarifa_final" | "paga_con" |
-  "vuelto_estimado" | "pago_estado"
+  "vuelto_estimado" | "pago_estado" | "finalizado_en"
 >;
 
 export type EstadoRecuperacion = "verificando" | "existente" | "ausente" | "error";
