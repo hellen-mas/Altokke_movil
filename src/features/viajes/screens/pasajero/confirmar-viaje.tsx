@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "expo-router";
-import { ReactNode, useRef, useState } from "react";
+import { ReactNode, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -16,6 +16,7 @@ import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
 import { MetodoPago, useViaje } from "@/features/viajes/context/ViajeContext";
 import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { cotizacionLista, cotizacionSigueVigente } from "@/features/viajes/utils/operacionesViajePasajero";
 import { ServicioViaje, useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { viajeService } from "@/features/viajes/services/viajeService";
@@ -100,6 +101,7 @@ export default function PantallaConfirmarViaje() {
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { userId } = useAuth();
   const navegacion = useNavigation();
+  const queryClient = useQueryClient();
   const { 
     tipoServicio, 
     setTipoServicio, 
@@ -113,8 +115,9 @@ export default function PantallaConfirmarViaje() {
   const coordenadasDestino = resumen?.destino.coordenadas;
   const coordenadasOrigen = resumen?.origen;
   const servicioCotizado = resumen?.servicio;
+  const claveCotizacion = ["cotizacion-viaje", versionCuenta, userId, coordenadasOrigen, coordenadasDestino, servicioCotizado];
   const cotizacion = useQuery({
-    queryKey: ["cotizacion-viaje", userId, coordenadasOrigen, coordenadasDestino, servicioCotizado],
+    queryKey: claveCotizacion,
     enabled: Boolean(recuperacion === "ausente" && userId && coordenadasOrigen && coordenadasDestino && servicioCotizado),
     queryFn: () => {
       if (!coordenadasOrigen || !coordenadasDestino || !servicioCotizado) {
@@ -129,8 +132,8 @@ export default function PantallaConfirmarViaje() {
       });
     },
   });
-  const [creandoViaje, setCreandoViaje] = useState(false);
-  const solicitudEnProceso = useRef(false);
+  const creandoViaje = useViajeStore((s) => s.operacion?.tipo === "solicitud");
+  const tarifaDisponible = cotizacionLista(cotizacion) && cotizacion.fetchStatus === "idle";
   
   if (recuperacion !== "ausente" || !resumen) return <EstadoRecuperacionViaje />;
 
@@ -138,14 +141,7 @@ export default function PantallaConfirmarViaje() {
     resumen;
 
   const confirmarViaje = async () => {
-    const estado = useViajeStore.getState();
-    // Evita solicitudes duplicadas
-    if (solicitudEnProceso.current || estado.versionCuenta !== versionCuenta || estado.recuperacion !== "ausente") return;
-    if (cotizacion.isError || cotizacion.data == null) {
-      Alert.alert("Tarifa no disponible", "Vuelve a consultar el importe antes de solicitar el viaje.");
-      void cotizacion.refetch();
-      return;
-    }
+    if (!tarifaDisponible) return;
 
     if (tipoServicio === "reserva") {
       Alert.alert(
@@ -200,16 +196,20 @@ export default function PantallaConfirmarViaje() {
       return;
     }
 
-    solicitudEnProceso.current = true;
-    setCreandoViaje(true);
+    const liberar = useViajeStore.getState().bloquearOperacion({ tipo: "solicitud" }, versionCuenta);
+    if (!liberar) return;
 
     try {
       const verificado = await useViajeStore.getState().recuperarViajeActivo({ silenciosa: true });
       const actual = useViajeStore.getState();
-      if (!verificado || actual.versionCuenta !== versionCuenta ||
-          actual.usuarioId !== userId || actual.recuperacion !== "ausente" || !navegacion.isFocused()) return;
+      const tarifaActual = queryClient.getQueryState<number>(claveCotizacion);
+      if (!verificado || actual.versionCuenta !== versionCuenta || actual.usuarioId !== userId ||
+          actual.recuperacion !== "ausente" || !navegacion.isFocused() ||
+          actual.origen !== origenLugar || actual.destino !== destino ||
+          actual.tipoServicio !== tipoServicio || actual.metodoPago !== metodoPago ||
+          !cotizacionSigueVigente(cotizacion, tarifaActual)) return;
 
-      const viajeCreado = await viajeService.crearViaje({
+      const resultado = await viajeService.crearViaje({
         pasajeroId: userId,
         origenTexto: origenLugar.nombre,
         destinoTexto: destino.nombre,
@@ -221,27 +221,27 @@ export default function PantallaConfirmarViaje() {
         metodoPago,
       });
 
-      if (useViajeStore.getState().versionCuenta !== versionCuenta) return;
-      if (!viajeCreado?.id) {
-        Alert.alert(
-          "No se pudo solicitar el viaje",
-          "No pudimos registrar tu solicitud en Supabase. Verifica tu conexión a internet e inténtalo nuevamente."
-        );
+      const despues = useViajeStore.getState();
+      if (despues.versionCuenta !== versionCuenta) return;
+      if (resultado.tipo === "rechazada") {
+        if (navegacion.isFocused() && despues.origen === origenLugar && despues.destino === destino) {
+          Alert.alert("No se pudo solicitar el viaje", resultado.mensaje);
+        }
         return;
       }
 
-      useViajeStore.getState().recibirViajeActivo(viajeCreado, versionCuenta);
-    } catch (error) {
-      if (useViajeStore.getState().versionCuenta !== versionCuenta) return;
-      console.error("Error al solicitar viaje:", error);
-
-      Alert.alert(
-        "Error de conexión",
-        "Ocurrió un problema al solicitar tu mototaxi. Inténtalo nuevamente."
-      );
+      if (!despues.viajeActivo) {
+        despues.marcarSolicitud(resultado, versionCuenta);
+        const recuperado = await despues.recuperarViajeActivo();
+        const verificacion = useViajeStore.getState();
+        if (recuperado && verificacion.versionCuenta === versionCuenta &&
+            navegacion.isFocused() && verificacion.recuperacion === "ausente" &&
+            resultado.tipo !== "registrada") {
+          Alert.alert("No se encontró un viaje activo", "Revisa el estado antes de volver a solicitar.");
+        }
+      }
     } finally {
-      solicitudEnProceso.current = false;
-      setCreandoViaje(false);
+      liberar();
     }
   };
 
@@ -274,7 +274,7 @@ export default function PantallaConfirmarViaje() {
                 icono="arrow-forward"
                 onPress={confirmarViaje}
                 cargando={creandoViaje}
-                disabled={creandoViaje}
+                disabled={creandoViaje || !tarifaDisponible}
               />
             </View>
           }
@@ -357,6 +357,7 @@ export default function PantallaConfirmarViaje() {
                   <Pressable
                     key={opcion.id}
                     onPress={() => setTipoServicio(opcion.id)}
+                    disabled={creandoViaje}
                     style={({ pressed }) => [
                       styles.opcion,
                       {
@@ -422,6 +423,7 @@ export default function PantallaConfirmarViaje() {
                   <Pressable
                     key={metodo.id}
                     onPress={() => setMetodoPago(metodo.id)}
+                    disabled={creandoViaje}
                     style={({ pressed }) => [
                       styles.metodo,
                       {
@@ -487,6 +489,9 @@ export default function PantallaConfirmarViaje() {
               </View>
             )}
 
+            {!tarifaDisponible && cotizacion.fetchStatus === "idle" && (
+              <BotonPrincipal titulo="Reintentar cotización" onPress={() => void cotizacion.refetch()} />
+            )}
             {/* Tarifa */}
             <View
               style={[
@@ -512,7 +517,8 @@ export default function PantallaConfirmarViaje() {
                     Tarifa estimada
                   </Text>
                   <Text style={[styles.tarifaValor, { color: colores.texto }]}>
-                    {cotizacion.isError ? "Tarifa no disponible" : cotizacion.data == null ? "Consultando tarifa…" : formatearSoles(cotizacion.data)}
+                    {cotizacion.isFetching ? "Consultando tarifa…" : tarifaDisponible && cotizacion.data != null
+                      ? formatearSoles(cotizacion.data) : "Tarifa no disponible"}
                   </Text>
                 </View>
               </View>

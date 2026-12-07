@@ -18,13 +18,15 @@ interface SeccionOfertasYResumenProps {
   ofertas: ContraofertaViaje[];
   conductorEncontrado: boolean;
   aceptandoOfertaId: string | null;
+  accionesBloqueadas: boolean;
   onIgnorarOferta: (ofertaId: string) => void;
-  onAceptarOferta: (ofertaId: string) => void;
+  onAceptarOferta: (oferta: ContraofertaViaje) => void;
   origenNombre: string;
   destinoNombre: string;
   servicio: "express" | "normal" | null;
   metodoPago: keyof typeof NOMBRE_METODO_PAGO | null;
   tarifa: number;
+  tarifaAcordada: boolean;
   colores: ColoresTema;
 }
 
@@ -32,6 +34,7 @@ export function SeccionOfertasYResumen({
   ofertas,
   conductorEncontrado,
   aceptandoOfertaId,
+  accionesBloqueadas,
   onIgnorarOferta,
   onAceptarOferta,
   origenNombre,
@@ -39,6 +42,7 @@ export function SeccionOfertasYResumen({
   servicio,
   metodoPago,
   tarifa,
+  tarifaAcordada,
   colores,
 }: SeccionOfertasYResumenProps) {
   return (
@@ -74,6 +78,7 @@ export function SeccionOfertasYResumen({
                     { borderColor: colores.linea },
                   ]}
                   onPress={() => onIgnorarOferta(of.id)}
+                  disabled={accionesBloqueadas}
                 >
                   <Text style={[styles.botonRechazarOfertaTexto, { color: colores.secundario }]}>
                     Ignorar
@@ -85,8 +90,8 @@ export function SeccionOfertasYResumen({
                     { backgroundColor: colores.primario },
                     aceptandoOfertaId === of.id && { opacity: 0.7 },
                   ]}
-                  onPress={() => onAceptarOferta(of.id)}
-                  disabled={aceptandoOfertaId === of.id}
+                  onPress={() => onAceptarOferta(of)}
+                  disabled={accionesBloqueadas}
                 >
                   {aceptandoOfertaId === of.id ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
@@ -163,7 +168,7 @@ export function SeccionOfertasYResumen({
           </View>
           <View style={styles.dato}>
             <Text style={[styles.datoEtiqueta, { color: colores.secundario }]}>
-              Tarifa
+              {tarifaAcordada ? "Tarifa acordada" : "Tarifa estimada"}
             </Text>
             <Text style={[styles.datoValor, { color: colores.texto }]}>
               {formatearSoles(tarifa)}
