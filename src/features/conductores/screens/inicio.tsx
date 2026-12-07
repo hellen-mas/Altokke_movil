@@ -2,14 +2,16 @@ import { AvatarPerfil } from "@/shared/components/ui/AvatarPerfil";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { AccesosRapidosConductor } from "@/features/conductores/components/AccesosRapidosConductor";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { useViajeConductor } from "@/features/conductores/hooks/use-viaje-conductor";
 import { conductorService } from "@/features/conductores/services/conductorService";
 import { detenerRastreoSegundoPlano } from "@/features/conductores/services/rastreoGpsConductor";
 import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
 import { crearEstilos } from "./inicio.styles";
 import { supabase } from "@/shared/api/supabase";
+import { formatearSoles } from "@/shared/utils/formato";
 import * as Location from "expo-location";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -29,30 +31,16 @@ export default function InicioConductorScreen() {
     totalHoy: number;
   } | null>(null);
   const [actualizandoEstado, setActualizandoEstado] = useState(false);
-  const [tieneViajeActivo, setTieneViajeActivo] = useState(false);
-  const [verificandoViaje, setVerificandoViaje] = useState(true);
-  const [errorVerificandoViaje, setErrorVerificandoViaje] = useState(false);
+  const { estado: estadoViaje, cobroPendiente, recargar: recargarViaje } = useViajeConductor();
+  const tieneViajeActivo = estadoViaje === "activo";
+  const verificandoViaje = estadoViaje === "cargando";
+  const errorVerificandoViaje = estadoViaje === "error";
 
-  const verificarViajeActivo = useCallback(async () => {
-    if (!perfil.id || perfil.id === "conductor-local") {
-      setTieneViajeActivo(false);
-      setVerificandoViaje(false);
-      return;
-    }
-    setVerificandoViaje(true);
-    try {
-      const viaje = await conductorService.obtenerViajeActivoConductor(
-        perfil.id,
-      );
-      setTieneViajeActivo(Boolean(viaje));
-      setErrorVerificandoViaje(false);
-    } catch (error) {
-      console.error("Error verificando viaje activo:", error);
-      setErrorVerificandoViaje(true);
-    } finally {
-      setVerificandoViaje(false);
-    }
-  }, [perfil.id]);
+  useFocusEffect(
+    useCallback(() => {
+      void recargarViaje();
+    }, [recargarViaje]),
+  );
 
   useEffect(() => {
     let activo = true;
@@ -77,30 +65,21 @@ export default function InicioConductorScreen() {
   }, [perfil.id]);
 
   useEffect(() => {
-    let activo = true;
-    queueMicrotask(() => {
-      if (activo) void verificarViajeActivo();
-    });
-    if (!perfil.id || perfil.id === "conductor-local") {
-      return () => {
-        activo = false;
-      };
-    }
+    if (!perfil.id || perfil.id === "conductor-local") return;
     const canal = supabase
       .channel(`disponibilidad_conductor_${perfil.id}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "viajes" },
         () => {
-          void verificarViajeActivo();
+          void recargarViaje();
         },
       )
       .subscribe();
     return () => {
-      activo = false;
       void supabase.removeChannel(canal);
     };
-  }, [perfil.id, verificarViajeActivo]);
+  }, [perfil.id, recargarViaje]);
 
   // Telemetría GPS continua mientras el conductor está en línea (para que los pasajeros vean mototaxis reales en el mapa)
   useEffect(() => {
@@ -291,7 +270,7 @@ export default function InicioConductorScreen() {
           {estadoDisponibilidad === "en_viaje" ? (
             <Pressable
               style={[styles.disponibilidadBoton, styles.botonConectarse]}
-              onPress={() => router.push("/conductor/viaje-activo")}
+              onPress={() => router.push({ pathname: "/conductor/viaje-activo", params: { panel: "viaje" } })}
             >
               <Ionicons name="navigate-outline" size={19} color="#FFFFFF" />
               <Text
@@ -306,7 +285,7 @@ export default function InicioConductorScreen() {
           ) : estadoDisponibilidad === "error" ? (
             <Pressable
               style={[styles.disponibilidadBoton, styles.botonConectarse]}
-              onPress={() => void verificarViajeActivo()}
+              onPress={() => void recargarViaje()}
             >
               <Ionicons name="refresh-outline" size={19} color="#FFFFFF" />
               <Text
@@ -357,6 +336,23 @@ export default function InicioConductorScreen() {
             </Pressable>
           ) : null}
         </View>
+
+        {cobroPendiente ? (
+          <Pressable
+            style={styles.filaVehiculo}
+            accessibilityRole="button"
+            onPress={() => router.push({ pathname: "/conductor/viaje-activo", params: { panel: "cobro" } })}
+          >
+            <Ionicons name="cash-outline" size={22} color={c.primario} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.seccionTitulo}>Cobro pendiente</Text>
+              <Text style={styles.disponibilidadDescripcion}>
+                {formatearSoles(Number(cobroPendiente.tarifa_final ?? cobroPendiente.tarifa_estimada))} · Toca para confirmarlo
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
+          </Pressable>
+        ) : null}
 
         <View style={styles.seccionEncabezado}>
           <Text style={styles.seccionTitulo}>Actividad de hoy</Text>

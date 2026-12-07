@@ -216,6 +216,46 @@ export function VistaCargaViajeConductor({
   );
 }
 
+export function VistaErrorViajeConductor({
+  styles,
+  colores,
+  onReintentar,
+}: {
+  styles: EstilosViaje;
+  colores: ColoresConductor;
+  onReintentar: () => void;
+}) {
+  return (
+    <View style={styles.pantalla}>
+      <CabeceraConductor titulo="Viaje activo" mostrarAtras compacta />
+      <View style={styles.centro}>
+        <Ionicons name="cloud-offline-outline" size={52} color={colores.textoSec} />
+        <Text style={styles.centroTitulo}>No pudimos verificar tu viaje</Text>
+        <Text style={styles.centroTexto}>Revisa tu conexión a internet e inténtalo de nuevo.</Text>
+        <Pressable style={styles.botonEtapa} onPress={onReintentar} accessibilityRole="button">
+          <Text style={styles.botonEtapaTexto}>Reintentar</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+export function AvisoViajeDesactualizado({
+  styles,
+  onReintentar,
+}: {
+  styles: EstilosViaje;
+  onReintentar: () => void;
+}) {
+  return (
+    <Pressable style={styles.avisoDesactualizado} onPress={onReintentar} accessibilityRole="button">
+      <Text style={styles.avisoDesactualizadoTexto}>
+        Sin conexión: estos datos pueden estar desactualizados. Toca para reintentar.
+      </Text>
+    </Pressable>
+  );
+}
+
 export function VistaSinViajeConductor({
   styles,
   colores,

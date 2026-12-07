@@ -1,10 +1,12 @@
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState, ScrollView, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import { supabase } from "@/shared/api/supabase";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
+import { useViajeConductor } from "@/features/conductores/hooks/use-viaje-conductor";
 import { conductorService } from "@/features/conductores/services/conductorService";
+import type { ViajeConductor } from "@/features/conductores/utils/recuperacionViaje";
 import {
   iniciarRastreoSegundoPlano,
   detenerRastreoSegundoPlano,
@@ -19,18 +21,15 @@ import { crearEstilos } from "./viaje-activo.styles";
 import {
   ACCION_POR_ESTADO,
   AccionesViajeConductor,
+  AvisoViajeDesactualizado,
   CabeceraYMapaViajeConductor,
   DetallesViajeConductor,
   ESTADOS_CANCELABLES,
   TITULO_POR_ESTADO,
   VistaCargaViajeConductor,
+  VistaErrorViajeConductor,
   VistaSinViajeConductor,
 } from "./viaje-activo.componentes";
-
-// El tipo del viaje sale directo de lo que devuelve el servicio 
-type ViajeConductor = NonNullable<
-  Awaited<ReturnType<typeof conductorService.obtenerViajeActivoConductor>>
->;
 
 // Columnas del "vuelto inteligente" (migración de Juan); aún no están en los tipos generados
 type DatosVuelto = { paga_con?: number | null; vuelto_estimado?: number | null };
@@ -43,48 +42,26 @@ function mensajeDeError(error: unknown, porDefecto: string): string {
 export default function ViajeActivoConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const { userId } = useAuth();
-  const [viaje, setViaje] = useState<ViajeConductor | null>(null);
+  const { panel } = useLocalSearchParams<{ panel?: string }>();
+  const { estado, activo, cobroPendiente, desactualizado, consultando, recargar, aplicar, quitar } =
+    useViajeConductor();
+  // La carrera vigente va primero; "panel=cobro" abre el cobro si además hay una carrera
+  const viaje = panel === "cobro" && cobroPendiente ? cobroPendiente : activo ?? cobroPendiente;
+  const activoId = activo?.id ?? null;
+  const viajeSeguido = useRef<string | null>(null);
   const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null; foto: string | null } | null>(null);
-  const [cargandoViaje, setCargandoViaje] = useState(true);
   const [avanzando, setAvanzando] = useState(false);
   const confirmandoCobro = useRef(false);
   const [modalCancelarVisible, setModalCancelarVisible] = useState(false);
   const [cancelando, setCancelando] = useState(false);
   const [chatVisible, setChatVisible] = useState(false);
 
-  // 1. Cargar el viaje activo CADA VEZ que se entra a la pantalla.
-  //    Es una pestaña: queda montada, así que un useEffect normal solo cargaría la primera vez
-  //    y al aceptar un segundo viaje se vería el anterior.
+  // 1. Volver a consultar CADA VEZ que se entra a la pantalla.
+  //    Es una pestaña: queda montada y al aceptar un segundo viaje se vería el anterior.
   useFocusEffect(
     useCallback(() => {
-      let componenteActivo = true;
-
-      const cargarViajeActivo = async () => {
-        if (!userId) {
-          setViaje(null);
-          setCargandoViaje(false);
-          return;
-        }
-        try {
-          const datos = await conductorService.obtenerViajeActivoConductor(userId)
-            ?? await conductorService.obtenerCobroPendiente(userId);
-          // Si ya se muestra la tarjeta de cobro, no se borra al volver a la pantalla
-          if (componenteActivo) {
-            setViaje((anterior) => (anterior?.estado === "finalizado" && !datos ? anterior : datos));
-          }
-        } catch (error) {
-          console.error("Error al recuperar el viaje del conductor:", error);
-          if (componenteActivo) setViaje(null);
-        } finally {
-          if (componenteActivo) setCargandoViaje(false);
-        }
-      };
-
-      void cargarViajeActivo();
-      return () => {
-        componenteActivo = false;
-      };
-    }, [userId])
+      void recargar();
+    }, [recargar])
   );
 
   // 2. Nombre del pasajero (RPC obtener_pasajero_viaje de Juan; si falla, se muestra "Pasajero")
@@ -103,72 +80,55 @@ export default function ViajeActivoConductor() {
   const nombrePasajero = pasajeroCargado?.viajeId === viajeId ? pasajeroCargado.nombre : null;
 
   // 2.3 Suscripción Supabase Realtime a cambios en el viaje activo (cancelación por pasajero, etc.)
+  //     Al volver a primer plano la consulta se repite sola (focusManager en app/_layout).
   useEffect(() => {
-    if (!viajeId) return;
+    if (!activoId) return;
 
     let canalActivo = true;
-    let revision = 0;
-    let cancelacionMostrada = false;
-    const aplicarCambio = (nuevo: ViajeConductor) => {
-      if (nuevo.estado === "cancelado_pasajero") {
-        if (cancelacionMostrada) return;
-        cancelacionMostrada = true;
-        void detenerRastreoSegundoPlano();
-        setViaje((prev) => prev?.id === viajeId ? null : prev);
-        Alert.alert("Viaje cancelado", "El pasajero ha cancelado la solicitud de viaje.", [
-          { text: "Entendido", onPress: () => router.replace("/conductor/solicitudes") },
-        ]);
-        return;
-      }
-      setViaje((prev) => prev?.id === viajeId ? nuevo : prev);
-    };
-
-    const recargar = async () => {
-      const turno = ++revision;
-      try {
-        const { data, error } = await supabase.from("viajes").select("*").eq("id", viajeId).maybeSingle();
-        if (!canalActivo || revision !== turno || error) return;
-        if (data) aplicarCambio(data);
-        else setViaje((prev) => prev?.id === viajeId ? null : prev);
-      } catch (error) {
-        console.warn("No se pudo consultar el estado del viaje:", error);
-      }
-    };
-
     const canalViaje = supabase
-      .channel(`viaje_activo_conductor_${viajeId}`)
+      .channel(`viaje_activo_conductor_${activoId}`)
       .on(
         "postgres_changes",
         {
           event: "UPDATE",
           schema: "public",
           table: "viajes",
-          filter: `id=eq.${viajeId}`,
+          filter: `id=eq.${activoId}`,
         },
         (payload) => {
-          if (!canalActivo) return;
-          revision++;
-          aplicarCambio(payload.new as ViajeConductor);
+          if (canalActivo) void aplicar(payload.new as ViajeConductor);
         }
       )
-      .subscribe((estado) => {
-        if (canalActivo && estado === "SUBSCRIBED") void recargar();
+      .subscribe((estadoCanal) => {
+        if (canalActivo && estadoCanal === "SUBSCRIBED") void recargar();
       });
-    const app = AppState.addEventListener("change", (estado) => {
-      if (estado === "active") void recargar();
-    });
 
     return () => {
       canalActivo = false;
-      app.remove();
       void supabase.removeChannel(canalViaje);
     };
-  }, [viajeId]);
+  }, [activoId, aplicar, recargar]);
+
+  // 2.4 Si la carrera desaparece, se revisa si fue porque el pasajero la canceló
+  useEffect(() => {
+    const anterior = viajeSeguido.current;
+    viajeSeguido.current = activoId;
+    if (!anterior || anterior === activoId) return;
+
+    const avisarSiCancelo = async () => {
+      const { data } = await supabase.from("viajes").select("estado").eq("id", anterior).maybeSingle();
+      if (data?.estado !== "cancelado_pasajero") return;
+      Alert.alert("Viaje cancelado", "El pasajero ha cancelado la solicitud de viaje.", [
+        { text: "Entendido", onPress: () => router.replace("/conductor/solicitudes") },
+      ]);
+    };
+    void avisarSiCancelo();
+  }, [activoId]);
 
   // 2.5 Telemetría GPS en tiempo real (primer y segundo plano con Foreground Service)
-  const rastrearViaje = Boolean(viajeId && viaje?.estado !== "finalizado");
+  //     Depende de la carrera vigente, no de lo que se esté mostrando en pantalla.
   useEffect(() => {
-    if (!userId || !viajeId || !rastrearViaje) return;
+    if (!userId || !activoId) return;
 
     let activo = true;
     let subscripcionGps: Location.LocationSubscription | null = null;
@@ -217,7 +177,7 @@ export default function ViajeActivoConductor() {
       subscripcionGps?.remove();
       void detenerRastreoSegundoPlano();
     };
-  }, [userId, viajeId, rastrearViaje]);
+  }, [userId, activoId]);
 
   // 3. Avanzar a la siguiente etapa con los RPC
   const ejecutarAvance = async () => {
@@ -231,14 +191,15 @@ export default function ViajeActivoConductor() {
         // La tarifa final la fija el servidor; aquí no se envía ningún monto
         const finalizado = await viajeService.finalizarViaje(viaje.id);
         void detenerRastreoSegundoPlano();
-        setViaje(finalizado);
+        await aplicar(finalizado);
       } else {
         const resultado = await conductorService.cambiarEstadoViaje(viaje.id, accion.siguiente);
-        setViaje({ ...viaje, estado: resultado.estado_nuevo as ViajeConductor["estado"] });
+        await aplicar({ ...viaje, estado: resultado.estado_nuevo as ViajeConductor["estado"] });
       }
     } catch (error) {
       console.error("Error al avanzar la etapa del viaje:", error);
       Alert.alert("No se pudo actualizar el viaje", mensajeDeError(error, "Inténtalo de nuevo."));
+      void recargar(); // consulta el estado real antes de permitir otro intento
     } finally {
       setAvanzando(false);
     }
@@ -271,7 +232,7 @@ export default function ViajeActivoConductor() {
       const resultado = await conductorService.cancelarViajeConductor(viaje.id, motivo.trim());
       void detenerRastreoSegundoPlano();
       setModalCancelarVisible(false);
-      setViaje(null);
+      await quitar(viaje.id);
       Alert.alert(
         "Viaje cancelado",
         resultado.reabierto
@@ -290,13 +251,16 @@ export default function ViajeActivoConductor() {
     }
   };
 
-  // ESTADO: cargando
-  if (cargandoViaje) {
-    return <VistaCargaViajeConductor styles={styles} colores={c} />;
-  }
-
-  // ESTADO: no hay viaje activo
   if (!viaje) {
+    // ESTADO: no se pudo consultar (no se afirma que no haya viaje)
+    if (estado === "error") {
+      return <VistaErrorViajeConductor styles={styles} colores={c} onReintentar={() => void recargar()} />;
+    }
+    // ESTADO: cargando
+    if (estado === "cargando" || consultando) {
+      return <VistaCargaViajeConductor styles={styles} colores={c} />;
+    }
+    // ESTADO: consulta válida sin viaje
     return <VistaSinViajeConductor styles={styles} colores={c} />;
   }
 
@@ -331,11 +295,16 @@ export default function ViajeActivoConductor() {
             confirmandoCobro.current = true;
             try {
               await viajeService.confirmarPagoViaje(viaje.id);
-              void detenerRastreoSegundoPlano();
-              setViaje(null);
-              router.replace("/conductor/solicitudes");
+              await quitar(viaje.id);
+              void recargar();
+              // Si además hay una carrera vigente, se queda aquí para continuarla
+              if (!activoId) {
+                void detenerRastreoSegundoPlano();
+                router.replace("/conductor/solicitudes");
+              }
             } catch (error) {
               Alert.alert("Cobro pendiente", mensajeDeError(error, "Inténtalo nuevamente."));
+              void recargar();
             } finally {
               confirmandoCobro.current = false;
             }
@@ -354,6 +323,10 @@ export default function ViajeActivoConductor() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {desactualizado && (
+          <AvisoViajeDesactualizado styles={styles} onReintentar={() => void recargar()} />
+        )}
+
         <CabeceraYMapaViajeConductor
           styles={styles}
           encabezado={encabezado}
