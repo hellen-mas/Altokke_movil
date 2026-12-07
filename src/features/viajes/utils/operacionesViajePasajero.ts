@@ -160,3 +160,23 @@ export type AvisoCancelacion = {
   estado: ViajePasajero["estado"];
   motivo: string | null;
 };
+
+export function recuperarConexionAcotada(
+  recuperar: () => Promise<unknown>,
+  demoras: readonly number[] = [4000, 8000, 16000],
+) {
+  let activo = true;
+  let siguiente = 0;
+  let turno: ReturnType<typeof setTimeout> | undefined;
+  const agendar = () => {
+    if (!activo || siguiente >= demoras.length) return;
+    turno = setTimeout(() => {
+      void Promise.resolve().then(() => { if (activo) return recuperar(); }).then(agendar, agendar);
+    }, demoras[siguiente++]);
+  };
+  agendar();
+  return () => {
+    activo = false;
+    clearTimeout(turno);
+  };
+}

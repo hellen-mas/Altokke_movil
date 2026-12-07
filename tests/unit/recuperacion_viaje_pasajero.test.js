@@ -24,6 +24,7 @@ import {
   interpretarSolicitud,
   ofertasVisibles,
   ofertaSinCambios,
+  recuperarConexionAcotada,
 } from "../../src/features/viajes/utils/operacionesViajePasajero.ts";
 
 // Node no resuelve los imports relativos sin extensión que Metro usa en este módulo.
@@ -686,4 +687,27 @@ test("C2-02 un estado terminal observado antes del RPC solo se atribuye al enví
   liberar();
   assert.equal(store.getState().consumirAvisoCancelacion().tipo, "propia");
   assert.equal(store.getState().consumirAvisoCancelacion(), null);
+});
+
+test("C2-02 limita los intentos de respaldo y los detiene al reconectar aunque haya una lectura pendiente", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pendiente = promesaDiferida();
+  let lecturas = 0;
+  const parar = recuperarConexionAcotada(async () => { lecturas++; await pendiente.promesa; }, [10, 20, 40]);
+  t.mock.timers.tick(100);
+  await new Promise(setImmediate);
+  assert.equal(lecturas, 1);
+  parar();
+  pendiente.resolver();
+  await new Promise(setImmediate);
+  t.mock.timers.tick(100);
+  await new Promise(setImmediate);
+  assert.equal(lecturas, 1);
+
+  recuperarConexionAcotada(async () => { lecturas++; }, [10, 20, 40]);
+  for (const demora of [10, 20, 40, 100]) {
+    t.mock.timers.tick(demora);
+    await new Promise(setImmediate);
+  }
+  assert.equal(lecturas, 4);
 });

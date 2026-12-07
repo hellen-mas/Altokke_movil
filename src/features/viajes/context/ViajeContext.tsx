@@ -76,7 +76,9 @@ export function ViajeProvider({ children }: { children: ReactNode }) {
   const setErrorUbicacion = useViajeStore((s) => s.setErrorUbicacion);
   const rutaActual = usePathname();
   const navegacionLista = Boolean(useRootNavigationState()?.key);
-  const conexionViaje = useViajeEnVivo(viajeActivoId, versionCuenta);
+  const seguimientoVisible = navegacionLista && appActiva &&
+    (rutaActual === "/mapa" || esRutaDeSeguimiento(rutaActual));
+  const conexionViaje = useViajeEnVivo(viajeActivoId, versionCuenta, seguimientoVisible);
   useCancelacionConductor(navegacionLista && appActiva && Boolean(usuarioId));
   const [controlarNavegacion] = useState(crearControlNavegacionViaje);
   const cuentaRecuperada = useRef<number | null>(null);

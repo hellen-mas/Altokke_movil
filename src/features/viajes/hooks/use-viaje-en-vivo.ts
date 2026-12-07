@@ -2,12 +2,13 @@ import { supabase } from "@/shared/api/supabase";
 import { useEffect, useState } from "react";
 import { useViajeStore } from "../store/viajeStore";
 import type { ViajePasajero } from "../utils/viajePasajero";
+import { recuperarConexionAcotada } from "../utils/operacionesViajePasajero";
 
 let secuenciaCanalesViaje = 0;
 
 export type EstadoConexionViaje = "conectando" | "conectado" | "interrumpido";
 
-export function useViajeEnVivo(viajeId: string | null, versionCuenta: number) {
+export function useViajeEnVivo(viajeId: string | null, versionCuenta: number, visible: boolean) {
   const [conexion, setConexion] = useState<{ viajeId: string; versionCuenta: number; estado: EstadoConexionViaje }>();
 
   useEffect(() => {
@@ -46,6 +47,13 @@ export function useViajeEnVivo(viajeId: string | null, versionCuenta: number) {
 
   const estado = conexion?.viajeId === viajeId && conexion.versionCuenta === versionCuenta
     ? conexion.estado : "conectando";
+
+  useEffect(() => {
+    if (!viajeId || !visible || estado !== "interrumpido") return;
+    return recuperarConexionAcotada(async () => {
+      await useViajeStore.getState().conciliarViajeActivo(viajeId, versionCuenta);
+    });
+  }, [viajeId, versionCuenta, visible, estado]);
 
   return estado;
 }
