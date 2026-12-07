@@ -12,6 +12,7 @@ import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
 import { ModalCancelarViaje } from "@/features/viajes/components/ModalCancelarViaje";
 import { ModalChatInApp } from "@/features/viajes/components/ModalChatInApp";
 import { viajeService } from "@/features/viajes/services/viajeService";
+import { crearCerrojo, mensajeParaConductor } from "@/features/viajes/utils/solicitudesConductor";
 import { formatearSoles } from "@/shared/utils/formato";
 import { crearEstilos } from "./viaje-activo.styles";
 import {
@@ -30,16 +31,16 @@ import {
 // Columnas del "vuelto inteligente" (migración de Juan); aún no están en los tipos generados
 type DatosVuelto = { paga_con?: number | null; vuelto_estimado?: number | null };
 
-/** Saca el texto de un error, venga de JavaScript o de Supabase (que NO es instancia de Error) */
+/** Texto en español para un error de JavaScript o de Supabase (que NO es instancia de Error) */
 function mensajeDeError(error: unknown, porDefecto: string): string {
-  return (error as { message?: string } | null)?.message ?? porDefecto;
+  return mensajeParaConductor((error as { message?: string } | null)?.message, porDefecto);
 }
 
 export default function ViajeActivoConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const { userId } = useAuth();
   const { panel } = useLocalSearchParams<{ panel?: string }>();
-  const { estado, activo, cobroPendiente, desactualizado, consultando, recargar, aplicar, quitar } =
+  const { estado, activo, cobroPendiente, desactualizado, consultando, recargar, aplicar, quitar, cambiarEtapa } =
     useViajeConductor();
   // La carrera vigente va primero; "panel=cobro" abre el cobro si además hay una carrera
   const viaje = panel === "cobro" && cobroPendiente ? cobroPendiente : activo ?? cobroPendiente;
@@ -47,7 +48,12 @@ export default function ViajeActivoConductor() {
   const viajeSeguido = useRef<string | null>(null);
   const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null; foto: string | null } | null>(null);
   const [avanzando, setAvanzando] = useState(false);
-  const confirmandoCobro = useRef(false);
+  const [confirmandoCobro, setConfirmandoCobro] = useState(false);
+  // Un solo cerrojo: avance y cobro no se ejecutan dos veces ni a la vez
+  const [cerrojo] = useState(crearCerrojo);
+  // Acción cuyo resultado no se pudo confirmar: se bloquea hasta verificarlo
+  const [sinVerificar, setSinVerificar] = useState<{ viajeId: string; estado: string | null } | null>(null);
+  const porVerificar = Boolean(viaje && sinVerificar?.viajeId === viaje.id && sinVerificar.estado === viaje.estado);
   const [modalCancelarVisible, setModalCancelarVisible] = useState(false);
   const [cancelando, setCancelando] = useState(false);
   const [chatVisible, setChatVisible] = useState(false);
@@ -122,10 +128,25 @@ export default function ViajeActivoConductor() {
   }, [activoId]);
 
   // 3. Avanzar a la siguiente etapa con los RPC
+  // Consulta cómo quedó realmente el viaje. null = no se pudo saber.
+  const verificarViaje = async (id: string) => {
+    const real = await conductorService.obtenerViaje(id).catch(() => null);
+    if (real) {
+      setSinVerificar(null);
+      await aplicar(real);
+    }
+    return real;
+  };
+
+  const dejarPorVerificar = (id: string, estadoViaje: string | null) => {
+    setSinVerificar({ viajeId: id, estado: estadoViaje });
+    Alert.alert("No pudimos verificar el estado del viaje", "Revisa tu conexión y toca Reintentar.");
+  };
+
   const ejecutarAvance = async () => {
     if (!viaje) return;
     const accion = ACCION_POR_ESTADO[viaje.estado ?? ""];
-    if (!accion) return;
+    if (!accion || !cerrojo.tomar()) return;
 
     setAvanzando(true);
     try {
@@ -135,19 +156,25 @@ export default function ViajeActivoConductor() {
         await aplicar(finalizado);
       } else {
         const resultado = await conductorService.cambiarEstadoViaje(viaje.id, accion.siguiente);
-        await aplicar({ ...viaje, estado: resultado.estado_nuevo as ViajeConductor["estado"] });
+        await cambiarEtapa(viaje.id, resultado.estado_nuevo as ViajeConductor["estado"]);
       }
     } catch (error) {
       console.error("Error al avanzar la etapa del viaje:", error);
-      Alert.alert("No se pudo actualizar el viaje", mensajeDeError(error, "Inténtalo de nuevo."));
-      void recargar(); // consulta el estado real antes de permitir otro intento
+      // Pudo fallar solo la respuesta: se consulta el estado real antes de permitir otro intento
+      const real = await verificarViaje(viaje.id);
+      if (!real) {
+        dejarPorVerificar(viaje.id, viaje.estado);
+      } else if (real.estado !== accion.siguiente) {
+        Alert.alert("No se pudo actualizar el viaje", mensajeDeError(error, "Inténtalo de nuevo."));
+      }
     } finally {
+      cerrojo.soltar();
       setAvanzando(false);
     }
   };
 
   const avanzarEtapa = () => {
-    if (!viaje || avanzando) return;
+    if (!viaje || avanzando || porVerificar) return;
     // Finalizar no tiene vuelta atrás: se pide confirmación
     if (viaje.estado === "en_viaje") {
       Alert.alert("Finalizar carrera", "¿Confirmas que llegaste al destino?", [
@@ -222,31 +249,44 @@ export default function ViajeActivoConductor() {
         ? Math.max(Number(pagaCon) - montoCobro, 0)
         : null;
 
+  // Solo se llega aquí cuando el servidor confirmó que el pago quedó recibido
+  const cerrarCobro = async (id: string) => {
+    await quitar(id);
+    void recargar();
+    // Si además hay una carrera vigente, se queda aquí para continuarla
+    if (!activoId) router.replace("/conductor/solicitudes");
+    Alert.alert("Cobro registrado", "El pago quedó confirmado.");
+  };
+
+  const registrarCobro = async () => {
+    if (!cerrojo.tomar()) return;
+    setConfirmandoCobro(true);
+    try {
+      await viajeService.confirmarPagoViaje(viaje.id);
+      await cerrarCobro(viaje.id);
+    } catch (error) {
+      const real = await verificarViaje(viaje.id);
+      if (!real) {
+        dejarPorVerificar(viaje.id, viaje.estado);
+      } else if (real.pago_estado === "recibido") {
+        await cerrarCobro(viaje.id);
+      } else {
+        Alert.alert("Cobro pendiente", mensajeDeError(error, "Inténtalo nuevamente."));
+      }
+    } finally {
+      cerrojo.soltar();
+      setConfirmandoCobro(false);
+    }
+  };
+
   const confirmarCobro = () => {
+    if (confirmandoCobro || porVerificar) return;
     Alert.alert(
       "Confirmar cobro",
       `¿Recibiste ${formatearSoles(montoCobro)} por el medio indicado (${metodoPago})?`,
       [
         { text: "Todavía no", style: "cancel" },
-        {
-          text: "Sí, recibido",
-          onPress: async () => {
-            if (confirmandoCobro.current) return;
-            confirmandoCobro.current = true;
-            try {
-              await viajeService.confirmarPagoViaje(viaje.id);
-              await quitar(viaje.id);
-              void recargar();
-              // Si además hay una carrera vigente, se queda aquí para continuarla
-              if (!activoId) router.replace("/conductor/solicitudes");
-            } catch (error) {
-              Alert.alert("Cobro pendiente", mensajeDeError(error, "Inténtalo nuevamente."));
-              void recargar();
-            } finally {
-              confirmandoCobro.current = false;
-            }
-          },
-        },
+        { text: "Sí, recibido", onPress: () => void registrarCobro() },
       ]
     );
   };
@@ -287,11 +327,24 @@ export default function ViajeActivoConductor() {
           onAbrirChat={() => setChatVisible(true)}
         />
 
+        {porVerificar && (
+          <AvisoViajeDesactualizado
+            styles={styles}
+            texto="No pudimos verificar el estado del viaje. Toca para reintentar."
+            onReintentar={async () => {
+              // Si sigue sin poder consultar, vuelve a avisar: el toque nunca queda sin respuesta
+              if (!(await verificarViaje(viaje.id))) dejarPorVerificar(viaje.id, viaje.estado);
+            }}
+          />
+        )}
+
         <AccionesViajeConductor
           styles={styles}
           colores={c}
           accion={accion}
           avanzando={avanzando}
+          confirmandoCobro={confirmandoCobro}
+          bloqueado={porVerificar}
           cancelando={cancelando}
           puedeCancelar={puedeCancelar}
           estadoViaje={viaje.estado}

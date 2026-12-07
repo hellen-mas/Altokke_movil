@@ -334,6 +334,13 @@ export const conductorService = {
     return data;
   },
 
+  /** Cómo quedó realmente un viaje; se usa cuando una acción falla y no se sabe si se aplicó. */
+  async obtenerViaje(viajeId: string) {
+    const { data, error } = await supabase.from("viajes").select("*").eq("id", viajeId).maybeSingle();
+    if (error) throw error;
+    return data;
+  },
+
   async obtenerCobroPendiente(conductorId: string) {
     const { data, error } = await supabase
       .from("viajes")

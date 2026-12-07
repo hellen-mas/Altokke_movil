@@ -62,6 +62,16 @@ export function useViajeConductor() {
     (viajeId: string) => guardar((datos) => quitarViaje(datos, viajeId)),
     [guardar]
   );
+  // Cambia la etapa sobre la versión vigente del viaje, no sobre la que había al tocar el botón
+  const cambiarEtapa = useCallback(
+    (viajeId: string, etapa: ViajeConductor["estado"]) =>
+      guardar((datos) =>
+        datos.activo?.id === viajeId
+          ? aplicarCambioViaje(datos, { ...datos.activo, estado: etapa })
+          : datos
+      ),
+    [guardar]
+  );
 
   return {
     estado: resolverEstadoViaje(data, isError),
@@ -73,6 +83,7 @@ export function useViajeConductor() {
     recargar,
     aplicar,
     quitar,
+    cambiarEtapa,
   };
 }
 

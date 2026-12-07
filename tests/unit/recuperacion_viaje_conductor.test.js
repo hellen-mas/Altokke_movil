@@ -66,6 +66,23 @@ describe("aplicarCambioViaje y quitarViaje", () => {
     assert.deepEqual(aplicarCambioViaje({ ...vacio, activo: carrera }, cancelado), vacio);
   });
 
+  test("una respuesta atrasada no hace retroceder la carrera", () => {
+    const datos = { ...vacio, activo: carrera };
+    assert.equal(aplicarCambioViaje(datos, { ...carrera, estado: "aceptado" }), datos);
+
+    const conCobro = { ...vacio, cobroPendiente: cobro };
+    assert.equal(aplicarCambioViaje(conCobro, { ...cobro, estado: "en_viaje" }), conCobro);
+  });
+
+  test("avanzar de etapa sí se aplica", () => {
+    const aceptada = { ...carrera, estado: "aceptado" };
+    const enCamino = { ...carrera, estado: "en_camino_origen" };
+    assert.deepEqual(aplicarCambioViaje({ ...vacio, activo: aceptada }, enCamino), {
+      activo: enCamino,
+      cobroPendiente: null,
+    });
+  });
+
   test("quitar el cobro confirmado no toca la carrera", () => {
     assert.deepEqual(quitarViaje({ activo: carrera, cobroPendiente: cobro }, "b"), {
       activo: carrera,
