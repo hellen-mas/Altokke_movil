@@ -17,6 +17,7 @@ import {
 import { useCallback, useState } from "react";
 import { crearEstilos } from "./billetera.styles";
 import RecargaOpenpay from "./recarga-openpay";
+import { recargasDisponibles } from "../services/recargaOpenpayService";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 
 const formatearMonto = (monto: number) => `S/ ${monto.toFixed(2)}`;
@@ -111,7 +112,8 @@ export default function BilleteraScreen() {
           visible={mostrarRecarga}
           onCerrar={() => setMostrarRecarga(false)}
           onRecargaProcesada={async () => {
-            await refrescar();
+            const { error } = await refrescar();
+            if (error) throw error;
           }}
         />
       )}
@@ -151,7 +153,7 @@ export default function BilleteraScreen() {
             {saldo === null ? "No disponible" : formatearMonto(saldo)}
           </Text>
 
-          {Platform.OS === "android" ? (
+          {recargasDisponibles ? (
             <BotonPrincipal
               titulo="Recargar saldo"
               onPress={solicitarRecarga}
@@ -167,8 +169,9 @@ export default function BilleteraScreen() {
                 color="#FFFFFF"
               />
               <Text style={styles.textoAvisoRecarga}>
-                Las recargas todavía no están disponibles en iOS.
-                Por ahora puedes realizarlas desde un dispositivo Android
+                {Platform.OS === "ios"
+                  ? "Las recargas todavía no están disponibles en iOS. Por ahora puedes realizarlas desde un dispositivo Android."
+                  : "Las recargas no están habilitadas en esta versión de la app."}
               </Text>
             </View>
           )}
