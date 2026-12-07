@@ -1,5 +1,4 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Redirect, router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
@@ -8,14 +7,15 @@ import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { PulsoBusqueda } from "@/features/viajes/components/PulsoBusqueda";
-import { TarjetaConductor } from "@/features/viajes/components/TarjetaConductor";
+import { DatosConductorPasajero } from "@/features/viajes/components/DatosConductorPasajero";
+import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
 import { SeccionOfertasYResumen } from "@/features/viajes/components/SeccionOfertasYResumen";
 import { BotonPrincipal } from "@/shared/components/ui";
 import { CENTRO_BAGUA } from "@/features/viajes/constants/pasajero";
-import { useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
+import { useResumenViajeActivo } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useCancelarViaje } from "@/features/viajes/hooks/use-cancelar-viaje";
-import { useViaje } from "@/features/viajes/context/ViajeContext";
-import { useViajeEnVivo } from "@/features/viajes/hooks/use-viaje-en-vivo";
+import { useClaveViaje, useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { escribirConductor } from "@/features/viajes/utils/contacto";
@@ -32,18 +32,23 @@ import { styles } from "./buscando-conductor.styles";
 const TIEMPO_MAXIMO_BUSQUEDA = 2 * 60 * 1000;
 
 export default function PantallaBuscandoConductor() {
+  return <BusquedaViaje key={useClaveViaje()} />;
+}
+
+function BusquedaViaje() {
   const { colores } = useAltokkeTheme();
   // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
   const [margenMapa, setMargenMapa] = useState(0);
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
-  const resumen = useResumenViaje();
   const { solicitarCancelacion, cancelando, modalVisible, cerrarModal, confirmarCancelación } = useCancelarViaje("buscando");
 
-  const { viajeActivoId } = useViaje();
-  const { viaje } = useViajeEnVivo(viajeActivoId);
-  const conductorEncontrado = Boolean(viaje?.conductor_id);
-  const conductor = useConductorViaje(viajeActivoId, viaje?.conductor_id);
+  const { viajeActivo: viaje, viajeActivoId, versionCuenta } = useViaje();
+  const { abrirViaje } = useSeguimientoViaje();
+  const resumen = useResumenViajeActivo(viaje);
+  const conductorEncontrado = Boolean(viaje?.conductor_id && viaje.estado !== "buscando");
+  const consultaConductor = useConductorViaje(viaje);
+  const { conductor } = consultaConductor;
 
   const [sinConductor, setSinConductor] = useState(false);
   const [intento, setIntento] = useState(0);
@@ -53,6 +58,7 @@ export default function PantallaBuscandoConductor() {
 
   // Consulta en tiempo real de conductores en línea reales desde Supabase
   useEffect(() => {
+    if (!viajeActivoId) return;
     let activo = true;
 
     const cargarConductores = async () => {
@@ -84,7 +90,7 @@ export default function PantallaBuscandoConductor() {
       activo = false;
       clearInterval(interval);
     };
-  }, []);
+  }, [viajeActivoId, versionCuenta]);
 
   // Suscripción Realtime a contraofertas de conductores para este viaje
   useEffect(() => {
@@ -104,14 +110,16 @@ export default function PantallaBuscandoConductor() {
       activo = false;
       desuscribir();
     };
-  }, [viajeActivoId]);
+  }, [viajeActivoId, versionCuenta]);
 
   const aceptarContraoferta = async (ofertaId: string) => {
     try {
       setAceptandoOfertaId(ofertaId);
       const res = await contraofertaService.seleccionarOferta(ofertaId);
+      const actual = useViajeStore.getState();
+      if (actual.versionCuenta !== versionCuenta || actual.viajeActivo?.id !== viajeActivoId) return;
       if (res?.success) {
-        router.replace("/viaje-activo");
+        if (actual.viajeActivo?.estado === "buscando") void actual.recuperarViajeActivo({ silenciosa: true });
       } else {
         Alert.alert(
           "Oferta no disponible",
@@ -134,10 +142,7 @@ export default function PantallaBuscandoConductor() {
 
   const mostrarSinConductor = sinConductor && !conductorEncontrado;
 
-  // Si se entra sin haber armado un viaje, se vuelve a pedir el destino
-  if (!resumen) {
-    return <Redirect href="/destino" />;
-  }
+  if (!resumen || !viaje?.estado || viaje.estado === "finalizado") return <EstadoRecuperacionViaje />;
 
   const {
     origen,
@@ -146,12 +151,8 @@ export default function PantallaBuscandoConductor() {
     servicio,
     metodoPago,
     ruta,
+    tarifa,
   } = resumen;
-  const tarifa = Number(viaje?.tarifa_final ?? viaje?.tarifa_estimada ?? resumen.tarifa);
-
-  const verMiViaje = () => {
-    router.replace("/viaje-activo");
-  };
 
   const seguirBuscando = () => {
     setSinConductor(false);
@@ -204,7 +205,7 @@ export default function PantallaBuscandoConductor() {
                   titulo="Ver mi viaje"
                   mostrarIcono
                   icono="arrow-forward"
-                  onPress={verMiViaje}
+                  onPress={abrirViaje}
                 />
               ) : (
                 <Pressable
@@ -267,7 +268,7 @@ export default function PantallaBuscandoConductor() {
                 <Text style={[styles.seccion, { color: colores.texto }]}>
                   Tu conductor
                 </Text>
-                <TarjetaConductor conductor={conductor} />
+                <DatosConductorPasajero consulta={consultaConductor} />
 
                 <View style={styles.acciones}>
                   <Pressable
@@ -292,7 +293,7 @@ export default function PantallaBuscandoConductor() {
                     </Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => escribirConductor(conductor?.telefono)}
+                    onPress={() => escribirConductor(conductor?.telefono ?? undefined)}
                     style={({ pressed }) => [
                       styles.accion,
                       { backgroundColor: colores.exitoFondo },
@@ -369,6 +370,7 @@ export default function PantallaBuscandoConductor() {
               </View>
             )}
 
+            <EstadoRecuperacionViaje enContenido />
             <SeccionOfertasYResumen
               ofertas={ofertas}
               conductorEncontrado={conductorEncontrado}

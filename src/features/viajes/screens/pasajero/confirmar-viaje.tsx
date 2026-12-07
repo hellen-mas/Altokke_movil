@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
-import { Redirect, router } from "expo-router";
+import { useNavigation } from "expo-router";
 import { ReactNode, useRef, useState } from "react";
 import {
   Alert,
@@ -14,6 +14,8 @@ import { IconoMototaxi } from "@/features/viajes/components/IconoMototaxi";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
 import { MetodoPago, useViaje } from "@/features/viajes/context/ViajeContext";
+import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { ServicioViaje, useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { viajeService } from "@/features/viajes/services/viajeService";
@@ -97,14 +99,14 @@ export default function PantallaConfirmarViaje() {
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { userId } = useAuth();
+  const navegacion = useNavigation();
   const { 
     tipoServicio, 
     setTipoServicio, 
     metodoPago, 
     setMetodoPago, 
-    setOrigen,
-    setDestino,
-    setViajeActivoId, 
+    recuperacion,
+    versionCuenta,
     ubicacionActual 
   } = useViaje();
   const resumen = useResumenViaje();
@@ -113,7 +115,7 @@ export default function PantallaConfirmarViaje() {
   const servicioCotizado = resumen?.servicio;
   const cotizacion = useQuery({
     queryKey: ["cotizacion-viaje", userId, coordenadasOrigen, coordenadasDestino, servicioCotizado],
-    enabled: Boolean(userId && coordenadasOrigen && coordenadasDestino && servicioCotizado),
+    enabled: Boolean(recuperacion === "ausente" && userId && coordenadasOrigen && coordenadasDestino && servicioCotizado),
     queryFn: () => {
       if (!coordenadasOrigen || !coordenadasDestino || !servicioCotizado) {
         throw new Error("Datos del viaje incompletos");
@@ -130,17 +132,15 @@ export default function PantallaConfirmarViaje() {
   const [creandoViaje, setCreandoViaje] = useState(false);
   const solicitudEnProceso = useRef(false);
   
-  // Si se entra sin haber elegido destino, se vuelve a pedirlo
-  if (!resumen) {
-    return <Redirect href="/destino" />;
-  }
+  if (recuperacion !== "ausente" || !resumen) return <EstadoRecuperacionViaje />;
 
   const { origen, origenLugar, destino, servicio, kilometros, minutos, ruta, rutaEsRespaldo } =
     resumen;
 
   const confirmarViaje = async () => {
+    const estado = useViajeStore.getState();
     // Evita solicitudes duplicadas
-    if (solicitudEnProceso.current) return;
+    if (solicitudEnProceso.current || estado.versionCuenta !== versionCuenta || estado.recuperacion !== "ausente") return;
     if (cotizacion.isError || cotizacion.data == null) {
       Alert.alert("Tarifa no disponible", "Vuelve a consultar el importe antes de solicitar el viaje.");
       void cotizacion.refetch();
@@ -160,14 +160,6 @@ export default function PantallaConfirmarViaje() {
       Alert.alert (
         "Sesión requerida",
         "Debes iniciar sesión para solicitar un mototaxi."
-      );
-      return;
-    }
-
-    if (!resumen) {
-      Alert.alert(
-        "Destino requerido",
-        "Selecciona un destino antes de solicitar el viaje."
       );
       return;
     }
@@ -212,84 +204,11 @@ export default function PantallaConfirmarViaje() {
     setCreandoViaje(true);
 
     try {
-      // Comprobar en Supabase si ya existe una solicitud activa.
-      const viajeExistente =
-        await viajeService.obtenerViajeActivoPasajero(userId);
+      const verificado = await useViajeStore.getState().recuperarViajeActivo({ silenciosa: true });
+      const actual = useViajeStore.getState();
+      if (!verificado || actual.versionCuenta !== versionCuenta ||
+          actual.usuarioId !== userId || actual.recuperacion !== "ausente" || !navegacion.isFocused()) return;
 
-      if (viajeExistente) {
-        // Comprobar que el viaje tenga ubicaciones válidas.
-        const {
-          origen_lat,
-          origen_lng,
-          destino_lat,
-          destino_lng,
-        } = viajeExistente;
-
-        const coordenadasValidas = [
-          origen_lat,
-          origen_lng,
-          destino_lat,
-          destino_lng,
-        ].every((valor) => typeof valor === "number" && Number.isFinite(valor));
-
-        if (!coordenadasValidas) {
-          Alert.alert(
-            "No se pudo recuperar el viaje",
-            "La solicitud existe, pero sus coordenadas no son válidas."
-          );
-          return;
-        }
-
-        setViajeActivoId(viajeExistente.id);
-
-        Alert.alert(
-          "Ya tienes un viaje activo",
-          `Tu solicitud se encuentra en estado "${viajeExistente.estado}". ¿Deseas regresar a ella?`,
-          [
-            {
-              text: "Quedarme aquí",
-              style: "cancel",
-            },
-            {
-              text: "Ver mi viaje",
-              onPress: () => {
-                setOrigen({
-                  id: `origen-viaje-${viajeExistente.id}`,
-                  nombre: viajeExistente.origen_texto,
-                  detalle: viajeExistente.origen_texto,
-                  coordenadas: {
-                    latitude: origen_lat,
-                    longitude: origen_lng,
-                  },
-                });
-
-                setDestino({
-                  id: `destino-viaje-${viajeExistente.id}`,
-                  nombre: viajeExistente.destino_texto,
-                  detalle: viajeExistente.destino_texto,
-                  coordenadas: {
-                    latitude: destino_lat,
-                    longitude: destino_lng,
-                  },
-                });
-
-                if (
-                  viajeExistente.metodo_pago === "efectivo" ||
-                  viajeExistente.metodo_pago === "yape" ||
-                  viajeExistente.metodo_pago === "plin"
-                ) {
-                  setMetodoPago(viajeExistente.metodo_pago);
-                }
-
-                router.replace("/buscando-conductor");
-              },
-            },
-          ]
-        );
-
-        return;
-      }
-      
       const viajeCreado = await viajeService.crearViaje({
         pasajeroId: userId,
         origenTexto: origenLugar.nombre,
@@ -302,6 +221,7 @@ export default function PantallaConfirmarViaje() {
         metodoPago,
       });
 
+      if (useViajeStore.getState().versionCuenta !== versionCuenta) return;
       if (!viajeCreado?.id) {
         Alert.alert(
           "No se pudo solicitar el viaje",
@@ -310,15 +230,9 @@ export default function PantallaConfirmarViaje() {
         return;
       }
 
-      setViajeActivoId(viajeCreado.id);
-
-      console.log("ALTOKKE - Viaje registrado:", {
-        id: viajeCreado.id,
-        estado: viajeCreado.estado,
-      });
-
-      router.push("/buscando-conductor");
+      useViajeStore.getState().recibirViajeActivo(viajeCreado, versionCuenta);
     } catch (error) {
+      if (useViajeStore.getState().versionCuenta !== versionCuenta) return;
       console.error("Error al solicitar viaje:", error);
 
       Alert.alert(

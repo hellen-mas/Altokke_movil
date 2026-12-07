@@ -15,6 +15,8 @@ import {
 } from "@/features/viajes/constants/pasajero";
 import { useOrigenActual } from "@/features/viajes/hooks/use-origen-actual";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { useSeguimientoViaje } from "@/features/viajes/context/ViajeContext";
+import { obtenerLugaresViaje } from "@/features/viajes/utils/viajePasajero";
 import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
 import { useNombrePasajero } from "@/features/pasajeros/hooks/use-nombre-pasajero";
 import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
@@ -22,10 +24,9 @@ import { pasajeroService } from "@/features/pasajeros/services/pasajeroService";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Alert, ScrollView, Text, View } from "react-native";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
-import { viajeService } from "@/features/viajes/services/viajeService";
 import { styles } from "./mapa.styles";
 
 export default function PantallaMapa() {
@@ -38,126 +39,33 @@ export default function PantallaMapa() {
     useOrigenActual();
 
   const tipoServicio = useViajeStore((s) => s.tipoServicio);
-  const origen = useViajeStore((s) => s.origen);
-  const destino = useViajeStore((s) => s.destino);
+  const origenBorrador = useViajeStore((s) => s.origen);
+  const destinoBorrador = useViajeStore((s) => s.destino);
   const ubicacionActual = useViajeStore((s) => s.ubicacionActual);
   const errorUbicacion = useViajeStore((s) => s.errorUbicacion);
 
   const setDestino = useViajeStore((s) => s.setDestino);
-  const setOrigen = useViajeStore((s) => s.setOrigen);
-  const setMetodoPago = useViajeStore((s) => s.setMetodoPago);
-
-  const viajeActivoId = useViajeStore((s) => s.viajeActivoId);
-  const setViajeActivoId = useViajeStore((s) => s.setViajeActivoId);
-  const verificandoViajeActivo = useViajeStore((s) => s.verificandoViajeActivo);
-
-  const [abriendoViaje, setAbriendoViaje] = useState(false);
-
-  const hayViajeActivo = Boolean(viajeActivoId);
+  const viajeActivo = useViajeStore((s) => s.viajeActivo);
+  const recuperacion = useViajeStore((s) => s.recuperacion);
+  const errorRecuperacion = useViajeStore((s) => s.errorRecuperacion);
+  const reintentar = useViajeStore((s) => s.recuperarViajeActivo);
+  const { abrirViaje } = useSeguimientoViaje();
+  const viajeActivoId = viajeActivo?.id ?? null;
+  const verificandoViajeActivo = recuperacion === "verificando";
+  const hayViajeActivo = Boolean(viajeActivo);
+  const lugares = viajeActivo ? obtenerLugaresViaje(viajeActivo) : null;
+  const origen = hayViajeActivo ? lugares?.origen ?? ORIGEN_EJEMPLO : origenBorrador;
+  const destino = hayViajeActivo ? lugares?.destino : destinoBorrador;
   const origenConfirmado = origen.id !== ORIGEN_EJEMPLO.id;
-  const bloqueandoSolicitud =
-    verificandoViajeActivo || abriendoViaje;
+  const bloqueandoSolicitud = verificandoViajeActivo || recuperacion === "error";
 
-  const direccionOrigen = origenConfirmado
-    ? origen.nombre
-    : "Selecciona tu punto de recojo";
+  const direccionOrigen = hayViajeActivo && !lugares
+    ? "Origen del viaje sin confirmar"
+    : origenConfirmado ? origen.nombre : "Selecciona tu punto de recojo";
 
-  const continuarViaje = async () => {
-    if (!userId || !viajeActivoId || abriendoViaje || verificandoViajeActivo) {
-      return;
-    }
-
-    setAbriendoViaje(true);
-
-    try {
-      const viaje = await viajeService.obtenerViajeActivoPasajero(userId);
-
-      if (!viaje) {
-        setViajeActivoId(null);
-
-        Alert.alert(
-          "No tienes viajes activos",
-          "Tu solicitud anterior ya no está activa."
-        );
-        return;
-      }
-
-      const {
-        origen_lat,
-        origen_lng,
-        destino_lat,
-        destino_lng,
-      } = viaje;
-
-      const coordenadasValidas =
-        typeof origen_lat === "number" &&
-        Number.isFinite(origen_lat) &&
-        Math.abs(origen_lat) <= 90 &&
-        typeof origen_lng === "number" &&
-        Number.isFinite(origen_lng) &&
-        Math.abs(origen_lng) <= 180 &&
-        typeof destino_lat === "number" &&
-        Number.isFinite(destino_lat) &&
-        Math.abs(destino_lat) <= 90 &&
-        typeof destino_lng === "number" &&
-        Number.isFinite(destino_lng) &&
-        Math.abs(destino_lng) <= 180;
-
-      if (!coordenadasValidas) {
-        Alert.alert(
-          "No se pudo recuperar el viaje",
-          "El viaje existe, pero sus coordenadas no son válidas."
-        );
-        return;
-      }
-
-      setOrigen({
-        id: `origen-viaje-${viaje.id}`,
-        nombre: viaje.origen_texto ?? "Origen registrado",
-        detalle: viaje.origen_texto ?? "",
-        coordenadas: {
-          latitude: origen_lat,
-          longitude: origen_lng,
-        },
-      });
-
-      setDestino({
-        id: `destino-viaje-${viaje.id}`,
-        nombre: viaje.destino_texto ?? "Destino registrado",
-        detalle: viaje.destino_texto ?? "",
-        coordenadas: {
-          latitude: destino_lat,
-          longitude: destino_lng,
-        },
-      });
-
-      if (
-        viaje.metodo_pago === "efectivo" ||
-        viaje.metodo_pago === "yape" ||
-        viaje.metodo_pago === "plin"
-      ) {
-        setMetodoPago(viaje.metodo_pago);
-      }
-
-      setViajeActivoId(viaje.id);
-
-      // Navegar según el estado real registrado en Supabase.
-      if (viaje.estado === "buscando") {
-        router.push("/buscando-conductor");
-      } else {
-        router.push("/viaje-activo");
-      }
-
-    } catch (error) {
-      console.warn("Error al recuperar el viaje:", error);
-
-      Alert.alert(
-        "No se pudo recuperar tu viaje",
-        "Verifica tu conexión a internet e inténtalo nuevamente."
-      );
-    } finally {
-      setAbriendoViaje(false);
-    }
+  const continuarViaje = () => {
+    if (useViajeStore.getState().recuperacion === "error") void reintentar();
+    else abrirViaje();
   };
 
   const destinosFrecuentes = useMemo<DestinoFrecuenteItem[]>(() => {
@@ -300,12 +208,18 @@ export default function PantallaMapa() {
           origenConfirmado={origenConfirmado}
           verificandoViajeActivo={verificandoViajeActivo}
           viajeActivoId={viajeActivoId}
-          abriendoViaje={abriendoViaje}
+          abriendoViaje={verificandoViajeActivo}
           onIrADestino={irADestino}
           onEditarRecojo={editarRecojo}
           onLimpiarDestino={() => setDestino(null)}
-          onContinuarViaje={() => void continuarViaje()}
+          onContinuarViaje={continuarViaje}
         />
+
+        {errorRecuperacion && (
+          <Text accessibilityRole="alert" style={[styles.avisoTexto, { color: colores.error }]}>
+            {errorRecuperacion}
+          </Text>
+        )}
 
         {/* Mapa */}
         <View style={styles.seccionMapa}>
@@ -376,17 +290,17 @@ export default function PantallaMapa() {
         {/* Acción principal */}
         <BotonPrincipal
           titulo={
-            verificandoViajeActivo
-              ? "Verificando viajes..."
-              : hayViajeActivo
-                ? "Continuar mi viaje"
-                : "Solicitar mototaxi"
+            recuperacion === "error"
+              ? "Reintentar"
+              : verificandoViajeActivo
+                ? "Verificando viajes..."
+                : hayViajeActivo
+                  ? "Ver mi viaje"
+                  : "Solicitar mototaxi"
           }
-          onPress={solicitarMototaxi}
-          cargando={
-            verificandoViajeActivo || abriendoViaje
-          }
-          disabled={bloqueandoSolicitud}
+          onPress={recuperacion === "error" ? continuarViaje : solicitarMototaxi}
+          cargando={verificandoViajeActivo}
+          disabled={verificandoViajeActivo}
           mostrarIcono={!bloqueandoSolicitud}
           icono="arrow-forward"
           estilo={styles.botonSolicitar}

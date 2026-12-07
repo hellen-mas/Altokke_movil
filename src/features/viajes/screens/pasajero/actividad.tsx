@@ -1,17 +1,16 @@
 import { TarjetaViajeHistorial } from "@/features/viajes/components/TarjetaViajeHistorial";
-import {
-  LUGARES_BAGUA,
-  type ViajeHistorial,
-} from "@/features/viajes/constants/pasajero";
-import { useViaje } from "@/features/viajes/context/ViajeContext";
+import type { ViajeHistorial } from "@/features/viajes/constants/pasajero";
+import { useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
-import { router } from "expo-router";
+import { router, useFocusEffect, useNavigation } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -37,23 +36,24 @@ const MENSAJE_VACIO: Record<Filtro, string> = {
 export default function PantallaActividad() {
   const { colores, esOscuro } = useAltokkeTheme();
   const insets = useSafeAreaInsets();
+  const navegacion = useNavigation();
+  const { abrirViaje } = useSeguimientoViaje();
+  const preparando = useRef(false);
 
   const {
     historial,
-    setDestino,
     recargarHistorial,
     cargandoHistorial,
     errorHistorial,
+    versionCuenta,
   } = useViaje();
   const [filtro, setFiltro] = useState<Filtro>("todos");
-
-  useEffect(() => {
-    void recargarHistorial();
-  }, [recargarHistorial]);
 
   const alRefrescar = useCallback(() => {
     void recargarHistorial();
   }, [recargarHistorial]);
+
+  useFocusEffect(alRefrescar);
 
   const viajes = useMemo(() => {
     return filtro === "todos"
@@ -62,20 +62,32 @@ export default function PantallaActividad() {
   }, [historial, filtro]);
 
   const solicitarDeNuevo = useCallback(
-    (viaje: ViajeHistorial) => {
-      const lugar =
-        viaje.lugarDestino ??
-        LUGARES_BAGUA.find((candidato) => candidato.nombre === viaje.destino);
+    async (viaje: ViajeHistorial) => {
+      const { versionCuenta: cuentaActual, recuperarViajeActivo } = useViajeStore.getState();
+      if (preparando.current || versionCuenta !== cuentaActual) return;
+      preparando.current = true;
+      try {
+        const verificacionAplicada = await recuperarViajeActivo();
+        const actual = useViajeStore.getState();
+        if (actual.versionCuenta !== versionCuenta || !navegacion.isFocused()) return;
 
-      if (lugar) {
-        setDestino(lugar);
-        router.push("/confirmar-viaje");
-      } else {
-        setDestino(null);
-        router.push("/destino");
+        if (actual.recuperacion === "existente") {
+          Alert.alert("Tienes un viaje activo", "Puedes continuar con tu viaje actual.", [
+            { text: "Cerrar", style: "cancel" },
+            { text: "Ver mi viaje", onPress: () => { if (navegacion.isFocused()) abrirViaje(); } },
+          ]);
+        } else if (actual.recuperacion === "error") {
+          Alert.alert("No se pudo verificar tu viaje", actual.errorRecuperacion ?? "Inténtalo de nuevo.");
+        } else if (verificacionAplicada) {
+          const siguiente = actual.prepararRepeticion(viaje, versionCuenta);
+          if (siguiente === "origen") router.push({ pathname: "/destino", params: { editar: "origen" } });
+          else if (siguiente) router.push(siguiente === "confirmar" ? "/confirmar-viaje" : "/destino");
+        }
+      } finally {
+        preparando.current = false;
       }
     },
-    [setDestino]
+    [abrirViaje, navegacion, versionCuenta]
   );
 
   const reportarProblema = useCallback((viajeId: string) => {

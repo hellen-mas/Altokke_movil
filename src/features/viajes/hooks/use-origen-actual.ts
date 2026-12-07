@@ -1,4 +1,5 @@
 import * as Location from "expo-location";
+import { useIsFocused } from "@react-navigation/native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ORIGEN_EJEMPLO } from "../constants/pasajero";
 import { useViajeStore } from "../store/viajeStore";
@@ -11,17 +12,25 @@ import { obtenerDireccionInversa } from "../services/geocodingService";
  * Devuelve lo necesario para pintar <ModalDivulgacionUbicacion />.
  */
 export function useOrigenActual() {
+    const enfocada = useIsFocused();
     const setOrigen = useViajeStore((s) => s.setOrigen);
-    const [mostrarDivulgacion, setMostrarDivulgacion] = useState(false);
-    // Evita actualizar el origen si la pantalla ya se cerró
-    const activoRef = useRef(true);
+    const versionCuenta = useViajeStore((s) => s.versionCuenta);
+    const puedeBuscarOrigen = useViajeStore((s) => s.recuperacion === "ausente" && Boolean(s.usuarioId));
+    const [avisoCuenta, setAvisoCuenta] = useState<number | null>(null);
+    const revision = useRef(0);
 
-    const obtenerUbicacion = useCallback(async () => {
+    const vigente = useCallback((turno: number) => {
+        const actual = useViajeStore.getState();
+        return revision.current === turno && actual.versionCuenta === versionCuenta &&
+            actual.recuperacion === "ausente";
+    }, [versionCuenta]);
+
+    const obtenerUbicacion = useCallback(async (turno: number) => {
         try {
             const ubicacion = await Location.getCurrentPositionAsync({
                 accuracy: Location.Accuracy.Balanced,
             });
-            if (!activoRef.current) return;
+            if (!vigente(turno)) return;
 
             const coordenadas = {
                 latitude: ubicacion.coords.latitude,
@@ -43,10 +52,10 @@ export function useOrigenActual() {
                     coordenadas.latitude,
                     coordenadas.longitude
                 );
-                if (!activoRef.current) return;
+                if (!vigente(turno)) return;
 
                 setOrigen((anterior) =>
-                    anterior.id === "ubicacion-actual" ? {
+                    anterior.coordenadas === coordenadas ? {
                         ...anterior,
                         nombre: dir.nombreLegible,
                         detalle: dir.ciudad || dir.barrio,
@@ -54,9 +63,9 @@ export function useOrigenActual() {
                     : anterior
                 );
             } catch {
-                if (!activoRef.current) return;
+                if (!vigente(turno)) return;
                 setOrigen((anterior) =>
-                    anterior.id === "ubicacion-actual" ? {
+                    anterior.coordenadas === coordenadas ? {
                         ...anterior, detalle: "Coordenadas GPS obtenidas"
                     }
                     : anterior
@@ -65,23 +74,23 @@ export function useOrigenActual() {
         } catch (error) {
             console.warn("No se pudo obtener la ubicación GPS:", error);
         }
-    }, [setOrigen]);
+    }, [setOrigen, vigente]);
 
     useEffect(() => {
-        activoRef.current = true;
-
+        if (!enfocada || !puedeBuscarOrigen) return;
         // Solo se calcula si todavía no hay un origen real elegido.
         if (useViajeStore.getState().origen.id !== ORIGEN_EJEMPLO.id) return;
+        const turno = ++revision.current;
 
         const verificarPermiso = async () => {
             try {
                 const { status } = await Location.getForegroundPermissionsAsync();
-                if (!activoRef.current) return;
+                if (!vigente(turno)) return;
 
                 if (status === "granted") {
-                    await obtenerUbicacion();
+                    await obtenerUbicacion(turno);
                 } else {
-                    setMostrarDivulgacion(true);
+                    setAvisoCuenta(versionCuenta);
                 }
             } catch (error) {
                 console.warn("Error al comprobar permisos de ubicación:", error);
@@ -91,24 +100,27 @@ export function useOrigenActual() {
         void verificarPermiso();
 
         return () => {
-            activoRef.current = false;
+            revision.current = turno + 1;
         };
-    }, [obtenerUbicacion]);
+    }, [enfocada, puedeBuscarOrigen, obtenerUbicacion, vigente, versionCuenta]);
 
     // El pasajero aceptó el aviso: ahora sí se pide el permiso del sistema
     const aceptarDivulgacion = async () => {
-        setMostrarDivulgacion(false);
+        const turno = revision.current;
+        if (!enfocada || !vigente(turno)) return;
+        setAvisoCuenta(null);
         try {
             const { status } = await Location.requestForegroundPermissionsAsync();
             if (status === "granted") {
-                await obtenerUbicacion();
+                if (vigente(turno)) await obtenerUbicacion(turno);
             }
         } catch (error) {
             console.warn("Error tras divulgación de ubicación:", error);
         }
     };
 
-    const rechazarDivulgacion = () => setMostrarDivulgacion(false);
+    const rechazarDivulgacion = () => setAvisoCuenta(null);
 
+    const mostrarDivulgacion = enfocada && puedeBuscarOrigen && avisoCuenta === versionCuenta;
     return { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion };
 }
