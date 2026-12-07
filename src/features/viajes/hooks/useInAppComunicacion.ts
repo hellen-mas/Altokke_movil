@@ -1,181 +1,100 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useIsFocused } from "@react-navigation/native";
+import { useUserId } from "@/features/autenticacion/hooks/useAuth";
+import { useAuthStore } from "@/features/autenticacion/store/authStore";
+import { useHaptics } from "@/shared/hooks/useHaptics";
 import {
   comunicacionViajeService,
-  MensajeInApp,
   QUICK_REPLIES_CONDUCTOR,
   QUICK_REPLIES_PASAJERO,
-  QuickReplyPreset,
 } from "@/features/viajes/services/comunicacionViajeService";
-import { useHaptics } from "@/shared/hooks/useHaptics";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { asignacionChat, type ContextoChat } from "../utils/chatViaje";
+import { crearConversacionChat } from "../utils/conversacionChat";
+import { escribirConductor } from "../utils/contacto";
+import type { ViajePasajero } from "../utils/viajePasajero";
 
-interface UseInAppComunicacionProps {
-  viajeId: string | null;
-  usuarioActualId: string | null;
-  rolUsuario: "conductor" | "pasajero";
-}
+export function useAperturaChatPasajero(viaje: ViajePasajero | null) {
+  const usuarioId = useUserId();
+  const enfocada = useIsFocused();
+  const verificando = useViajeStore((s) => s.asignacionPorVerificar);
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const asignacion = viaje && usuarioId ? asignacionChat(viaje, {
+    viajeId: viaje.id, usuarioId, rol: "pasajero",
+  }) : null;
 
-export function useInAppComunicacion({
-  viajeId,
-  usuarioActualId,
-  rolUsuario,
-}: UseInAppComunicacionProps) {
-  const [mensajes, setMensajes] = useState<MensajeInApp[]>([]);
-  const [cargando, setCargando] = useState<boolean>(false);
-  const [noLeidos, setNoLeidos] = useState<number>(0);
-  const { impactoLigero, alertaNuevaSolicitud } = useHaptics();
+  const claveAsignacion = viaje && asignacion ? JSON.stringify([viaje.id, usuarioId, asignacion]) : null;
 
-  const usuarioRef = useRef(usuarioActualId);
-
-  useEffect(() => {
-    usuarioRef.current = usuarioActualId;
-  }, [usuarioActualId]);
-
-  const quickRepliesDisponibles: QuickReplyPreset[] =
-    rolUsuario === "conductor"
-      ? QUICK_REPLIES_CONDUCTOR
-      : QUICK_REPLIES_PASAJERO;
-
-  const cargarHistorial = useCallback(async () => {
-    if (!viajeId) {
-      setMensajes([]);
-      return;
-    }
-
-    try {
-      const historial = await comunicacionViajeService.obtenerMensajesViaje(viajeId);
-      setMensajes(historial);
-
-      if (usuarioRef.current) {
-        const pendientes = historial.filter(
-          (m) => !m.leido && m.remitente_id !== usuarioRef.current
-        ).length;
-        setNoLeidos(pendientes);
-      }
-    } finally {
-      setCargando(false);
-    }
-  }, [viajeId]);
-
-  useEffect(() => {
-    let activo = true;
-
-    if (viajeId) {
-      comunicacionViajeService
-        .obtenerMensajesViaje(viajeId)
-        .then((historial) => {
-          if (!activo) return;
-          setMensajes(historial);
-
-          if (usuarioRef.current) {
-            const pendientes = historial.filter(
-              (m) => !m.leido && m.remitente_id !== usuarioRef.current
-            ).length;
-            setNoLeidos(pendientes);
-          }
-        })
-        .catch((err) => {
-          console.warn("Aviso al cargar historial in-app:", err);
-        })
-        .finally(() => {
-          if (activo) setCargando(false);
-        });
-    }
-
-    if (!viajeId) {
-      return;
-    }
-
-    const desuscribir = comunicacionViajeService.suscribirMensajes(
-      viajeId,
-      (nuevoMensaje) => {
-        setMensajes((prev) => {
-          if (prev.some((m) => m.id === nuevoMensaje.id)) {
-            return prev;
-          }
-          return [...prev, nuevoMensaje];
-        });
-
-        // Alerta háptica al recibir mensaje de la contraparte
-        if (nuevoMensaje.remitente_id !== usuarioRef.current) {
-          alertaNuevaSolicitud();
-          setNoLeidos((prev) => prev + 1);
-
-          // Si es respuesta rápida y estamos en entorno con síntesis de voz
-          if (
-            nuevoMensaje.tipo === "quick_reply" &&
-            typeof window !== "undefined" &&
-            "speechSynthesis" in window
-          ) {
-            try {
-              const utterance = new SpeechSynthesisUtterance(nuevoMensaje.contenido);
-              utterance.lang = "es-PE";
-              window.speechSynthesis.speak(utterance);
-            } catch (err) {
-              console.warn("Aviso al sintetizar voz:", err);
-            }
-          }
-        }
-      }
-    );
-
-    return () => {
-      desuscribir();
-    };
-  }, [viajeId, cargarHistorial, alertaNuevaSolicitud]);
-
-  const enviarTexto = useCallback(
-    async (contenido: string) => {
-      if (!viajeId || !usuarioRef.current) {
-        return null;
-      }
-      impactoLigero();
-      const resultado = await comunicacionViajeService.enviarMensajeTexto(
-        viajeId,
-        usuarioRef.current,
-        contenido
-      );
-      return resultado;
-    },
-    [viajeId, impactoLigero]
-  );
-
-  const enviarQuickReply = useCallback(
-    async (preset: QuickReplyPreset) => {
-      if (!viajeId || !usuarioRef.current) {
-        return null;
-      }
-      impactoLigero();
-      const resultado = await comunicacionViajeService.enviarQuickReply(
-        viajeId,
-        usuarioRef.current,
-        preset.texto
-      );
-      return resultado;
-    },
-    [viajeId, impactoLigero]
-  );
-
-  const marcarComoLeidos = useCallback(async () => {
-    if (!viajeId || !usuarioRef.current) {
-      return;
-    }
-    await comunicacionViajeService.marcarComoLeidos(viajeId, usuarioRef.current);
-    setNoLeidos(0);
-    setMensajes((prev) =>
-      prev.map((m) =>
-        m.remitente_id !== usuarioRef.current ? { ...m, leido: true } : m
-      )
-    );
-  }, [viajeId]);
+  if (abierta && (!enfocada || abierta !== claveAsignacion)) setAbierta(null);
 
   return {
-    mensajes,
-    cargando,
-    noLeidos,
-    quickRepliesDisponibles,
-    enviarTexto,
-    enviarQuickReply,
-    marcarComoLeidos,
-    recargar: cargarHistorial,
+    abrir: () => escribirConductor(undefined,
+      enfocada && claveAsignacion && !verificando ? () => setAbierta(claveAsignacion) : undefined,
+      verificando ? "Estamos verificando la asignación del conductor." :
+        viaje?.conductor_id ? "El chat requiere una asignación vigente del conductor." : undefined),
+    onCerrar: () => setAbierta(null),
+    visible: Boolean(enfocada && asignacion && abierta === claveAsignacion),
+    viajeId: asignacion ? viaje?.id ?? null : null,
+    verificando,
+    usuarioActualId: usuarioId,
+    interlocutorId: asignacion?.interlocutorId,
+    aceptadoEn: asignacion?.aceptadoEn,
+  };
+}
+
+export function useInAppComunicacion(contexto: ContextoChat, visible: boolean) {
+  const { impactoLigero, alertaNuevaSolicitud } = useHaptics();
+  const [chat] = useState(() => crearConversacionChat(contexto, comunicacionViajeService, () => {
+    const cuenta = useAuthStore.getState();
+    if (cuenta.userId !== contexto.usuarioId || cuenta.userRole !== contexto.rol) return false;
+    const viaje = useViajeStore.getState();
+    return contexto.rol === "conductor" || asignacionChat(viaje.viajeActivo, contexto) !== null;
+  }, (mensaje) => {
+    alertaNuevaSolicitud();
+    if (mensaje.tipo === "quick_reply" && typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        const voz = new SpeechSynthesisUtterance(mensaje.contenido);
+        voz.lang = "es-PE";
+        window.speechSynthesis.speak(voz);
+      } catch (error) {
+        console.warn("Aviso al sintetizar voz:", error);
+      }
+    }
+  }));
+  const estado = useSyncExternalStore(chat.suscribir, chat.obtenerEstado, chat.obtenerEstado);
+
+  useLayoutEffect(() => {
+    chat.montar();
+    const retirarCuenta = useAuthStore.subscribe((cuenta, anterior) => {
+      if (cuenta.userId !== anterior.userId || cuenta.userRole !== anterior.userRole) chat.invalidar();
+    });
+    const retirarViaje = contexto.rol === "pasajero" ? useViajeStore.subscribe((actual, anterior) => {
+      if (actual.viajeActivo !== anterior.viajeActivo && !asignacionChat(actual.viajeActivo, contexto)) {
+        chat.invalidar();
+      }
+    }) : undefined;
+    return () => {
+      retirarCuenta();
+      retirarViaje?.();
+      chat.desmontar();
+    };
+  }, [chat, contexto]);
+
+  useLayoutEffect(() => {
+    if (visible) chat.abrir();
+    return chat.ocultar;
+  }, [chat, visible]);
+
+  const puedeEnviar = () => contexto.rol === "conductor" || !useViajeStore.getState().asignacionPorVerificar;
+
+  return {
+    ...estado,
+    quickRepliesDisponibles: contexto.rol === "conductor" ? QUICK_REPLIES_CONDUCTOR : QUICK_REPLIES_PASAJERO,
+    cambiarBorrador: chat.cambiarBorrador,
+    enviarTexto: () => { if (puedeEnviar()) void chat.enviar("texto", undefined, impactoLigero); },
+    enviarQuickReply: (texto: string) => { if (puedeEnviar()) void chat.enviar("quick_reply", texto, impactoLigero); },
+    recargar: chat.recargar,
+    reintentarLectura: chat.reintentarLectura,
+    habilitarEnvio: chat.habilitarEnvio,
   };
 }

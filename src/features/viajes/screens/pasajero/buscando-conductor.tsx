@@ -7,19 +7,20 @@ import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { PulsoBusqueda } from "@/features/viajes/components/PulsoBusqueda";
+import { ModalChatInApp } from "@/features/viajes/components/ModalChatInApp";
 import { DatosConductorPasajero } from "@/features/viajes/components/DatosConductorPasajero";
 import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
 import { SeccionOfertasYResumen } from "@/features/viajes/components/SeccionOfertasYResumen";
 import { BotonPrincipal } from "@/shared/components/ui";
 import { CENTRO_BAGUA } from "@/features/viajes/constants/pasajero";
 import { useResumenViajeActivo } from "@/features/viajes/hooks/use-resumen-viaje";
+import { useAperturaChatPasajero } from "@/features/viajes/hooks/useInAppComunicacion";
 import { useCancelarViaje } from "@/features/viajes/hooks/use-cancelar-viaje";
 import { useClaveViaje, useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
 import { useOfertasViaje } from "@/features/viajes/hooks/use-ofertas-viaje";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import { escribirConductor } from "@/features/viajes/utils/contacto";
 import { ModalCancelarViaje } from "../../components/ModalCancelarViaje";
 import { styles } from "./buscando-conductor.styles";
 
@@ -44,6 +45,7 @@ function BusquedaViaje() {
   const conductorEncontrado = Boolean(viaje?.conductor_id && viaje.estado !== "buscando");
   const consultaConductor = useConductorViaje(viaje);
   const { conductor } = consultaConductor;
+  const { abrir: abrirChat, ...modalChat } = useAperturaChatPasajero(viaje);
 
   const [sinConductor, setSinConductor] = useState(false);
   const [intento, setIntento] = useState(0);
@@ -192,7 +194,7 @@ function BusquedaViaje() {
                       Alert.alert(
                         "Comunicación segura",
                         "Por tu seguridad y privacidad (Ley 29733), comunícate con tu conductor a través del chat de la app.",
-                        [{ text: "Entendido" }]
+                        [{ text: "Abrir chat", onPress: abrirChat }, { text: "Cancelar", style: "cancel" }]
                       );
                     }}
                     style={({ pressed }) => [
@@ -209,7 +211,7 @@ function BusquedaViaje() {
                     </Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => escribirConductor(conductor?.telefono ?? undefined)}
+                    onPress={abrirChat}
                     style={({ pressed }) => [
                       styles.accion,
                       { backgroundColor: colores.exitoFondo },
@@ -281,7 +283,7 @@ function BusquedaViaje() {
                     { color: colores.secundario, fontVariant: ["tabular-nums"] },
                   ]}
                 >
-                  Te avisaremos cuando un conductor acepte.
+                  Te avisaremos cuando un conductor acepte y puedas usar el chat.
                 </Text>
               </View>
             )}
@@ -324,6 +326,11 @@ function BusquedaViaje() {
         </PanelDeslizableViaje>
       </View>
 
+      <ModalChatInApp
+        {...modalChat}
+        rolUsuario="pasajero"
+        fotoParticipante={conductor?.foto}
+      />
       <ModalCancelarViaje
         visible={modalVisible && (esCancelable || cancelando)}
         rol="pasajero"
