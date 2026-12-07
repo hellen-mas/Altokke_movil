@@ -3,6 +3,7 @@ import { AppState, Vibration } from "react-native";
 import * as Location from "expo-location";
 import { useUserId } from "@/features/autenticacion/hooks/useAuth";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { encolarSinDuplicar } from "@/features/viajes/utils/solicitudesConductor";
 import { supabase } from "@/shared/api/supabase";
 
 /** Radio inicial para considerar cercana una solicitud de viaje. */
@@ -99,6 +100,7 @@ export function useAlertaConductor({
         : RADIO_SOLICITUDES_CERCANAS_KM;
 
     const detenerSeguimiento = () => {
+      solicitudesPendientes.length = 0; // al tomar una carrera, los avisos en espera ya no sirven
       seguimiento?.remove();
       seguimiento = null;
       ubicacionRef.current = null;
@@ -201,6 +203,24 @@ export function useAlertaConductor({
       return Boolean(data);
     };
 
+    // Antes de vibrar se confirma que nadie la tomó ni la canceló. null = no se pudo saber.
+    const consultarSiSigueDisponible = async (viajeId: string): Promise<boolean | null> => {
+      const { data, error: errorConsulta } = await supabase
+        .from("viajes")
+        .select("id")
+        .eq("id", viajeId)
+        .eq("estado", "buscando")
+        .is("conductor_id", null)
+        .maybeSingle();
+
+      if (errorConsulta) {
+        console.warn("No se pudo revalidar la solicitud:", errorConsulta.message);
+        return null;
+      }
+
+      return Boolean(data);
+    };
+
     const procesarSolicitud = async (evento: EventoViajeRealtime) => {
       const viaje = evento.new;
       const viajeId = typeof viaje.id === "string" ? viaje.id : null;
@@ -213,10 +233,7 @@ export function useAlertaConductor({
 
       const ubicacion = ubicacionRef.current;
       if (!ubicacion) {
-        if (!solicitudesPendientes.some((pendiente) => pendiente.new.id === viajeId)) {
-          if (solicitudesPendientes.length >= 25) solicitudesPendientes.shift();
-          solicitudesPendientes.push(evento);
-        }
+        encolarSinDuplicar(solicitudesPendientes, evento);
         return;
       }
 
@@ -228,6 +245,7 @@ export function useAlertaConductor({
 
       // Se vuelve a consultar para no depender únicamente del estado local del hook.
       const tieneViajeActivo = await consultarSiTieneViajeActivo();
+      if (tieneViajeActivo === null && efectoActivo) encolarSinDuplicar(solicitudesPendientes, evento);
       if (!efectoActivo || tieneViajeActivo !== false) return;
       viajeActivoRef.current = false;
 
@@ -237,6 +255,14 @@ export function useAlertaConductor({
       });
 
       if (distanciaKm > radioConfigurado) return;
+
+      const disponible = await consultarSiSigueDisponible(viajeId);
+      if (!efectoActivo || viajeActivoRef.current) return;
+      if (disponible === null) {
+        encolarSinDuplicar(solicitudesPendientes, evento); // se reintenta con la siguiente lectura GPS
+        return;
+      }
+      if (!disponible) return;
 
       // commit_timestamp distingue una solicitud reabierta de un evento duplicado.
       const selloEvento = evento.commit_timestamp ?? String(viaje.creado_en ?? "");

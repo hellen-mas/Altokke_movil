@@ -7,6 +7,7 @@ import {
   type RecuperacionViaje,
   type ViajeConductor,
 } from "@/features/conductores/utils/recuperacionViaje";
+import { supabase } from "@/shared/api/supabase";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
@@ -75,21 +76,48 @@ export function useViajeConductor() {
   };
 }
 
-/** Al abrir el módulo, lleva una sola vez a la carrera o al cobro que quedó pendiente. */
-export function useRedirigirAlViajePendiente(habilitado: boolean) {
+/**
+ * Lleva a la pantalla del viaje: al abrir el módulo (carrera o cobro pendiente) y cada vez
+ * que aparece una carrera nueva, por ejemplo cuando el pasajero acepta una contraoferta.
+ * Navega una sola vez por viaje.
+ */
+export function useSeguirViajeAsignado(habilitado: boolean) {
   const { userId } = useAuth();
-  const { estado, consultadoAlEntrar } = useViajeConductor();
-  const resueltoPara = useRef<string | null>(null);
+  const { estado, activo, consultadoAlEntrar, recargar } = useViajeConductor();
+  const seguido = useRef<{ userId: string; viajeId: string | null } | null>(null);
+  const activoId = activo?.id ?? null;
+
+  // Solo escucha los viajes asignados a este conductor
+  useEffect(() => {
+    if (!habilitado || !userId) return;
+    const canal = supabase
+      .channel(`asignacion_conductor_${userId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "viajes", filter: `conductor_id=eq.${userId}` },
+        () => void recargar()
+      )
+      .subscribe((estadoCanal) => {
+        if (estadoCanal === "SUBSCRIBED") void recargar();
+      });
+    return () => {
+      void supabase.removeChannel(canal);
+    };
+  }, [habilitado, userId, recargar]);
 
   useEffect(() => {
     if (!habilitado || !userId || !consultadoAlEntrar) return;
     // Si falló o sigue cargando, se espera a tener una respuesta válida
     if (estado === "cargando" || estado === "error") return;
-    if (resueltoPara.current === userId) return;
 
-    resueltoPara.current = userId;
-    if (estado === "activo" || estado === "cobro") {
-      router.navigate("/conductor/viaje-activo");
+    const primeraVez = seguido.current?.userId !== userId;
+    const anterior = primeraVez ? null : seguido.current?.viajeId ?? null;
+    seguido.current = { userId, viajeId: activoId ?? anterior };
+
+    if (activoId && activoId !== anterior) {
+      router.navigate({ pathname: "/conductor/viaje-activo", params: { panel: "viaje" } });
+    } else if (primeraVez && estado === "cobro") {
+      router.navigate({ pathname: "/conductor/viaje-activo", params: { panel: "cobro" } });
     }
-  }, [habilitado, userId, consultadoAlEntrar, estado]);
+  }, [habilitado, userId, consultadoAlEntrar, estado, activoId]);
 }

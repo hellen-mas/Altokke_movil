@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "@/shared/api/supabase";
-import { useRedirigirAlViajePendiente } from "@/features/conductores/hooks/use-viaje-conductor";
+import { useSeguirViajeAsignado } from "@/features/conductores/hooks/use-viaje-conductor";
 import { obtenerEstadoConductor } from "@/features/conductores/services/conductorService";
 import { useColoresConductor } from "@/features/conductores/theme/temaConductor";
 import { useAlertaConductor } from "@/features/notificaciones/hooks/useAlertaConductor";
@@ -28,7 +28,7 @@ export default function ConductorLayout() {
     habilitado: autorizado && !verificando,
     radioKm: 3,
   });
-  useRedirigirAlViajePendiente(autorizado && esConductor && !verificando && !errorRed);
+  useSeguirViajeAsignado(autorizado && esConductor && !verificando && !errorRed);
 
   const verificarAcceso = useCallback(async () => {
     setErrorRed(null);

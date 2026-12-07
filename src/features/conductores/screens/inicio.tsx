@@ -7,7 +7,6 @@ import { conductorService } from "@/features/conductores/services/conductorServi
 import { detenerRastreoSegundoPlano } from "@/features/conductores/services/rastreoGpsConductor";
 import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
 import { crearEstilos } from "./inicio.styles";
-import { supabase } from "@/shared/api/supabase";
 import { formatearSoles } from "@/shared/utils/formato";
 import * as Location from "expo-location";
 import { Ionicons } from "@expo/vector-icons";
@@ -16,11 +15,22 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Pressable,
   ScrollView,
   Text,
   View,
 } from "react-native";
+
+/** Devuelve por qué no se puede conectar, o null si el GPS y el permiso están listos. */
+async function revisarUbicacion(): Promise<string | null> {
+  if (!(await Location.hasServicesEnabledAsync())) {
+    return "El GPS está apagado. Actívalo para recibir viajes.";
+  }
+  let permiso = await Location.getForegroundPermissionsAsync();
+  if (!permiso.granted) permiso = await Location.requestForegroundPermissionsAsync();
+  return permiso.granted ? null : "Falta el permiso de ubicación para recibir viajes.";
+}
 
 export default function InicioConductorScreen() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
@@ -63,23 +73,6 @@ export default function InicioConductorScreen() {
       activo = false;
     };
   }, [perfil.id]);
-
-  useEffect(() => {
-    if (!perfil.id || perfil.id === "conductor-local") return;
-    const canal = supabase
-      .channel(`disponibilidad_conductor_${perfil.id}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "viajes" },
-        () => {
-          void recargarViaje();
-        },
-      )
-      .subscribe();
-    return () => {
-      void supabase.removeChannel(canal);
-    };
-  }, [perfil.id, recargarViaje]);
 
   // Telemetría GPS continua mientras el conductor está en línea (para que los pasajeros vean mototaxis reales en el mapa)
   useEffect(() => {
@@ -157,6 +150,17 @@ export default function InicioConductorScreen() {
     const nuevoEstado = !perfil.enLinea;
     setActualizandoEstado(true);
     try {
+      // Para conectarse se exige GPS; para desconectarse no se bloquea nada
+      if (nuevoEstado) {
+        const impedimento = await revisarUbicacion();
+        if (impedimento) {
+          Alert.alert("No puedes conectarte", impedimento, [
+            { text: "Cancelar", style: "cancel" },
+            { text: "Abrir ajustes", onPress: () => void Linking.openSettings() },
+          ]);
+          return;
+        }
+      }
       await actualizarPerfil({ enLinea: nuevoEstado });
       if (!nuevoEstado) {
         await detenerRastreoSegundoPlano();

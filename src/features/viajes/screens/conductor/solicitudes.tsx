@@ -1,5 +1,8 @@
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
+import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { useViajeConductor } from "@/features/conductores/hooks/use-viaje-conductor";
 import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
+import { RADIO_SOLICITUDES_CERCANAS_KM } from "@/features/notificaciones/hooks/useAlertaConductor";
 import { crearEstilos } from "./solicitudes.styles";
 import {
   useSolicitudesConductor,
@@ -21,18 +24,29 @@ export default function SolicitudesConductor() {
   const {
     solicitudes,
     cargando,
-    error,
+    errorCarga,
+    errorAccion,
+    filtradoPorDistancia,
     aceptarSolicitud,
     rechazarSolicitud,
     aceptandoId,
     recargar,
   } = useSolicitudesConductor();
+  const { perfil, cargando: cargandoPerfil, error: errorPerfil } = usePerfilConductor();
+  const { estado: estadoViaje } = useViajeConductor();
+
+  // Solo se puede aceptar u ofertar estando conectado y sin otra carrera
+  const ocupado = estadoViaje === "activo";
+  const enPausa = !perfil.enLinea && !errorPerfil;
+  const alcance = filtradoPorDistancia
+    ? `Entre las 10 solicitudes más recientes, a menos de ${RADIO_SOLICITUDES_CERCANAS_KM} km de ti.`
+    : "Sin tu ubicación: se muestran las 10 solicitudes más recientes.";
 
   const handleAceptar = async (viajeId: string) => {
     try {
       const ok = await aceptarSolicitud(viajeId);
       if (ok) {
-        router.push("/conductor/viaje-activo");
+        router.push({ pathname: "/conductor/viaje-activo", params: { panel: "viaje" } });
       }
     } catch (err) {
       const mensaje =
@@ -49,6 +63,7 @@ export default function SolicitudesConductor() {
       onAceptar={handleAceptar}
       onRechazar={rechazarSolicitud}
       aceptando={aceptandoId === solicitud.id}
+      bloqueada={aceptandoId !== null}
     />
   ));
 
@@ -65,18 +80,54 @@ export default function SolicitudesConductor() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {cargando ? (
+        {errorAccion ? (
+          <Pressable onPress={() => void recargar()} accessibilityRole="button">
+            <Text style={styles.errorDescripcion}>{errorAccion} Toca para cerrar.</Text>
+          </Pressable>
+        ) : null}
+
+        {cargando || (cargandoPerfil && !perfil.enLinea) ? (
           <View style={styles.centroVacio}>
             <ActivityIndicator size="large" color={c.primario} />
             <Text style={styles.textoCargando}>
               Buscando solicitudes cercanas...
             </Text>
           </View>
-        ) : error ? (
+        ) : ocupado ? (
+          <View style={styles.centroVacio}>
+            <Ionicons name="car-outline" size={28} color={c.primario} />
+            <Text style={styles.vacioTitulo}>Tienes un viaje en curso</Text>
+            <Text style={styles.vacioDescripcion}>
+              Termínalo para aceptar nuevas solicitudes.
+            </Text>
+            <Pressable
+              style={styles.botonActualizar}
+              onPress={() => router.push({ pathname: "/conductor/viaje-activo", params: { panel: "viaje" } })}
+            >
+              <Ionicons name="navigate-outline" size={18} color={c.primario} />
+              <Text style={styles.botonActualizarTexto}>Continuar viaje</Text>
+            </Pressable>
+          </View>
+        ) : enPausa ? (
+          <View style={styles.centroVacio}>
+            <Ionicons name="moon-outline" size={28} color={c.primario} />
+            <Text style={styles.vacioTitulo}>Estás en pausa</Text>
+            <Text style={styles.vacioDescripcion}>
+              Conéctate desde Inicio para ver y aceptar solicitudes.
+            </Text>
+            <Pressable
+              style={styles.botonActualizar}
+              onPress={() => router.push("/conductor/inicio")}
+            >
+              <Ionicons name="home-outline" size={18} color={c.primario} />
+              <Text style={styles.botonActualizarTexto}>Ir a Inicio</Text>
+            </Pressable>
+          </View>
+        ) : errorCarga && solicitudes.length === 0 ? (
           <View style={styles.centroVacio}>
             <Ionicons name="alert-circle-outline" size={48} color={c.error} />
             <Text style={styles.errorTitulo}>Problema de conexión</Text>
-            <Text style={styles.errorDescripcion}>{error}</Text>
+            <Text style={styles.errorDescripcion}>{errorCarga}</Text>
             <Pressable
               style={styles.botonReintentar}
               onPress={() => void recargar()}
@@ -92,6 +143,7 @@ export default function SolicitudesConductor() {
               Te avisaremos en cuanto un pasajero solicite un mototaxi cerca de
               tu ubicación.
             </Text>
+            <Text style={styles.vacioDescripcion}>{alcance}</Text>
             <Pressable
               style={styles.botonActualizar}
               onPress={() => void recargar()}
@@ -101,7 +153,10 @@ export default function SolicitudesConductor() {
             </Pressable>
           </View>
         ) : (
-          tarjetasSolicitud
+          <>
+            <Text style={styles.vacioDescripcion}>{alcance}</Text>
+            {tarjetasSolicitud}
+          </>
         )}
       </ScrollView>
     </View>
