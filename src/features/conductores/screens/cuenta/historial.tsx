@@ -315,6 +315,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     marginHorizontal: 18,
     marginTop: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
   },
   resumenDato: {
     flex: 1,
