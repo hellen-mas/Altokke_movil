@@ -22,8 +22,8 @@ interface SeccionOfertasYResumenProps {
   onAceptarOferta: (ofertaId: string) => void;
   origenNombre: string;
   destinoNombre: string;
-  servicio: string;
-  metodoPago: keyof typeof NOMBRE_METODO_PAGO;
+  servicio: "express" | "normal" | null;
+  metodoPago: keyof typeof NOMBRE_METODO_PAGO | null;
   tarifa: number;
   colores: ColoresTema;
 }
@@ -150,7 +150,7 @@ export function SeccionOfertasYResumen({
               Servicio
             </Text>
             <Text style={[styles.datoValor, { color: colores.texto }]}>
-              {servicio === "express" ? "Express" : "Normal"}
+              {servicio === "express" ? "Express" : servicio === "normal" ? "Normal" : "Sin información"}
             </Text>
           </View>
           <View style={styles.dato}>
@@ -158,7 +158,7 @@ export function SeccionOfertasYResumen({
               Pago
             </Text>
             <Text style={[styles.datoValor, { color: colores.texto }]}>
-              {NOMBRE_METODO_PAGO[metodoPago]}
+              {metodoPago ? NOMBRE_METODO_PAGO[metodoPago] : "Sin información"}
             </Text>
           </View>
           <View style={styles.dato}>

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Alert } from "react-native";
-import { router } from "expo-router";
 import { useViaje } from "@/features/viajes/context/ViajeContext";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { viajeService } from "@/features/viajes/services/viajeService";
 import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
 
@@ -20,7 +20,7 @@ export function puedeCancelarViaje(estado: string | null | undefined): boolean {
 }
 
 export function useCancelarViaje(estadoActual?: string) {
-  const { viajeActivoId, setViajeActivoId, setDestino } = useViaje();
+  const { viajeActivoId, limpiarViaje, versionCuenta } = useViaje();
   const { procesarEstadoViaje } = useNotificaciones();
   const [cancelando, setCancelando] = useState(false);
   const [modalVisible, setModalVisible] = useState(false)
@@ -63,6 +63,9 @@ export function useCancelarViaje(estadoActual?: string) {
 
     try {
       const resultado = await viajeService.cancelarViaje(viajeActivoId, motivoValidado);
+      const actual = useViajeStore.getState();
+      if (actual.versionCuenta !== versionCuenta ||
+          (actual.viajeActivo && actual.viajeActivo.id !== viajeActivoId)) return false;
 
       if (!resultado) {
         Alert.alert(
@@ -77,16 +80,17 @@ export function useCancelarViaje(estadoActual?: string) {
 
       // Cerrar el modal y limpiar el viaje local
       setModalVisible(false);
-      setViajeActivoId(null);
-      setDestino(null);
+      limpiarViaje(viajeActivoId, versionCuenta);
 
       Alert.alert(
         "Viaje cancelado",
-        "Tu solicitud de viaje ha sido cancelada exitosamente.",
-        [{ text: "Aceptar", onPress: () => router.replace("/mapa") }]
+        "Tu solicitud de viaje ha sido cancelada exitosamente."
       );
       return true;
     } catch (error) {
+      const actual = useViajeStore.getState();
+      if (actual.versionCuenta !== versionCuenta ||
+          (actual.viajeActivo && actual.viajeActivo.id !== viajeActivoId)) return false;
       console.error("Error al ejecutar la cancelación del viaje.", error);
       Alert.alert(
         "Error inesperado",
@@ -96,7 +100,7 @@ export function useCancelarViaje(estadoActual?: string) {
     } finally {
       setCancelando(false);
     }
-  }, [viajeActivoId, cancelando, setViajeActivoId, setDestino, procesarEstadoViaje]);
+  }, [viajeActivoId, versionCuenta, cancelando, limpiarViaje, procesarEstadoViaje]);
 
   const confirmarCancelación = useCallback(async(motivo: string): Promise<void> => {
     await ejecutarCancelacion(motivo);

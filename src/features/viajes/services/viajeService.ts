@@ -1,5 +1,6 @@
 import { supabase } from "@/shared/api/supabase";
 import type { ViajeHistorial } from "@/features/viajes/constants/pasajero";
+import { CAMPOS_VIAJE_PASAJERO, ESTADOS_VIAJE_EN_CURSO, crearLugarViaje } from "../utils/viajePasajero";
 
 export interface DestinoFrecuente {
   id: string; usuarioId: string; nombre: string; direccion: string;
@@ -80,25 +81,30 @@ export const viajeService = {
     }
   },
 
-  async obtenerViajeActivoPasajero(pasajeroId: string) {
-    if (!pasajeroId) throw new Error("Se requiere el ID del pasajero.");
-
-    const estadosActivos = ["buscando", "aceptado", "en_camino_origen", "esperando_pasajero", "en_viaje"] as const;
-
+  async obtenerViajeActivoPasajero(pasajeroId: string, signal: AbortSignal) {
     const { data, error } = await supabase
       .from("viajes")
-      .select("id, estado, origen_texto, destino_texto, origen_lat, origen_lng, destino_lat, destino_lng, distancia_km, tarifa_estimada, metodo_pago")
+      .select(CAMPOS_VIAJE_PASAJERO)
       .eq("pasajero_id", pasajeroId)
-      .in("estado", estadosActivos)
+      .in("estado", ESTADOS_VIAJE_EN_CURSO)
       .order("creado_en", { ascending: false })
       .limit(1)
+      .abortSignal(signal)
       .maybeSingle();
 
-    if (error) {
-      console.error("Error al consultar viaje activo:", error);
-      throw new Error("No se pudo verificar si tienes un viaje activo.");
-    }
+    if (error) throw error;
+    return data;
+  },
 
+  async obtenerViajePasajero(pasajeroId: string, viajeId: string, signal: AbortSignal) {
+    const { data, error } = await supabase
+      .from("viajes")
+      .select(CAMPOS_VIAJE_PASAJERO)
+      .eq("pasajero_id", pasajeroId)
+      .eq("id", viajeId)
+      .abortSignal(signal)
+      .maybeSingle();
+    if (error) throw error;
     return data;
   },
 
@@ -262,7 +268,7 @@ export const viajeService = {
     const { data, error } = await supabase
       .from("viajes")
       .select(
-        "id, origen_texto, destino_texto, tarifa_estimada, tarifa_final, estado, creado_en"
+        "id, origen_texto, destino_texto, destino_lat, destino_lng, tarifa_estimada, tarifa_final, estado, creado_en"
       )
       .eq("pasajero_id", userId)
       .in("estado", estadosHistorial)
@@ -285,6 +291,9 @@ export const viajeService = {
       fecha: new Date(viaje.creado_en),
       origen: viaje.origen_texto,
       destino: viaje.destino_texto,
+      lugarDestino: crearLugarViaje(
+        `destino-viaje-${viaje.id}`, viaje.destino_texto, viaje.destino_lat, viaje.destino_lng,
+      ),
       tarifa: Number(
         viaje.tarifa_final ?? viaje.tarifa_estimada ?? 0
       ),
