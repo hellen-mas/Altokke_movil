@@ -1,7 +1,9 @@
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
-import { TarjetaConductor } from "@/features/viajes/components/TarjetaConductor";
-import { useViaje } from "@/features/viajes/context/ViajeContext";
-import { useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
+import { DatosConductorPasajero } from "@/features/viajes/components/DatosConductorPasajero";
+import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
+import { useClaveViaje, useViaje } from "@/features/viajes/context/ViajeContext";
+import { useResumenViajeActivo } from "@/features/viajes/hooks/use-resumen-viaje";
+import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { viajeService } from "@/features/viajes/services/viajeService";
 import {
@@ -9,10 +11,9 @@ import {
   formatearSoles,
   NOMBRE_METODO_PAGO,
 } from "@/features/viajes/utils/viaje";
-import BotonPrincipal from "@/shared/components/ui/BotonPrincipal";
+import { BotonPrincipal } from "@/shared/components/ui";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
-import { Redirect, router } from "expo-router";
 import { useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -82,10 +83,14 @@ function Estrellas({
 }
 
 export default function PantallaCalificacion() {
+  return <CalificacionViaje key={useClaveViaje()} />;
+}
+
+function CalificacionViaje() {
   const { colores } = useAltokkeTheme();
   const { userId } = useAuth();
-  const { setDestino, registrarViaje, viajeActivoId, setViajeActivoId } = useViaje();
-  const resumen = useResumenViaje();
+  const { registrarViaje, viajeActivoId, viajeActivo: viaje, limpiarViaje, versionCuenta } = useViaje();
+  const resumen = useResumenViajeActivo(viaje);
   const insets = useSafeAreaInsets();
   const [fecha] = useState(() => new Date());
   const [estrellas, setEstrellas] = useState(0);
@@ -93,12 +98,10 @@ export default function PantallaCalificacion() {
   const [comentario, setComentario] = useState("");
   const [enviado, setEnviado] = useState(false);
 
-  // Si se entra sin haber hecho un viaje, se vuelve al inicio
-  if (!resumen) {
-    return <Redirect href="/mapa" />;
-  }
+  const consultaConductor = useConductorViaje(viaje);
+  if (!resumen || viaje?.estado !== "finalizado") return <EstadoRecuperacionViaje />;
 
-  const { origenLugar, destino, tarifa, metodoPago } = resumen;
+  const { origenLugar, destino, metodoPago, tarifa } = resumen;
 
   const alternarEtiqueta = (id: string) => {
     setEtiquetas((actuales) =>
@@ -109,7 +112,8 @@ export default function PantallaCalificacion() {
   };
 
   const guardarViaje = (calificacion?: number) => {
-    registrarViaje({
+    if (!viajeActivoId) return;
+    registrarViaje(viajeActivoId, versionCuenta, {
       origen: origenLugar.nombre,
       destino: destino.nombre,
       lugarDestino: destino,
@@ -120,9 +124,7 @@ export default function PantallaCalificacion() {
   };
 
   const irAlInicio = () => {
-    setViajeActivoId(null);
-    router.replace("/mapa");
-    setDestino(null);
+    if (viajeActivoId) limpiarViaje(viajeActivoId, versionCuenta);
   };
 
   const enviarCalificacion = async () => {
@@ -134,7 +136,8 @@ export default function PantallaCalificacion() {
           userId,
           null,
           estrellas,
-          comentario
+          comentario,
+          etiquetas
         );
       } catch (err) {
         console.warn("Aviso al registrar calificación:", err);
@@ -163,6 +166,7 @@ export default function PantallaCalificacion() {
           subtitulo="Cuéntanos cómo fue tu experiencia"
           mostrarRegreso={false}
         />
+        <EstadoRecuperacionViaje enContenido />
 
         {/* Viaje finalizado */}
         <View
@@ -290,9 +294,8 @@ export default function PantallaCalificacion() {
                   {formatearSoles(tarifa)}
                 </Text>
                 <Text style={[styles.detalle, { color: colores.secundario }]}>
-                  {metodoPago === "efectivo"
-                    ? "Pago en efectivo"
-                    : `Pago con ${NOMBRE_METODO_PAGO[metodoPago]}`}
+                  {metodoPago === "efectivo" ? "Pago en efectivo" :
+                    metodoPago ? `Pago con ${NOMBRE_METODO_PAGO[metodoPago]}` : "Método de pago sin información"}
                 </Text>
               </View>
             </View>
@@ -300,7 +303,7 @@ export default function PantallaCalificacion() {
             <Text style={[styles.seccion, { color: colores.texto }]}>
               Tu conductor
             </Text>
-            <TarjetaConductor />
+            <DatosConductorPasajero consulta={consultaConductor} />
 
             {/* Calificación */}
             <Text style={[styles.pregunta, { color: colores.texto }]}>

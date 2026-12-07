@@ -35,10 +35,12 @@ export function TarjetaConductor({ conductor }: Props) {
     );
   }
 
-  const calificacion = conductor.calificacion?.toFixed(1) ?? "-";
   const viajes = conductor.viajes ?? 0;
-  const vehiculo = conductor.vehiculo ?? "Mototaxi";
-  const placa = conductor.placa ?? "Sin placa";
+  const { vehiculo, placa } = conductor;
+  
+  //Conductor nuevo, sin viajes o aún sin promedio de calificacion
+  const sinCalificaciones = viajes === 0 || conductor.calificacion == null;
+  const calificacion = conductor.calificacion?.toFixed(1);
 
   return (
     <View style={[styles.tarjeta, { backgroundColor: colores.campo }]}>
@@ -56,6 +58,8 @@ export function TarjetaConductor({ conductor }: Props) {
             source={{ uri: conductor.foto }}
             style={styles.foto}
             contentFit="cover"
+            cachePolicy="disk"
+            transition={200}
           />
         ) : (
           <Ionicons
@@ -80,7 +84,7 @@ export function TarjetaConductor({ conductor }: Props) {
         <View style={styles.fila}>
           <Ionicons name="star" size={14} color="#F5B301" />
           <Text style={[styles.detalle, { color: colores.secundario }]}>
-            {calificacion} · {viajes} viajes
+            {sinCalificaciones ? "Sin calificaciones" : `${calificacion} · ${viajes} ${viajes === 1 ? "viaje" : "viajes"}`}
           </Text>
         </View>
       </View>
@@ -88,9 +92,9 @@ export function TarjetaConductor({ conductor }: Props) {
       <View style={styles.vehiculo}>
         <IconoMototaxi size={30} color={colores.exitoTexto} />
         <Text style={[styles.vehiculoTitulo, { color: colores.texto }]}>
-          {vehiculo}
+          {vehiculo ?? "Vehículo no disponible"}
         </Text>
-        <Text
+        {placa && <Text
           style={[
             styles.vehiculoPlaca,
             {
@@ -101,7 +105,7 @@ export function TarjetaConductor({ conductor }: Props) {
           ]}
         >
           {placa}
-        </Text>
+        </Text>}
         {conductor.color && (
           <Text style={[styles.vehiculoColor, { color: colores.secundario }]} numberOfLines={1}>
             {conductor.color}

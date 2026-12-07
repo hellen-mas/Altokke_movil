@@ -1,24 +1,41 @@
-import { AvisoInformativo } from "@/shared/components/ui";
+import { useAuth } from "@/features/autenticacion/hooks/useAuth";
+import { authService } from "@/features/autenticacion/services/authService";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { OpcionCuenta } from "@/features/conductores/components/OpcionCuenta";
-import { useAuth } from "@/features/autenticacion/hooks/useAuth";
-import { paletaColores } from "@/shared/theme/paletaColores";
+import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
+import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import { router } from "expo-router";
-import { Alert, ScrollView, StyleSheet, View } from "react-native";
-import { authService } from "@/features/autenticacion/services/authService";
-import { useState } from "react";
-
-const mostrarProximamente = () => {
-  Alert.alert("Próximamente", "Esta opción todavía no está disponible.");
-};
+import { useRef, useState } from "react";
+import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 
 export default function ConfiguracionConductor() {
+  const { estilos: styles } = useTemaConductor(crearEstilos);
+  const { modoPreferido, setModoPreferido } = useAltokkeTheme();
   const { logout } = useAuth();
 
   const [eliminandoCuenta, setEliminandoCuenta] = useState(false);
+  // Se cierra al primer toque, antes de que la pantalla se vuelva a dibujar
+  const eliminacionEnCurso = useRef(false);
+  const cambiarApariencia = () => {
+    Alert.alert(
+      "Apariencia",
+      `Modo actual: ${modoPreferido}. Elige una opción:`,
+      [
+        { text: "Claro", onPress: () => setModoPreferido("claro") },
+        { text: "Oscuro", onPress: () => setModoPreferido("oscuro") },
+        { text: "Automático (Sistema)", onPress: () => setModoPreferido("automatico") },
+        { text: "Cancelar", style: "cancel" },
+      ]
+    );
+  };
+
+  const abrirSeguridad = () => {
+    router.push("/conductor/cuenta/seguridad");
+  };
 
   const confirmarEliminarCuenta = () => {
-    if (eliminandoCuenta) return;
+    if (eliminacionEnCurso.current) return;
 
     Alert.alert(
       "Eliminar cuenta",
@@ -32,18 +49,22 @@ export default function ConfiguracionConductor() {
           text: "Eliminar cuenta",
           style: "destructive",
           onPress: async () => {
+            if (eliminacionEnCurso.current) return;
+            eliminacionEnCurso.current = true;
             try {
               setEliminandoCuenta(true);
 
               await authService.eliminarMiCuenta();
 
               router.replace("/(auth)/bienvenida");
-            } catch (error: any) {
+            } catch (error: unknown) {
+              const mensaje = mapearErrorDatabase(error, error instanceof Error ? error.message : "Inténtalo nuevamente.");
               Alert.alert(
                 "No se pudo eliminar la cuenta",
-                error?.message || "Inténtalo nuevamente."
+                mensaje
               );
             } finally {
+              eliminacionEnCurso.current = false;
               setEliminandoCuenta(false);
             }
           },
@@ -74,7 +95,6 @@ export default function ConfiguracionConductor() {
     <View style={styles.container}>
       <CabeceraConductor
         titulo="Configuración"
-        subtitulo="Personaliza tu experiencia en Altokke"
         mostrarAtras
         compacta
       />
@@ -83,98 +103,69 @@ export default function ConfiguracionConductor() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        <AvisoInformativo
-          titulo="En construcción"
-          texto="Estas preferencias todavía no se guardan. Se activarán cuando conectemos el backend."
-          style={styles.aviso}
-        />
-
         <View style={styles.opciones}>
           <OpcionCuenta
-            icono="globe"
-            titulo="Idioma"
-            descripcion="Español"
-            onPress={mostrarProximamente}
-          />
-          <OpcionCuenta
-            icono="notifications"
-            titulo="Notificaciones"
-            descripcion="Push, sonidos y alertas de viaje"
-            onPress={mostrarProximamente}
+            icono="notifications-outline"
+            titulo="Notificaciones y permisos"
+            descripcion="Abrir ajustes del dispositivo"
+            onPress={() => void Linking.openSettings().catch(() => {
+              Alert.alert("Ajustes", "Abre los ajustes del dispositivo y selecciona Altokke.");
+            })}
           />
           <OpcionCuenta
             icono="moon"
             titulo="Apariencia"
-            descripcion="Modo claro u oscuro"
-            onPress={mostrarProximamente}
+            descripcion={`Modo: ${modoPreferido}`}
+            onPress={cambiarApariencia}
           />
           <OpcionCuenta
-            icono="map"
-            titulo="Preferencias de mapa"
-            descripcion="Estilo y navegación"
-            onPress={mostrarProximamente}
+            icono="help-circle-outline"
+            titulo="Centro de ayuda"
+            onPress={() => router.push("/conductor/cuenta/centro-ayuda")}
           />
           <OpcionCuenta
             icono="lock-closed"
-            titulo="Privacidad"
-            descripcion="Controla tu información"
-            onPress={mostrarProximamente}
+            titulo="Privacidad y Seguridad"
+            descripcion="Contraseña y opciones de seguridad"
+            onPress={abrirSeguridad}
             ultimo
           />
         </View>
 
-        <View style={styles.opciones}>
+        <View style={styles.opcionesPeligro}>
           <OpcionCuenta
             icono="log-out"
             titulo="Cerrar sesión"
-            descripcion="Salir de tu cuenta"
+            descripcion="Salir de tu cuenta en este dispositivo"
             onPress={cerrarSesion}
-            ultimo
           />
-        </View>
-
-        <View style={styles.opciones}>
           <OpcionCuenta
-            icono="trash-outline"
+            icono="trash"
             titulo="Eliminar cuenta"
-            descripcion={
-              eliminandoCuenta
-                ? "Procesando solicitud..."
-                : "Solicitar la eliminación de tu cuenta"
-            }
-            onPress={confirmarEliminarCuenta}
+            descripcion={eliminandoCuenta ? "Eliminando tu cuenta…" : "Perder el acceso a tu cuenta"}
+            peligro
             ultimo
+            onPress={confirmarEliminarCuenta}
           />
         </View>
-
       </ScrollView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: paletaColores.fondoClaro,
+    backgroundColor: c.fondo,
   },
-
   scrollContent: {
-    paddingBottom: 30,
+    padding: 20,
+    gap: 16,
   },
-
-  aviso: {
-    marginHorizontal: 20,
-    marginTop: 16,
-    marginBottom: 0,
-  },
-
   opciones: {
-    marginHorizontal: 20,
-    marginTop: 16,
-    borderWidth: 1,
-    borderColor: paletaColores.bordeClaro,
-    borderRadius: 18,
-    backgroundColor: paletaColores.superficieClara,
+    overflow: "hidden",
+  },
+  opcionesPeligro: {
     overflow: "hidden",
   },
 });

@@ -21,17 +21,6 @@ import {
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { useCambiarPassword } from "@/features/autenticacion/hooks/useCambiarPassword";
 
-type NombreIcono = keyof typeof Ionicons.glyphMap;
-
-const OPCIONES_FUTURAS: {
-  titulo: string;
-  icono: NombreIcono;
-}[] = [
-  { titulo: "Acceso biométrico", icono: "finger-print-outline" },
-  { titulo: "Dispositivos activos", icono: "phone-portrait-outline" },
-  { titulo: "Actividad de la cuenta", icono: "time-outline" },
-];
-
 export default function Seguridad() {
   const { colores } = useAltokkeTheme();
   const [modalVisible, setModalVisible] = useState(false);
@@ -107,33 +96,6 @@ export default function Seguridad() {
             ultimo
           />
         </ContenedorGrupoAjustes>
-
-        <ContenedorGrupoAjustes titulo="SEGURIDAD AVANZADA">
-          {OPCIONES_FUTURAS.map((opcion, index) => (
-            <FilaOpcionMenu
-              key={opcion.titulo}
-              icono={opcion.icono}
-              titulo={opcion.titulo}
-              onPress={() =>
-                Alert.alert(
-                  opcion.titulo,
-                  "Esta función estará disponible en las próximas versiones de Altokke."
-                )
-              }
-              derecha={
-                <Text
-                  style={[
-                    styles.proximamente,
-                    { color: colores.secundario },
-                  ]}
-                >
-                  Próximamente
-                </Text>
-              }
-              ultimo={index === OPCIONES_FUTURAS.length - 1}
-            />
-          ))}
-        </ContenedorGrupoAjustes>
       </ScrollView>
 
       <Modal
@@ -143,18 +105,24 @@ export default function Seguridad() {
         onRequestClose={cerrarModal}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={styles.modalFondo}
         >
-          <View
-            style={[
-              styles.modalCaja,
-              {
-                backgroundColor: colores.superficie,
-                borderColor: colores.linea,
-              },
-            ]}
+          <ScrollView
+            contentContainerStyle={styles.modalScroll}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            showsVerticalScrollIndicator={false}
           >
+            <View
+              style={[
+                styles.modalCaja,
+                {
+                  backgroundColor: colores.superficie,
+                  borderColor: colores.linea,
+                },
+              ]}
+            >
             <View style={styles.modalCabecera}>
               <Text style={[styles.modalTitulo, { color: colores.texto }]}>
                 Cambiar contraseña
@@ -240,7 +208,8 @@ export default function Seguridad() {
                 </Text>
               )}
             </Pressable>
-          </View>
+            </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
     </View>
@@ -293,6 +262,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     gap: 15,
   },
+  modalScroll: { flexGrow: 1, justifyContent: "center", paddingVertical: 16 },
   modalCabecera: {
     flexDirection: "row",
     alignItems: "center",

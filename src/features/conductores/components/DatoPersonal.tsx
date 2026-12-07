@@ -5,7 +5,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { paletaColores } from "@/shared/theme/paletaColores";
+import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
 
 interface DatoPersonalProps {
     icono: keyof typeof Ionicons.glyphMap;
@@ -14,7 +14,6 @@ interface DatoPersonalProps {
     valorSecundario?: string;
     editable?: boolean;
     onEditar?: () => void;
-    ultimo?: boolean;
 }
 
 export function DatoPersonal({
@@ -24,20 +23,17 @@ export function DatoPersonal({
     valorSecundario,
     editable = false,
     onEditar,
-    ultimo = false,
 } : DatoPersonalProps) {
+  const { c, estilos: styles } = useTemaConductor(crearEstilos);
     return (
         <View
-            style={[
-                styles.container,
-                ultimo && styles.ultimo,
-            ]}
+            style={styles.container}
         >
             <View style={styles.iconoContainer}>
                 <Ionicons
                     name={icono}
                     size={18}
-                    color={paletaColores.verde}
+                    color={c.primario}
                 />
             </View>
 
@@ -58,7 +54,7 @@ export function DatoPersonal({
                     <Ionicons
                         name="pencil-outline"
                         size={17}
-                        color={paletaColores.textoSecundarioClaro}
+                        color={c.textoSec}
                     />
                 </Pressable>
             )}
@@ -66,20 +62,14 @@ export function DatoPersonal({
     );
 }
 
-const styles = StyleSheet.create({
+const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     container: {
-        minHeight: 65,
+        minHeight: 52,
         flexDirection: "row",
         alignItems: "center",
         gap: 11,
         paddingHorizontal: 14,
         paddingVertical: 10,
-        borderBottomWidth: 1,
-        borderBottomColor: "#EDF1EF",
-    },
-
-    ultimo: {
-        borderBottomWidth: 0,
     },
 
     iconoContainer: {
@@ -88,7 +78,7 @@ const styles = StyleSheet.create({
         borderRadius: 18,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "#E8F4ED",
+        backgroundColor: c.superficieSuave,
     },
 
     informacion: {
@@ -96,20 +86,20 @@ const styles = StyleSheet.create({
     },
 
     titulo: {
-        color: paletaColores.textoClaro,
-        fontSize: 14,
+        color: c.textoSec,
+        fontSize: 12,
         fontWeight: "700",
     },
 
     valor: {
         marginTop: 2,
-        color: paletaColores.textoSecundarioClaro,
-        fontSize: 12,
-        lineHeight: 14,
+        color: c.texto,
+        fontSize: 15,
+        lineHeight: 21,
     },
 
     valorSecundario: {
-        color: paletaColores.textoSecundarioClaro,
+        color: c.textoSec,
         fontSize: 10,
         lineHeight: 13,
     },
@@ -120,6 +110,6 @@ const styles = StyleSheet.create({
         borderRadius: 17,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "#E8F4ED",
+        backgroundColor: c.superficieSuave,
     },
 });

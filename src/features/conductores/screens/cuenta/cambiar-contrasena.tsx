@@ -1,7 +1,4 @@
-import React, { useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { useCambiarPassword } from "@/features/autenticacion/hooks/useCambiarPassword";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import {
   AvisoInformativo,
@@ -9,7 +6,17 @@ import {
   CampoTexto,
 } from "@/shared/components/ui";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import { useCambiarPassword } from "@/features/autenticacion/hooks/useCambiarPassword";
+import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
+import React, { useState } from "react";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 export default function CambiarContrasena() {
   const { colores } = useAltokkeTheme();
@@ -42,7 +49,6 @@ export default function CambiarContrasena() {
     <View style={[styles.container, { backgroundColor: colores.fondo }]}>
       <CabeceraConductor
         titulo="Cambiar contraseña"
-        subtitulo="Actualiza tu contraseña de acceso"
         mostrarAtras
         compacta
       />
@@ -94,6 +100,24 @@ export default function CambiarContrasena() {
             onChangeText={setContrasenaActual}
             esPassword
           />
+          <Pressable
+            style={styles.enlaceRecuperacion}
+            onPress={() => router.push("/conductor/cuenta/recuperar-contrasena")}
+            hitSlop={8}
+          >
+            <Ionicons
+              name="help-circle-outline"
+              size={18}
+              color={colores.exitoTexto}
+            />
+            <Text
+              style={[
+                styles.textoEnlaceRecuperacion,
+                { color: colores.exitoTexto },
+              ]}
+            > ¿Olvidaste tu contraseña actual? </Text>
+          </Pressable>
+
           <CampoTexto
             etiqueta="Nueva contraseña"
             placeholder="Mínimo 8 caracteres (mayús, min, núm, símb)"
@@ -134,17 +158,23 @@ const styles = StyleSheet.create({
   introCard: {
     flexDirection: "row",
     gap: 12,
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
     alignItems: "center",
   },
   introTitulo: { fontSize: 16, fontWeight: "600", marginBottom: 2 },
   introDescripcion: { fontSize: 13, lineHeight: 18 },
   formularioCard: {
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
     gap: 14,
+  },
+  enlaceRecuperacion: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-end",
+    gap: 6,
+    paddingVertical: 4,
+  },
+
+  textoEnlaceRecuperacion: {
+    fontSize: 13,
+    fontWeight: "600",
   },
 });

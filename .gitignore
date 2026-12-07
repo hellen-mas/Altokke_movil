@@ -61,4 +61,9 @@ supabase/.temp/
 .playwright-mcp/
 
 # Local documentation
-docs/
+docs/*
+!docs/*.md
+
+# Archivos generados por módulos Android
+modules/**/android/build/
+modules/**/android/.gradle/

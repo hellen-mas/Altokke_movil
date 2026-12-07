@@ -1,9 +1,8 @@
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { useRegistroConductor } from "@/features/conductores/store/registroConductorStore";
 import { DocumentoFoto } from "@/features/conductores/components/DocumentoFoto";
-import { IndicadorPasos } from "@/shared/components/ui";
+import { BotonPrincipal, BotonVolverPaso, IndicadorPasos } from "@/shared/components/ui";
 import { EncabezadoPagina } from "@/shared/components/ui/EncabezadoPagina";
-import BotonPrincipal from "@/shared/components/ui/BotonPrincipal";
 import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { paletaColores } from "@/shared/theme/paletaColores";
@@ -28,6 +27,7 @@ type TipoFoto = "frente" | "reverso" | "selfie";
 
 export default function IdentidadOficialConductor() {
   const { colores, esOscuro } = useAltokkeTheme();
+    // 3. zustand_uso - guardamos dni y selfie (paso 3)
     const {
         dniFrente,
         dniReverso,
@@ -39,7 +39,7 @@ export default function IdentidadOficialConductor() {
     const [capturando, setCapturando] = useState(false);
     const capturaEnCurso = useRef(false);
 
-    // USO DE CAMARA SIN INGRESAR A LA GALERIA: Dispara exclusivamente la camara fisica con launchCameraAsync
+    // 1. camara_directa - solo camara, no galeria
     const tomarFoto = async(tipo: TipoFoto) => {
         if (capturaEnCurso.current) return;
         capturaEnCurso.current = true;
@@ -56,7 +56,6 @@ export default function IdentidadOficialConductor() {
                 return;
             }
 
-            // USO DE CAMARA SIN INGRESAR A LA GALERIA: Captura directa sin selector de archivos ni galeria
             const resultado = await ImagePicker.launchCameraAsync({
                 allowsEditing: false,
                 quality: 0.9,
@@ -134,12 +133,14 @@ export default function IdentidadOficialConductor() {
             
             <KeyboardAvoidingView
                 style={[styles.container, { backgroundColor: colores.fondo }]}
-                behavior={Platform.OS === "ios" ? "padding" : undefined}
+                behavior={Platform.OS === "ios" ? "padding" : "height"}
             >
                 <ScrollView
                     contentContainerStyle={[styles.scrollContent, { backgroundColor: colores.fondo }]}
                     showsVerticalScrollIndicator={false}
                     keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+                    automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
                 >
                     <View style={styles.encabezado}>
                         <EncabezadoPagina
@@ -214,21 +215,7 @@ export default function IdentidadOficialConductor() {
                         disabled={capturando}
                         />
 
-                        <Pressable
-                        style={styles.botonVolver}
-                        onPress={() => router.back()}
-                        accessibilityRole="button"
-                        accessibilityLabel="Volver al paso anterior"
-                        >
-                        <Ionicons
-                            name="arrow-back-outline"
-                            size={18}
-                            color={colores.secundario}
-                        />
-                        <Text style={[styles.textoVolver, { color: colores.secundario }]}>
-                            Volver
-                        </Text>
-                        </Pressable>
+                        <BotonVolverPaso />
                     </View>
                 </ScrollView>
             </KeyboardAvoidingView>
@@ -329,18 +316,6 @@ const styles = StyleSheet.create ({
     marginTop: "auto",
     paddingTop: 28,
     gap: 12,
-  },
-  botonVolver: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    minHeight: 44,
-  },
-  textoVolver: {
-    color: paletaColores.textoSecundarioClaro,
-    fontSize: 14,
-    fontWeight: "600",
   },
   modalFondo: {
     flex: 1,

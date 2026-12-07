@@ -1,4 +1,7 @@
 
+import { useQuery } from "@tanstack/react-query";
+import { viajeService } from "@/features/viajes/services/viajeService";
+import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -63,7 +66,19 @@ export default function ReportarViaje() {
   const [descripcion, setDescripcion] = useState("");
   const [enviando, setEnviando] = useState(false);
 
-  const viaje = historial.find((v) => v.id === viajeId);
+  const { userId } = useAuth();
+  const consulta = useQuery({
+    queryKey: ["viaje-reporte", userId, viajeId],
+    enabled: Boolean(userId && viajeId),
+    queryFn: () => viajeService.obtenerDatosViajeParaReporte(viajeId),
+  });
+  const viaje = consulta.data ?? historial.find((v) => v.id === viajeId);
+  const estadoViaje = viaje?.estado;
+  const etiquetaEstado = estadoViaje === "completado" || estadoViaje === "finalizado"
+    ? "Completado"
+    : estadoViaje?.startsWith("cancelado")
+      ? "Cancelado"
+      : "En curso";
   const motivoSeleccionado = MOTIVOS.find(
     (item) => item.id === motivo
   );
@@ -96,7 +111,7 @@ export default function ReportarViaje() {
       `Origen: ${viaje.origen}`,
       `Destino: ${viaje.destino}`,
       `Tarifa: ${formatearSoles(viaje.tarifa)}`,
-      `Estado: ${viaje.estado}`,
+      `Estado: ${etiquetaEstado}`,
       "",
       "Descripción:",
       descripcion.trim(),
@@ -153,9 +168,18 @@ export default function ReportarViaje() {
               { color: colores.texto },
             ]}
           >
-            No encontramos el viaje seleccionado.
+            {consulta.isLoading
+              ? "Consultando viaje…"
+              : consulta.isError
+                ? "No pudimos consultar el viaje. Comprueba tu conexión."
+                : "No encontramos el viaje seleccionado."}
           </Text>
 
+          {consulta.isError && (
+            <Pressable onPress={() => void consulta.refetch()}>
+              <Text style={{ color: colores.exitoTexto }}>Reintentar consulta</Text>
+            </Pressable>
+          )}
           <Pressable onPress={() => router.back()}>
             <Text style={{ color: colores.exitoTexto }}>
               Volver a Actividad
@@ -258,9 +282,7 @@ export default function ReportarViaje() {
             ]}
           >
             <Text style={{ color: colores.secundario }}>
-              {viaje.estado === "completado"
-                ? "Completado"
-                : "Cancelado"}
+              {etiquetaEstado}
             </Text>
 
             <Text

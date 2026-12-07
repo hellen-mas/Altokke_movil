@@ -1,21 +1,18 @@
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { useRegistroConductor } from "@/features/conductores/store/registroConductorStore";
 import { DocumentoArchivo } from "@/features/conductores/components/DocumentoArchivo";
-import { IndicadorPasos } from "@/shared/components/ui";
+import { BotonPrincipal, BotonVolverPaso, IndicadorPasos } from "@/shared/components/ui";
 import { EncabezadoPagina } from "@/shared/components/ui/EncabezadoPagina";
-import BotonPrincipal from "@/shared/components/ui/BotonPrincipal";
 import { Ionicons } from "@expo/vector-icons";
 import { paletaColores } from "@/shared/theme/paletaColores";
-import { ArchivoDocumento } from "@/features/conductores/types/conductor";
+import { seleccionarDocumentoKyc } from "@/features/conductores/services/seleccionarDocumentoKyc";
 
-import * as DocumentPicker from "expo-document-picker";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useRef, useState } from "react";
 
 import {
     Alert,
-    Pressable,
     ScrollView,
     StyleSheet,
     Text,
@@ -23,79 +20,34 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-type TipoDocumento =
-  | "licencia"
-  | "soat"
-  | "antecedentes";
+const ARCHIVOS = [
+    { campo: "licenciaConducir", nombre: "Licencia de conducir", icono: "id-card-outline", requerido: true },
+    { campo: "soat", nombre: "SOAT", icono: "shield-checkmark-outline", requerido: true },
+    { campo: "antecedentesPenales", nombre: "Antecedentes penales", icono: "document-text-outline", requerido: true },
+] as const;
+const ARCHIVOS_REQUERIDOS = ARCHIVOS.filter((archivo) => archivo.requerido);
 
 export default function DocumentosConductor() {
   const { colores, esOscuro } = useAltokkeTheme();
-    const {
-        licenciaConducir,
-        soat,
-        antecedentesPenales,
-        actualizarFormulario
-    } = useRegistroConductor();
+    const formulario = useRegistroConductor();
 
     const [seleccionando, setSeleccionando] = useState(false);
     const seleccionEnCurso = useRef(false);
 
-    // GUARDADO DE DOCUMENTOS CONDUCTOR: Seleccion de licencia, SOAT y antecedentes mediante expo-document-picker
-    const seleccionarArchivo = async(tipo: TipoDocumento) => {
+    // 1. selector_documentos - permite subir pdf o foto
+    const seleccionarArchivo = async(campo: (typeof ARCHIVOS)[number]["campo"]) => {
         if (seleccionEnCurso.current) return;
 
         seleccionEnCurso.current = true;
         setSeleccionando(true);
 
         try {
-            // GUARDADO DE DOCUMENTOS CONDUCTOR: Abre el selector de archivos del sistema operativo (PDF, JPG, PNG)
-            const resultado = await DocumentPicker.getDocumentAsync({
-                type: [
-                    "application/pdf",
-                    "image/jpg",
-                    "image/png",
-                ],
-                copyToCacheDirectory: true,
-                multiple: false,
-            });
-
-            if (resultado.canceled || !resultado.assets?.length) {
-                return;
-            }
-
-            const archivo = resultado.assets[0];
-
-            if (!archivo.uri) {
-                Alert.alert(
-                "Archivo no disponible",
-                "No se pudo acceder al documento seleccionado."
-                );
-                return;
-            }
-
-            const documento: ArchivoDocumento = {
-                uri: archivo.uri,
-                nombre: archivo.name,
-                tipo: archivo.mimeType,
-            };
-
-            switch (tipo) {
-                case "licencia":
-                    actualizarFormulario({licenciaConducir: documento});
-                    break;
-
-                case "soat":
-                    actualizarFormulario({soat: documento});
-                    break;
-
-                case "antecedentes":
-                    actualizarFormulario({antecedentesPenales: documento});
-                    break;
-            }
+            const documento = await seleccionarDocumentoKyc();
+            if (documento) formulario.actualizarFormulario({ [campo]: documento });
         } catch (error) {
             Alert.alert(
                 "No se pudo adjuntar",
-                "Ocurrió un problema al seleccionar el archivo. Inténtalo nuevamente."
+                error instanceof Error ? error.message : "Inténtalo nuevamente."
             );
         } finally {
             seleccionEnCurso.current = false;
@@ -103,16 +55,12 @@ export default function DocumentosConductor() {
         }
     };
 
-    const documentosCompletados = [
-        licenciaConducir,
-        soat,
-        antecedentesPenales,
-    ].filter(Boolean).length;
+    const documentosCompletados = ARCHIVOS_REQUERIDOS.filter(({ campo }) => formulario[campo]).length;
 
     const continuar = () => {
         if (seleccionEnCurso.current) return;
 
-        if (!licenciaConducir || !soat || !antecedentesPenales) {
+        if (documentosCompletados !== ARCHIVOS_REQUERIDOS.length) {
             return Alert.alert("Documentos pendientes", "Debes subir todos los documentos requeridos para continuar.");
         }
         router.push("/registro-conductor/vehiculo");
@@ -150,33 +98,20 @@ export default function DocumentosConductor() {
                             </Text>
 
                             <Text style={[styles.contador, { color: colores.exitoTexto }]}>
-                            {documentosCompletados} de 3
+                            {documentosCompletados} de {ARCHIVOS_REQUERIDOS.length}
                             </Text>
                         </View>
 
-                        <DocumentoArchivo
-                            titulo="Licencia de conducir"
-                            icono="id-card-outline"
-                            archivo={licenciaConducir}
-                            onPress={() => seleccionarArchivo("licencia")}
-                            deshabilitado={seleccionando}
-                        />
-
-                        <DocumentoArchivo
-                            titulo="SOAT"
-                            icono="shield-checkmark-outline"
-                            archivo={soat}
-                            onPress={() => seleccionarArchivo("soat")}
-                            deshabilitado={seleccionando}
-                        />
-
-                        <DocumentoArchivo
-                            titulo="Antecedentes penales"
-                            icono="document-text-outline"
-                            archivo={antecedentesPenales}
-                            onPress={() => seleccionarArchivo("antecedentes")}
-                            deshabilitado={seleccionando}
-                        />
+                        {ARCHIVOS.map(({ campo, icono, nombre }) => (
+                            <DocumentoArchivo
+                                key={campo}
+                                titulo={nombre}
+                                icono={icono}
+                                archivo={formulario[campo]}
+                                onPress={() => seleccionarArchivo(campo)}
+                                deshabilitado={seleccionando}
+                            />
+                        ))}
                     </View>
                     
                     <View style={styles.consejo}>
@@ -199,22 +134,7 @@ export default function DocumentosConductor() {
                             disabled={seleccionando}
                         />
 
-                        <Pressable
-                            style={styles.botonVolver}
-                            onPress={() => router.back()}
-                            accessibilityRole="button"
-                            accessibilityLabel="Volver al paso anterior"
-                        >
-                            <Ionicons
-                            name="arrow-back-outline"
-                            size={18}
-                            color={colores.secundario}
-                            />
-
-                            <Text style={[styles.textoVolver, { color: colores.secundario }]}>
-                            Volver
-                            </Text>
-                        </Pressable>
+                        <BotonVolverPaso />
                     </View>
                 </ScrollView>
         </SafeAreaView>
@@ -233,10 +153,6 @@ const styles = StyleSheet.create ({
     paddingHorizontal: 24,
     paddingTop: 20,
     paddingBottom: 36,
-  },
-  encabezado: {
-    marginTop: 6,
-    marginBottom: 8,
   },
   documentosContainer: {
     width: "100%",
@@ -258,6 +174,7 @@ const styles = StyleSheet.create ({
     color: paletaColores.primaryHover,
     fontSize: 13,
     fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   consejo: {
     flexDirection: "row",
@@ -276,17 +193,5 @@ const styles = StyleSheet.create ({
     marginTop: "auto",
     paddingTop: 28,
     gap: 12,
-  },
-  botonVolver: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    minHeight: 44,
-  },
-  textoVolver: {
-    color: paletaColores.textoSecundarioClaro,
-    fontSize: 14,
-    fontWeight: "600",
   },
 })

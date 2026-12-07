@@ -1,70 +1,93 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback } from "react";
+import { TabActions } from "@react-navigation/native";
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { DatoPersonal } from "@/features/conductores/components/DatoPersonal";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { AvisoPerfil } from "@/features/conductores/components/AvisoPerfil";
 import { AvisoInformativo } from "@/shared/components/ui";
-import { paletaColores } from "@/shared/theme/paletaColores";
+import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
 
 export default function VehiculoConductor() {
-  const { perfil } = usePerfilConductor();
-  const [modoEdicion, setModoEdicion] = useState(false);
+  const { c, estilos: styles } = useTemaConductor(crearEstilos);
+  const { perfil, disponible } = usePerfilConductor();
   const vehiculo = perfil.vehiculo;
+  const falta = disponible ? "No registrado" : "No disponible";
+  const { origen } = useLocalSearchParams<{ origen?: string }>();
+  const navigation = useNavigation();
+  const volverAlInicio = useCallback(() => {
+    const tabs = navigation.getParent();
+    if (origen !== "inicio" || !tabs) return false;
+    tabs.dispatch(TabActions.jumpTo("inicio"));
+    return true;
+  }, [navigation, origen]);
 
-  const editarDato = (campo: string) => {
-    Alert.alert("Editar vehículo", `Para actualizar ${campo}, contacta con soporte o sube tu nueva tarjeta de propiedad.`);
+  useFocusEffect(useCallback(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", volverAlInicio);
+    return () => subscription.remove();
+  }, [volverAlInicio]));
+
+  const solicitarActualizacionVehiculo = () => {
+    router.push("/conductor/cuenta/centro-ayuda");
   };
 
   const campos = [
-    { clave: "marca", icono: "business-outline" as const, titulo: "Marca", valor: vehiculo.marca },
-    { clave: "modelo", icono: "settings-outline" as const, titulo: "Modelo", valor: vehiculo.modelo },
-    { clave: "anio", icono: "calendar-outline" as const, titulo: "Año", valor: String(vehiculo.anio) },
-    { clave: "color", icono: "color-palette-outline" as const, titulo: "Color", valor: vehiculo.color },
-    { clave: "placa", icono: "card-outline" as const, titulo: "Placa", valor: vehiculo.placa },
-    { clave: "capacidad", icono: "people-outline" as const, titulo: "Capacidad", valor: `${vehiculo.capacidad} pasajeros` },
-    { clave: "estado", icono: "shield-checkmark-outline" as const, titulo: "Estado del vehículo", valor: "Operativo", soloLectura: true },
+    { clave: "marca", icono: "business-outline" as const, titulo: "Marca", valor: vehiculo?.marca || falta },
+    { clave: "modelo", icono: "settings-outline" as const, titulo: "Modelo", valor: vehiculo?.modelo || falta },
+    { clave: "anio", icono: "calendar-outline" as const, titulo: "Año", valor: vehiculo?.anio ? String(vehiculo.anio) : falta },
+    { clave: "color", icono: "color-palette-outline" as const, titulo: "Color", valor: vehiculo?.color || falta },
+    { clave: "tipo", icono: "car-outline" as const, titulo: "Tipo", valor: vehiculo ? "Mototaxi" : falta },
+    { clave: "capacidad", icono: "people-outline" as const, titulo: "Capacidad", valor: vehiculo?.capacidad ? `${vehiculo.capacidad} pasajeros` : falta },
   ];
 
   return (
     <View style={styles.container}>
-      <CabeceraConductor titulo="Vehículo" subtitulo="Información de tu mototaxi" mostrarAtras compacta />
+      <CabeceraConductor titulo="Mi vehículo" mostrarAtras compacta onAtras={() => { if (!volverAlInicio()) router.back(); }} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        <AvisoPerfil />
+
         <View style={styles.vehiculoCard}>
           <View style={styles.iconoBox}>
-            <Ionicons name="car-outline" size={32} color={paletaColores.verde} />
+            <Ionicons name="car-outline" size={32} color={c.primario} />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={styles.nombreVehiculo}>{vehiculo.marca} {vehiculo.modelo}</Text>
-            <Text style={styles.placaVehiculo}>Placa {vehiculo.placa}</Text>
-            <View style={styles.badgeVerificado}>
-              <Ionicons name="checkmark-circle" size={14} color={paletaColores.verde} />
-              <Text style={styles.textoVerificado}>Vehículo verificado</Text>
-            </View>
+            <Text style={styles.nombreVehiculo}>
+              {vehiculo ? `${vehiculo.marca} ${vehiculo.modelo}` : disponible ? "Sin vehículo registrado" : "Vehículo no disponible"}
+            </Text>
+            <Text style={styles.placaVehiculo}>{vehiculo?.placa || "Sin placa para mostrar"}</Text>
           </View>
         </View>
 
         <View style={styles.cardDatos}>
-          {campos.map((c, i) => (
+          {campos.map((c) => (
             <DatoPersonal
               key={c.clave}
               icono={c.icono}
               titulo={c.titulo}
               valor={c.valor}
-              editable={!c.soloLectura && modoEdicion}
-              onEditar={() => editarDato(c.titulo.toLowerCase())}
-              ultimo={i === campos.length - 1}
+              editable={false}
             />
           ))}
         </View>
 
+        <Pressable style={styles.documentos} onPress={() => router.push("/conductor/cuenta/documentos")}>
+          <Ionicons name="document-text-outline" size={20} color={c.primario} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.nombreVehiculo}>Documentación y SOAT</Text>
+            <Text style={styles.placaVehiculo}>SOAT · {perfil.documentos.soat ?? falta}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
+        </Pressable>
+
         <Pressable
           style={({ pressed }) => [styles.botonEditar, pressed && { opacity: 0.85 }]}
-          onPress={() => setModoEdicion(!modoEdicion)}
+          onPress={solicitarActualizacionVehiculo}
         >
-          <Ionicons name={modoEdicion ? "checkmark-outline" : "pencil-outline"} size={18} color="#FFFFFF" />
-          <Text style={styles.botonTexto}>{modoEdicion ? "Finalizar edición" : "Actualizar datos"}</Text>
+          <Ionicons name="help-buoy-outline" size={18} color="#FFFFFF" />
+          <Text style={styles.botonTexto}>Solicitar cambio de vehículo a soporte</Text>
         </Pressable>
 
         <AvisoInformativo
@@ -78,10 +101,10 @@ export default function VehiculoConductor() {
   );
 }
 
-const styles = StyleSheet.create({
+const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: paletaColores.fondoClaro,
+    backgroundColor: c.fondo,
   },
   scroll: {
     padding: 18,
@@ -91,55 +114,37 @@ const styles = StyleSheet.create({
   vehiculoCard: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
+    backgroundColor: c.primarioSuave,
+    borderRadius: 12,
     padding: 16,
     gap: 14,
-    borderWidth: 1,
-    borderColor: paletaColores.bordeClaro,
   },
   iconoBox: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: "#E8F4ED",
+    backgroundColor: c.primarioSuave,
     alignItems: "center",
     justifyContent: "center",
   },
   nombreVehiculo: {
     fontSize: 18,
     fontWeight: "700",
-    color: paletaColores.textoClaro,
+    color: c.texto,
   },
   placaVehiculo: {
     fontSize: 14,
     fontWeight: "600",
-    color: paletaColores.textoSecundarioClaro,
+    color: c.textoSec,
   },
-  badgeVerificado: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 2,
-  },
-  textoVerificado: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: paletaColores.verde,
-  },
-  cardDatos: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: paletaColores.bordeClaro,
-    overflow: "hidden",
-  },
+  cardDatos: { gap: 4 },
+  documentos: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12 },
   botonEditar: {
     minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: paletaColores.verde,
+    backgroundColor: c.primario,
     borderRadius: 14,
     gap: 8,
   },

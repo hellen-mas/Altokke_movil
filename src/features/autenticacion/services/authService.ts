@@ -1,8 +1,9 @@
 import { identidadService } from "@/features/autenticacion/services/identidadService";
 import { supabase } from "@/shared/api/supabase";
 import { subirFotoAvatar } from "@/shared/utils/avatar";
-import * as AuthSession from "expo-auth-session";
-import * as WebBrowser from "expo-web-browser";
+import { esTelefonoValido, sanitizarTelefono } from "@/shared/utils/validaciones";
+import * as AppleAuthentication from "expo-apple-authentication";
+import { loginConGoogleOAuth } from "@/features/autenticacion/services/googleAuthService";
 
 export interface RegistroPasajeroInput {
   correo: string;
@@ -36,16 +37,23 @@ const extraerMetadata = (d: PerfilOAuthInput) => ({
 });
 
 
-const comprobarEstadoCuenta = async (usuarioId: string) => {
+export type EstadoCuentaResultado = "activo" | "perfil_incompleto";
+
+const comprobarEstadoCuenta = async (usuarioId: string): Promise<EstadoCuentaResultado> => {
   const { data: perfil, error } = await supabase
     .from("usuarios")
     .select("estado_cuenta")
     .eq("id", usuarioId)
-    .single();
+    .maybeSingle();
 
-  if (error || !perfil) {
-    await supabase.auth.signOut({ scope: "local" });
-    throw new Error("No fue posible verificar el estado de tu cuenta.");
+  if (error) {
+    console.warn("Aviso al consultar estado de cuenta en BD:", error.message);
+  }
+
+  // Si el usuario autenticado por OAuth todavía no tiene fila en public.usuarios,
+  // NO se ejecuta signOut(): se retorna 'perfil_incompleto' para permitir completar onboarding
+  if (!perfil) {
+    return "perfil_incompleto";
   }
 
   if (perfil.estado_cuenta !== "activo") {
@@ -69,6 +77,8 @@ const comprobarEstadoCuenta = async (usuarioId: string) => {
         throw new Error("Tu cuenta no está disponible.");
     }
   }
+
+  return "activo";
 };
 
 export const authService = {
@@ -94,39 +104,37 @@ export const authService = {
   },
 
   async loginConGoogle() {
-    const redirectUrl = AuthSession.makeRedirectUri();
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: redirectUrl },
-    });
-    if (error) throw error;
-    if (!data?.url) throw new Error("No se pudo generar la URL de autenticación con Google.");
-
-    const res = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
-    if (res.type !== "success" || !res.url) return null;
-
-    const hashOrQuery = res.url.split("#")[1] || res.url.split("?")[1];
-    if (!hashOrQuery) return null;
-
-    const params = new URLSearchParams(hashOrQuery);
-    const access_token = params.get("access_token");
-    const refresh_token = params.get("refresh_token");
-    if (!access_token || !refresh_token) return null;
-
-    const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
-      access_token,
-      refresh_token,
-    });
-    
-    if (sessionError) throw sessionError;
-
-    const usuarioGoogle = sessionData?.session?.user;
-
+    const usuarioGoogle = await loginConGoogleOAuth();
     if (!usuarioGoogle) return null;
 
     await comprobarEstadoCuenta(usuarioGoogle.id);
 
     return usuarioGoogle;
+  },
+
+  async loginConApple() {
+    const credential = await AppleAuthentication.signInAsync({
+      requestedScopes: [
+        AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+        AppleAuthentication.AppleAuthenticationScope.EMAIL,
+      ],
+    });
+
+    if (!credential.identityToken) {
+      throw new Error("No se obtuvo el token de identidad de Apple.");
+    }
+
+    const { data, error } = await supabase.auth.signInWithIdToken({
+      provider: "apple",
+      token: credential.identityToken,
+    });
+
+    if (error) throw error;
+    if (!data.user) throw new Error("No se pudo obtener el usuario de Apple.");
+
+    await comprobarEstadoCuenta(data.user.id);
+
+    return data.user;
   },
 
   async registrarPasajero(datos: RegistroPasajeroInput) {
@@ -166,6 +174,16 @@ export const authService = {
   },
 
   async actualizarPerfilOAuth(userId: string, datos: PerfilOAuthInput) {
+    const { error: errorPerfil } = await supabase.rpc("completar_perfil_oauth", {
+      p_rol: "pasajero",
+      p_nombre: datos.nombres,
+      p_apellidos: datos.apellidos,
+      p_telefono: datos.telefono,
+      p_dni: datos.dni,
+      p_fecha_nacimiento: datos.fechaNacimiento,
+    });
+    if (errorPerfil) throw errorPerfil;
+
     const { error } = await supabase.auth.updateUser({ data: extraerMetadata(datos) });
     if (error) throw error;
 
@@ -265,6 +283,69 @@ export const authService = {
 
   async cerrarSesion() {
     await supabase.auth.signOut();
+  },
+
+  /**
+   * Valida si un número telefónico cumple con el estándar móvil de Perú (9 dígitos, inicia en 9).
+   * Soporta tanto formato local (9XXXXXXXX) como internacional E.164 (+51 9XXXXXXXX).
+   */
+  validarTelefonoPeruano(telefono: string): boolean {
+    return esTelefonoValido(sanitizarTelefono(telefono));
+  },
+
+  /**
+   * Verifica en el servidor si el correo o el teléfono ya están registrados (L-02).
+   */
+  async verificarDisponibilidadCuenta(
+    email?: string | null,
+    telefono?: string | null
+  ): Promise<{ emailDisponible: boolean; telefonoDisponible: boolean }> {
+    try {
+      const emailLimpio = email ? cleanEmail(email) : null;
+      const telefonoLimpio = telefono ? sanitizarTelefono(telefono) : null;
+
+      const { data, error } = await supabase.rpc("verificar_disponibilidad_cuenta", {
+        p_email: emailLimpio,
+        p_telefono: telefonoLimpio,
+      });
+
+      if (error || !data) {
+        console.warn("Aviso al verificar disponibilidad de cuenta en RPC:", error?.message);
+        return { emailDisponible: true, telefonoDisponible: true };
+      }
+
+      const res = data as { ok?: boolean; email_disponible?: boolean; telefono_disponible?: boolean };
+      return {
+        emailDisponible: res.email_disponible ?? true,
+        telefonoDisponible: res.telefono_disponible ?? true,
+      };
+    } catch (err: unknown) {
+      console.warn("Excepción al verificar disponibilidad de cuenta:", err);
+      return { emailDisponible: true, telefonoDisponible: true };
+    }
+  },
+
+  /**
+   * Reenvía el código de confirmación de registro por correo (L-02).
+   */
+  async reenviarCodigoConfirmacion(email: string): Promise<void> {
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: cleanEmail(email),
+    });
+    if (error) throw error;
+  },
+
+  /**
+   * Verifica el código de 6 dígitos para confirmar la cuenta nueva de registro (L-02).
+   */
+  async verificarCodigoSignup(email: string, codigo: string): Promise<void> {
+    const { error } = await supabase.auth.verifyOtp({
+      email: cleanEmail(email),
+      token: codigo.trim(),
+      type: "signup",
+    });
+    if (error) throw error;
   },
 
   // Delegaciones para compatibilidad con módulos dependientes

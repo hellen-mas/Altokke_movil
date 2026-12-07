@@ -1,16 +1,16 @@
 import { TarjetaViajeHistorial } from "@/features/viajes/components/TarjetaViajeHistorial";
-import {
-  LUGARES_BAGUA,
-  type ViajeHistorial,
-} from "@/features/viajes/constants/pasajero";
-import { useViaje } from "@/features/viajes/context/ViajeContext";
+import type { ViajeHistorial } from "@/features/viajes/constants/pasajero";
+import { useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
-import { router } from "expo-router";
+import { router, useFocusEffect, useNavigation } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -36,23 +36,24 @@ const MENSAJE_VACIO: Record<Filtro, string> = {
 export default function PantallaActividad() {
   const { colores, esOscuro } = useAltokkeTheme();
   const insets = useSafeAreaInsets();
+  const navegacion = useNavigation();
+  const { abrirViaje } = useSeguimientoViaje();
+  const preparando = useRef(false);
 
-  const { historial, setDestino, recargarHistorial } = useViaje();
+  const {
+    historial,
+    recargarHistorial,
+    cargandoHistorial,
+    errorHistorial,
+    versionCuenta,
+  } = useViaje();
   const [filtro, setFiltro] = useState<Filtro>("todos");
-  const [refrescando, setRefrescando] = useState(false);
 
-  useEffect(() => {
+  const alRefrescar = useCallback(() => {
     void recargarHistorial();
   }, [recargarHistorial]);
 
-  const alRefrescar = useCallback(async () => {
-    setRefrescando(true);
-    try {
-      await recargarHistorial();
-    } finally {
-      setRefrescando(false);
-    }
-  }, [recargarHistorial]);
+  useFocusEffect(alRefrescar);
 
   const viajes = useMemo(() => {
     return filtro === "todos"
@@ -61,20 +62,32 @@ export default function PantallaActividad() {
   }, [historial, filtro]);
 
   const solicitarDeNuevo = useCallback(
-    (viaje: ViajeHistorial) => {
-      const lugar =
-        viaje.lugarDestino ??
-        LUGARES_BAGUA.find((candidato) => candidato.nombre === viaje.destino);
+    async (viaje: ViajeHistorial) => {
+      const { versionCuenta: cuentaActual, recuperarViajeActivo } = useViajeStore.getState();
+      if (preparando.current || versionCuenta !== cuentaActual) return;
+      preparando.current = true;
+      try {
+        const verificacionAplicada = await recuperarViajeActivo();
+        const actual = useViajeStore.getState();
+        if (actual.versionCuenta !== versionCuenta || !navegacion.isFocused()) return;
 
-      if (lugar) {
-        setDestino(lugar);
-        router.push("/confirmar-viaje");
-      } else {
-        setDestino(null);
-        router.push("/destino");
+        if (actual.recuperacion === "existente") {
+          Alert.alert("Tienes un viaje activo", "Puedes continuar con tu viaje actual.", [
+            { text: "Cerrar", style: "cancel" },
+            { text: "Ver mi viaje", onPress: () => { if (navegacion.isFocused()) abrirViaje(); } },
+          ]);
+        } else if (actual.recuperacion === "error") {
+          Alert.alert("No se pudo verificar tu viaje", actual.errorRecuperacion ?? "Inténtalo de nuevo.");
+        } else if (verificacionAplicada) {
+          const siguiente = actual.prepararRepeticion(viaje, versionCuenta);
+          if (siguiente === "origen") router.push({ pathname: "/destino", params: { editar: "origen" } });
+          else if (siguiente) router.push(siguiente === "confirmar" ? "/confirmar-viaje" : "/destino");
+        }
+      } finally {
+        preparando.current = false;
       }
     },
-    [setDestino]
+    [abrirViaje, navegacion, versionCuenta]
   );
 
   const reportarProblema = useCallback((viajeId: string) => {
@@ -163,8 +176,66 @@ export default function PantallaActividad() {
     [colores, filtro, viajes.length]
   );
 
-  const renderEmpty = useMemo(
-    () => (
+  const renderEmpty = useMemo(() => {
+    if (cargandoHistorial) {
+      return (
+        <View style={styles.estadoConsulta}>
+          <ActivityIndicator
+            size="large"
+            color={colores.exitoTexto}
+          />
+          <Text style={[styles.vacioTitulo, { color: colores.texto }]}>
+            Cargando tus viajes
+          </Text>
+          <Text style={[styles.vacioDescripcion, { color: colores.secundario }]}>
+            Estamos consultando tu historial.
+          </Text>
+        </View>
+      );
+    }
+
+    if (errorHistorial) {
+      return (
+        <View style={styles.estadoConsulta}>
+          <Ionicons
+            name="cloud-offline-outline"
+            size={42}
+            color={colores.secundario}
+          />
+
+          <Text style={[styles.vacioTitulo, { color: colores.texto }]}>
+            No pudimos cargar tu actividad
+          </Text>
+
+          <Text style={[styles.vacioDescripcion, { color: colores.secundario }]}>
+            Comprueba tu conexión e inténtalo nuevamente.
+          </Text>
+
+          <Pressable
+            onPress={alRefrescar}
+            style={({ pressed }) => [
+              styles.botonVacio,
+              {
+                backgroundColor: pressed
+                  ? colores.primarioPresionado
+                  : colores.primario,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.textoBotonVacio,
+                { color: colores.textoBoton },
+              ]}
+            >
+              Reintentar
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    return (
       <View
         style={[
           styles.vacio,
@@ -218,9 +289,14 @@ export default function PantallaActividad() {
           </Pressable>
         )}
       </View>
-    ),
-    [colores, filtro]
-  );
+    );
+  }, [
+    cargandoHistorial,
+    errorHistorial,
+    colores,
+    filtro,
+    alRefrescar,
+  ]);
 
   const renderFooter = useMemo(() => {
     if (viajes.length === 0) return null;
@@ -249,7 +325,7 @@ export default function PantallaActividad() {
         ListFooterComponent={renderFooter}
         refreshControl={
           <RefreshControl
-            refreshing={refrescando}
+            refreshing={cargandoHistorial}
             onRefresh={alRefrescar}
             tintColor={colores.primario}
             colors={[colores.exitoTexto]}
@@ -368,5 +444,13 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 10,
     fontSize: 11,
+  },
+  estadoConsulta: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 25,
+    paddingVertical: 45,
+    marginHorizontal: 20,
+    gap: 12,
   },
 });

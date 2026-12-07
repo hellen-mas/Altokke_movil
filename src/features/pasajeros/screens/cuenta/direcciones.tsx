@@ -3,7 +3,9 @@ import React from "react";
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,7 +13,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import MapView, { Marker } from "react-native-maps";
+import { MapaBase } from "@/features/viajes/components/MapaBase";
 import {
   BarraSuperiorNavegacion,
   TarjetaDireccion,
@@ -40,7 +42,6 @@ export default function DireccionesGuardadas() {
     coordenadasSeleccionadas,
     buscandoDireccion,
     buscandoUbicacion,
-    mapaRef,
     abrirModalAgregar,
     cerrarModalAgregar,
     seleccionarUbicacionEnMapa,
@@ -155,16 +156,25 @@ export default function DireccionesGuardadas() {
         animationType="fade"
         onRequestClose={cerrarModalAgregar}
       >
-        <View style={styles.modalFondo}>
-          <View
-            style={[
-              styles.modalCaja,
-              {
-                backgroundColor: colores.superficie,
-                borderColor: colores.linea,
-              },
-            ]}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalFondo}
+        >
+          <ScrollView
+            contentContainerStyle={styles.modalScroll}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            showsVerticalScrollIndicator={false}
           >
+            <View
+              style={[
+                styles.modalCaja,
+                {
+                  backgroundColor: colores.superficie,
+                  borderColor: colores.linea,
+                },
+              ]}
+            >
             <Text style={[styles.modalTitulo, { color: colores.texto }]}>
               Nueva dirección
             </Text>
@@ -236,27 +246,12 @@ export default function DireccionesGuardadas() {
               Marca tu ubicación exacta:
             </Text>
 
-            <MapView
-              ref={mapaRef}
+            <MapaBase
+              centro={coordenadasSeleccionadas || CENTRO_BAGUA}
+              destino={coordenadasSeleccionadas || undefined}
+              onSeleccionarPunto={seleccionarUbicacionEnMapa}
               style={styles.mapaDireccion}
-              initialRegion={{
-                latitude: CENTRO_BAGUA.latitude,
-                longitude: CENTRO_BAGUA.longitude,
-                latitudeDelta: 0.015,
-                longitudeDelta: 0.015,
-              }}
-              onPress={(evento) => {
-                seleccionarUbicacionEnMapa(evento.nativeEvent.coordinate);
-              }}
-            >
-              {coordenadasSeleccionadas && (
-                <Marker
-                  coordinate={coordenadasSeleccionadas}
-                  title={nombre.trim() || "Mi dirección"}
-                  pinColor="green"
-                />
-              )}
-            </MapView>
+            />
 
             <Text
               style={{
@@ -338,8 +333,9 @@ export default function DireccionesGuardadas() {
                 )}
               </Pressable>
             </View>
-          </View>
-        </View>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -357,6 +353,7 @@ const styles = StyleSheet.create({
   botonAgregar: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, borderRadius: 16, borderWidth: 1 },
   textoBotonAgregar: { fontSize: 14, fontWeight: "700" },
   modalFondo: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", paddingHorizontal: 20 },
+  modalScroll: { flexGrow: 1, justifyContent: "center", paddingVertical: 16 },
   modalCaja: { borderRadius: 20, borderWidth: 1, padding: 18, gap: 10 },
   modalTitulo: { fontSize: 18, fontWeight: "800", marginBottom: 2 },
   inputModal: { height: 46, borderRadius: 12, borderWidth: 1, paddingHorizontal: 14, fontSize: 14 },

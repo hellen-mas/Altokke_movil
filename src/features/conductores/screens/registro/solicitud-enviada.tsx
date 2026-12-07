@@ -1,5 +1,5 @@
 import { authService } from "@/features/autenticacion/services/authService";
-import BotonPrincipal from "@/shared/components/ui/BotonPrincipal";
+import { BotonPrincipal } from "@/shared/components/ui";
 import { paletaColores } from "@/shared/theme/paletaColores";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 // ZUSTAND: Import para limpieza defensiva del store de registro
@@ -198,19 +198,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
 
-  heroSuperior: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  identificador: {
-    color: "#9ED6B5",
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-  },
-
   heroPrincipal: {
     marginTop: 38,
     marginBottom: 30,
@@ -279,12 +266,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "800",
     letterSpacing: -0.4,
-  },
-
-  contador: {
-    color: paletaColores.textoSecundarioClaro,
-    fontSize: 12,
-    fontWeight: "600",
   },
 
   // ETAPAS SIN TARJETAS

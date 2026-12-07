@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useRef } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import MapView, { Marker, Polyline } from "react-native-maps";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { IconoMototaxi } from "./IconoMototaxi";
 import type { MapaBaseProps } from "@/features/viajes/types/tiposMapa";
@@ -20,20 +21,47 @@ export function MapaGoogle({
   interactivo = true,
   margenInferior = 0,
   style,
+  onError,
 }: MapaBaseProps) {
   const { colores } = useAltokkeTheme();
   const mapaRef = useRef<MapView>(null);
+  const onErrorRef = useRef(onError);
+  const [mapaListo, setMapaListo] = useState(false);
+  const [mapaCargado, setMapaCargado] = useState(false);
   const posicionPasajero = ubicacionActual ?? origen ?? centro;
+  const insets = useSafeAreaInsets();
+  // En iPhone el mapa de Apple ya suma solo la barra inferior del sistema;
+  // se resta para que el texto legal quede pegado al panel.
+  const margenMapa =
+    Platform.OS === "ios"
+      ? Math.max(margenInferior - insets.bottom, 0)
+      : margenInferior;
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
+  useEffect(() => {
+    if (mapaCargado || (Platform.OS === "ios" && mapaListo)) return;
+    const timeout = setTimeout(() => {
+      if (!mapaCargado) {
+        console.warn("Tiempo de espera agotado cargando MapaGoogle.");
+        onErrorRef.current?.();
+      }
+    }, 12000);
+
+    return () => clearTimeout(timeout);
+  }, [mapaCargado, mapaListo]);
 
   // Cuando hay origen y destino, se encuadra la ruta completa
   useEffect(() => {
-    if (!origen || !destino) return;
+    if (!mapaListo || !origen || !destino) return;
 
     mapaRef.current?.fitToCoordinates([origen, destino], {
       edgePadding: RELLENO_AJUSTE,
       animated: true,
     });
-  }, [origen, destino]);
+  }, [mapaListo, origen, destino]);
 
   const centrarEnPasajero = () => {
     mapaRef.current?.animateToRegion(
@@ -51,6 +79,11 @@ export function MapaGoogle({
       <MapView
         ref={mapaRef}
         style={styles.mapa}
+        onPress={(evento) => {
+          if (!interactivo) return;
+
+          onSeleccionarPunto?.(evento.nativeEvent.coordinate);
+        }}
         onLongPress={(evento) => {
           if (!interactivo) return;
 
@@ -62,13 +95,18 @@ export function MapaGoogle({
           longitudeDelta: ZOOM_INICIAL,
         }}
         // Sube el logo del mapa y centra el contenido en la parte que sí se ve
-        mapPadding={{ top: 0, left: 0, right: 0, bottom: margenInferior }}
+        mapPadding={{ top: 0, left: 0, right: 0, bottom: margenMapa }}
         scrollEnabled={interactivo}
         zoomEnabled={interactivo}
         rotateEnabled={false}
         pitchEnabled={false}
         toolbarEnabled={false}
         showsCompass={false}
+        loadingEnabled={true}
+        loadingIndicatorColor={colores.primario}
+        loadingBackgroundColor={colores.fondo}
+        onMapReady={() => setMapaListo(true)}
+        onMapLoaded={() => setMapaCargado(true)}
       >
         {ruta && ruta.length > 1 && (
           <Polyline

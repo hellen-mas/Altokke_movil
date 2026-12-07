@@ -1,12 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useMemo, useState } from "react";
+import { BackHandler, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { TabActions } from "@react-navigation/native";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
-import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { useUserId } from "@/features/autenticacion/hooks/useAuth";
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
+import { useQuery } from "@tanstack/react-query";
 import { conductorService } from "@/features/conductores/services/conductorService";
 import type { EstadoViaje } from "@/features/conductores/types/conductor";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { formatearSoles } from "@/shared/utils/formato";
 
 export type ViajeReal = {
   id: string;
@@ -41,15 +46,15 @@ const TarjetaHistorialConductor = React.memo(function TarjetaHistorialConductor(
       style={[
         styles.tarjeta,
         {
-          backgroundColor: colores.superficie,
-          borderColor: colores.linea,
+          borderBottomColor: colores.linea,
         },
       ]}
     >
       <View style={styles.filaHeader}>
-        <Text style={[styles.fecha, { color: colores.secundario }]}>
-          {viaje.fecha}, {viaje.hora}
-        </Text>
+        <View>
+          <Text style={[styles.monto, { color: colores.texto }]}>{formatearSoles(viaje.monto)}</Text>
+          <Text style={[styles.fecha, { color: colores.secundario }]}>{viaje.fecha}, {viaje.hora}</Text>
+        </View>
         <View
           style={[
             styles.badge,
@@ -110,88 +115,58 @@ const TarjetaHistorialConductor = React.memo(function TarjetaHistorialConductor(
         </Text>
       </View>
 
-      <View
-        style={[styles.filaFooter, { borderTopColor: colores.linea }]}
-      >
-        <Text style={[styles.monto, { color: colores.texto }]}>
-          S/ {viaje.monto.toFixed(2)}
-        </Text>
-      </View>
+
     </View>
   );
 });
 
 export default function HistorialConductor() {
   const { colores } = useAltokkeTheme();
-  const { perfil } = usePerfilConductor();
+  const userId = useUserId();
   const [filtro, setFiltro] = useState<Filtro>("todos");
-  const [viajes, setViajes] = useState<ViajeReal[]>([]);
-  const [cargando, setCargando] = useState(false);
-  const [totales, setTotales] = useState({ totalViajes: 0, totalGanado: 0 });
 
-  const cargarHistorial = useCallback(async () => {
-    if (!perfil.id || perfil.id === "conductor-local") return;
-    setCargando(true);
-    try {
-      const resumen = await conductorService.obtenerResumenGanancias(perfil.id);
+  // La lista y el total semanal se consultan por separado: si uno falla, el otro se muestra
+  const lista = useQuery({
+    queryKey: ["historial-conductor", userId],
+    queryFn: () => conductorService.obtenerHistorialConductor(userId!),
+    enabled: !!userId,
+    retry: 1,
+    networkMode: "always",
+  });
+  const resumen = useQuery({
+    queryKey: ["resumen-semana-conductor", userId],
+    queryFn: () => conductorService.obtenerResumenGanancias(userId!),
+    enabled: !!userId,
+    retry: 1,
+    networkMode: "always",
+  });
 
-      // Consumo del método de servicio del Integrante 1 (sin Supabase en pantalla)
-      const servicio = conductorService as typeof conductorService & {
-        obtenerHistorialConductor?: (id: string) => Promise<ViajeReal[]>;
-      };
+  const { refetch: recargarLista } = lista;
+  const { refetch: recargarResumen } = resumen;
+  const cargarHistorial = useCallback(() => {
+    void recargarLista();
+    void recargarResumen();
+  }, [recargarLista, recargarResumen]);
 
-      let lista: ViajeReal[] = [];
-      if (typeof servicio.obtenerHistorialConductor === "function") {
-        lista = await servicio.obtenerHistorialConductor(perfil.id);
-      }
+  const viajes = lista.data;
 
-      setViajes(lista);
-      setTotales({
-        totalViajes: lista.length,
-        totalGanado: resumen?.totalSemana ?? 0,
-      });
-    } catch {
-      // Fallback silencioso con estado local seguro
-    } finally {
-      setCargando(false);
-    }
-  }, [perfil.id]);
+  // Si se abrió desde Ganancias, "Volver" regresa allí y no al menú de Cuenta
+  const { origen } = useLocalSearchParams<{ origen?: string }>();
+  const navigation = useNavigation();
+  const volverAGanancias = useCallback(() => {
+    const tabs = navigation.getParent();
+    if (origen !== "ganancias" || !tabs) return false;
+    tabs.dispatch(TabActions.jumpTo("ganancias"));
+    return true;
+  }, [navigation, origen]);
 
-  useEffect(() => {
-    let montado = true;
-    const inicializar = async () => {
-      if (!perfil.id || perfil.id === "conductor-local") return;
-      try {
-        const resumen = await conductorService.obtenerResumenGanancias(perfil.id);
-        const servicio = conductorService as typeof conductorService & {
-          obtenerHistorialConductor?: (id: string) => Promise<ViajeReal[]>;
-        };
-
-        let lista: ViajeReal[] = [];
-        if (typeof servicio.obtenerHistorialConductor === "function") {
-          lista = await servicio.obtenerHistorialConductor(perfil.id);
-        }
-
-        if (montado) {
-          setViajes(lista);
-          setTotales({
-            totalViajes: lista.length,
-            totalGanado: resumen?.totalSemana ?? 0,
-          });
-        }
-      } catch {
-        // Fallback silencioso
-      }
-    };
-
-    void inicializar();
-    return () => {
-      montado = false;
-    };
-  }, [perfil.id]);
+  useFocusEffect(useCallback(() => {
+    const suscripcion = BackHandler.addEventListener("hardwareBackPress", volverAGanancias);
+    return () => suscripcion.remove();
+  }, [volverAGanancias]));
 
   const filtrados = useMemo(() => {
-    return viajes.filter((v) => filtro === "todos" || v.estado === filtro);
+    return (viajes ?? []).filter((v) => filtro === "todos" || v.estado === filtro);
   }, [viajes, filtro]);
 
   const renderItem = useCallback(
@@ -212,20 +187,24 @@ export default function HistorialConductor() {
           color={colores.secundario}
         />
         <Text style={[styles.vacioTexto, { color: colores.secundario }]}>
-          No hay viajes registrados en esta sección.
+          {viajes
+            ? "No hay viajes registrados en esta sección."
+            : lista.error
+              ? `${mapearErrorDatabase(lista.error, "No se pudo consultar el historial.")} Desliza hacia abajo para reintentar.`
+              : "Cargando historial…"}
         </Text>
       </View>
     ),
-    [colores.secundario]
+    [colores.secundario, viajes, lista.error]
   );
 
   return (
     <View style={[styles.container, { backgroundColor: colores.fondo }]}>
       <CabeceraConductor
         titulo="Historial"
-        subtitulo="Tus viajes y carreras completadas"
         mostrarAtras
         compacta
+        onAtras={() => { if (!volverAGanancias()) router.back(); }}
       />
 
       <View
@@ -239,12 +218,12 @@ export default function HistorialConductor() {
       >
         <View style={styles.resumenDato}>
           <Text style={[styles.resumenValor, { color: colores.texto }]}>
-            {totales.totalViajes}
+            {viajes?.length ?? "—"}
           </Text>
           <Text
             style={[styles.resumenEtiqueta, { color: colores.secundario }]}
           >
-            Total de viajes
+            Viajes recientes
           </Text>
         </View>
         <View
@@ -254,15 +233,21 @@ export default function HistorialConductor() {
           <Text
             style={[styles.resumenValor, { color: colores.exitoTexto }]}
           >
-            S/ {totales.totalGanado.toFixed(2)}
+            {resumen.data ? formatearSoles(resumen.data.totalSemana) : "—"}
           </Text>
           <Text
             style={[styles.resumenEtiqueta, { color: colores.secundario }]}
           >
-            Total ganado
+            Ganado esta semana
           </Text>
         </View>
       </View>
+
+      {viajes && (lista.error || resumen.error) && (
+        <Text style={[styles.avisoError, { color: colores.error }]}>
+          No se pudo actualizar todo. Desliza hacia abajo para reintentar.
+        </Text>
+      )}
 
       <View style={styles.filtros}>
         {FILTROS.map((op) => {
@@ -311,7 +296,7 @@ export default function HistorialConductor() {
           contentContainerStyle={styles.scroll}
           refreshControl={
             <RefreshControl
-              refreshing={cargando}
+              refreshing={lista.isFetching && Boolean(viajes)}
               onRefresh={cargarHistorial}
               tintColor={colores.primario}
               colors={[colores.primario]}
@@ -331,9 +316,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     marginHorizontal: 18,
     marginTop: 14,
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
   },
   resumenDato: {
     flex: 1,
@@ -349,6 +333,11 @@ const styles = StyleSheet.create({
   },
   separador: {
     width: 1,
+  },
+  avisoError: {
+    fontSize: 13,
+    paddingHorizontal: 18,
+    marginTop: 8,
   },
   filtros: {
     flexDirection: "row",
@@ -387,10 +376,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   tarjeta: {
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    gap: 8,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 6,
   },
   filaHeader: {
     flexDirection: "row",
@@ -436,12 +424,6 @@ const styles = StyleSheet.create({
   rutaTexto: {
     fontSize: 14,
     flex: 1,
-  },
-  filaFooter: {
-    borderTopWidth: 1,
-    paddingTop: 10,
-    marginTop: 4,
-    alignItems: "flex-end",
   },
   monto: {
     fontSize: 18,

@@ -4,43 +4,43 @@ import {
   type CodigoErrorDni,
 } from "@/features/autenticacion/services/identidad.dto";
 import { identidadService } from "@/features/autenticacion/services/identidadService";
+import { obtenerMensajeErrorDni } from "@/shared/utils/mensajesErrorDni";
+import { esDNIValido } from "@/shared/utils/validaciones";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 const UN_DIA = 1000 * 60 * 60 * 24;
-const MENSAJE_SIN_CONEXION =
-  "No tienes conexión a internet. La consulta se reanudará al volver la conexión.";
 
 export const claveIdentidadDni = (dni: string) => ["identidad-dni", dni] as const;
 
 function mensajeDeError(error: unknown): string {
-  if (error instanceof ErrorConsultaDni && error.codigo === CODIGOS_ERROR_DNI.DUPLICADO) {
-    return "Este número de DNI ya está registrado en otra cuenta de Altokke.";
+  if (error instanceof ErrorConsultaDni) {
+    return obtenerMensajeErrorDni(error.codigo, error.message);
   }
   if (error instanceof Error && error.message) return error.message;
   return "No se pudo validar el DNI. Inténtalo nuevamente.";
 }
 
+// 2. apiperu_hook - busca el dni al escribir 8 digitos
 export function useConsultaDniQuery(
   dni: string,
   onEncontrado?: (nombres: string, apellidos: string) => void
 ) {
   const limpio = (dni || "").trim();
-  const dniCompleto = /^\d{8}$/.test(limpio);
+  const dniCompleto = esDNIValido(limpio);
 
   const { data, error, isFetching, isSuccess, fetchStatus } = useQuery({
     queryKey: claveIdentidadDni(limpio),
     queryFn: () => identidadService.validarIdentidadDNI(limpio),
-    // Solo se consulta con 8 dígitos: mientras se escribe no hay peticiones.
+    // solo consulta cuando hay 8 digitos
     enabled: dniCompleto,
-    // El mismo DNI no se vuelve a consultar en 24 horas (cada consulta cuesta).
+    // guarda en cache 24 horas para no repetir la consulta
     staleTime: UN_DIA,
     gcTime: UN_DIA,
-    // Un DNI inexistente o duplicado no cambia por reintentar.
     retry: false,
   });
 
-  // Avisa a la pantalla una sola vez por DNI encontrado para que llene nombres y apellidos.
+  // avisa una sola vez para no repetir
   const ultimoNotificado = useRef<string | null>(null);
 
   useEffect(() => {
@@ -65,7 +65,11 @@ export function useConsultaDniQuery(
 
   return {
     cargando: isFetching,
-    error: sinConexion ? MENSAJE_SIN_CONEXION : error ? mensajeDeError(error) : "",
+    error: sinConexion
+      ? obtenerMensajeErrorDni(CODIGOS_ERROR_DNI.SIN_CONEXION)
+      : error
+      ? mensajeDeError(error)
+      : "",
     codigoError,
     dniVerificado: isSuccess ? limpio : "",
     esValido: dniCompleto && isSuccess,

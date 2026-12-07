@@ -1,7 +1,13 @@
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import { StyleProp, StyleSheet, ViewStyle } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleProp,
+  StyleSheet,
+  ViewStyle,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 
 interface PropsContenedorPantalla {
   children: React.ReactNode;
@@ -27,29 +33,32 @@ export function ContenedorPantalla({
         },
         estilo,
       ]}>
-      {conScroll ? (
-        <KeyboardAwareScrollView
-          style={[
-            estilos.vistaTeclado,
-            { backgroundColor: colores.fondo },
-          ]}
-          contentContainerStyle={[
-            estilos.contenidoScroll,
-            { backgroundColor: colores.fondo },
-            estiloContenedorContenido,
-          ]}
-          enableOnAndroid={true}
-          enableAutomaticScroll={true}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          extraHeight={150}
-          extraScrollHeight={150}
-        >
-          {children}
-        </KeyboardAwareScrollView>
-      ) : (
-        children
-      )}
+      <KeyboardAvoidingView
+        style={estilos.vistaTeclado}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        {conScroll ? (
+          <ScrollView
+            style={[
+              estilos.vistaTeclado,
+              { backgroundColor: colores.fondo },
+            ]}
+            contentContainerStyle={[
+              estilos.contenidoScroll,
+              { backgroundColor: colores.fondo },
+              estiloContenedorContenido,
+            ]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+            showsVerticalScrollIndicator={false}
+          >
+            {children}
+          </ScrollView>
+        ) : (
+          children
+        )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

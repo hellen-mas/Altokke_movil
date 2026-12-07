@@ -1,23 +1,26 @@
 import { authService } from "@/features/autenticacion/services/authService";
+import { useIsLoading, useUserId } from "@/features/autenticacion/hooks/useAuth";
+import { supabase } from "@/shared/api/supabase";
 import {
   EstadoConductor,
   obtenerEstadoConductor,
 } from "@/features/conductores/services/conductorService";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import { Ionicons } from "@expo/vector-icons";
-import { useQuery } from "@tanstack/react-query";
-import { router } from "expo-router";
-import React, { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { router, useFocusEffect } from "expo-router";
+import React, { useCallback, useEffect } from "react";
 import {
   ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { styles } from "./estado-solicitud.styles";
 
 type Icono = keyof typeof Ionicons.glyphMap;
 
@@ -26,7 +29,7 @@ const ESTADOS: Record<
   { 
     titulo: string; 
     descripcion: string; 
-    etiqueta: string;
+    etiqueta: string; 
     icono: Icono;
   }
 > = {
@@ -62,32 +65,58 @@ const ESTADOS: Record<
 
 export default function EstadoSolicitudScreen() {
   const { colores } = useAltokkeTheme();
+  const userId = useUserId();
+  const cargandoSesion = useIsLoading();
+  const queryClient = useQueryClient();
 
   const {
-    data: estado,
+    data: solicitud,
     isFetching: cargando,
     error,
     refetch,
   } = useQuery({
-    queryKey: ["estado-solicitud-conductor"],
+    queryKey: ["estado-solicitud-conductor", userId],
+    // La consulta solo consulta: la navegación se decide en los efectos de abajo
     queryFn: async () => {
-      const user = await authService.obtenerUsuarioActual();
+      const estado = await obtenerEstadoConductor(userId!);
+      if (estado !== "rechazado") return { estado, motivo: null, errorMotivo: false };
 
-      if (!user) {
-        router.replace("/login");
-        return null;
-      }
-
-      return obtenerEstadoConductor(user.id);
+      const { data, error } = await supabase.rpc("obtener_motivo_expediente_kyc");
+      return { estado, motivo: error ? null : data, errorMotivo: Boolean(error) };
     },
+    enabled: !!userId,
     staleTime: 0,
+    retry: 1,
+    networkMode: "always",
   });
+  const estado = solicitud?.estado;
+
+  useFocusEffect(useCallback(() => { void refetch(); }, [refetch]));
+  useEffect(() => {
+    if (!userId) return;
+    const canal = supabase.channel(`solicitud-kyc:${userId}`)
+      .on("postgres_changes", {
+        event: "UPDATE", schema: "public", table: "conductores_perfil", filter: `usuario_id=eq.${userId}`,
+      }, () => void queryClient.invalidateQueries({ queryKey: ["estado-solicitud-conductor", userId] }))
+      .subscribe();
+    return () => { void supabase.removeChannel(canal); };
+  }, [queryClient, userId]);
+
+  useEffect(() => {
+    if (!cargandoSesion && !userId) router.replace("/login");
+  }, [cargandoSesion, userId]);
+
+  useEffect(() => {
+    if (estado === "aprobado") {
+      router.replace("/conductor/inicio");
+    }
+  }, [estado]);
 
   useEffect(() => {
     if (error) {
       Alert.alert(
         "No se pudo consultar",
-        error.message || "Inténtalo nuevamente."
+        mapearErrorDatabase(error, "Inténtalo nuevamente.")
       );
     }
   }, [error]);
@@ -171,7 +200,9 @@ export default function EstadoSolicitudScreen() {
                   { color: colores.secundario },
                 ]}
               >
-                {configuracion.descripcion}
+                {solicitud?.errorMotivo
+                  ? "No pudimos cargar el motivo de la observación. Toca «Actualizar estado» para intentarlo de nuevo."
+                  : solicitud?.motivo || configuracion.descripcion}
               </Text>
 
               <View
@@ -194,8 +225,8 @@ export default function EstadoSolicitudScreen() {
 
                 <View style={styles.filaEstado}>
                   <Ionicons
-                    name="ellipse"
-                    size={11}
+                    name={configuracion.icono}
+                    size={20}
                     color={colorEstado}
                   />
 
@@ -248,17 +279,18 @@ export default function EstadoSolicitudScreen() {
 
         <View style={styles.acciones}>
           <Pressable
-            disabled={cargando}
-            onPress={
-              esAprobado
-                ? () => router.replace("/inicio")
-                : () => void refetch()
-            }
+            disabled={cargando || esAprobado}
+            onPress={() => void refetch()}
             style={({ pressed }) => [
               styles.botonPrincipal,
               {
                 backgroundColor: colores.primario,
-                opacity: cargando ? 0.55 : pressed ? 0.8 : 1,
+                opacity:
+                  cargando || esAprobado
+                    ? 0.55
+                    : pressed 
+                      ? 0.8
+                      : 1,
               },
             ]}
           >
@@ -268,9 +300,7 @@ export default function EstadoSolicitudScreen() {
                 { color: colores.textoBoton },
               ]}
             >
-              {esAprobado
-                ? "Empezar a conducir"
-                : "Actualizar estado"}
+              {esAprobado ? "Abriendo tu cuenta..." : "Actualizar estado"}
             </Text>
 
             <Ionicons
@@ -284,6 +314,14 @@ export default function EstadoSolicitudScreen() {
             />
           </Pressable>
 
+          {(estado === "pendiente" || estado === "rechazado") && (
+            <Pressable accessibilityRole="button" style={styles.botonSecundario}
+              onPress={() => router.push("/(auth)/documentos-solicitud")}>
+              <Text style={[styles.textoSecundario, { color: colores.primario }]}>
+                Ver o actualizar mis documentos
+              </Text>
+            </Pressable>
+          )}
           <Pressable
             onPress={() => void cerrarSesion()}
             style={styles.botonSecundario}
@@ -302,101 +340,3 @@ export default function EstadoSolicitudScreen() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  pantalla: {
-    flex: 1,
-  },
-  scroll: {
-    flexGrow: 1,
-    paddingHorizontal: 26,
-    paddingTop: 22,
-    paddingBottom: 30,
-  },
-  marca: {
-    fontSize: 15,
-    fontWeight: "800",
-    letterSpacing: 2.5,
-  },
-  contenido: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingVertical: 50,
-  },
-  centro: {
-    alignItems: "center",
-    gap: 18,
-  },
-  iconoContenedor: {
-    width: 76,
-    height: 76,
-    borderRadius: 24,
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 28,
-  },
-  titulo: {
-    fontSize: 27,
-    lineHeight: 34,
-    fontWeight: "800",
-    letterSpacing: -0.7,
-    textAlign: "center",
-    marginBottom: 14,
-  },
-  descripcion: {
-    fontSize: 15,
-    lineHeight: 24,
-    textAlign: "center",
-    maxWidth: 330,
-  },
-  tarjeta: {
-    width: "100%",
-    borderWidth: 1,
-    borderRadius: 18,
-    paddingHorizontal: 20,
-    paddingVertical: 20,
-    marginTop: 36,
-  },
-  etiqueta: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-  },
-  filaEstado: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginTop: 12,
-  },
-  valorEstado: {
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  acciones: {
-    gap: 10,
-  },
-  botonPrincipal: {
-    minHeight: 56,
-    borderRadius: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    paddingHorizontal: 18,
-  },
-  textoPrincipal: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-  botonSecundario: {
-    minHeight: 48,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  textoSecundario: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-});
-

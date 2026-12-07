@@ -11,21 +11,12 @@ import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
 import NetInfo from "@react-native-community/netinfo";
-import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, onlineManager, QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/shared/api/queryClient";
 import { AppState, Platform, StatusBar } from "react-native";
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5,
-      retry: 2,
-    },
-    mutations: {
-      // Registro, cuentas y documentos no se reintentan solos: podrían duplicarse.
-      retry: 0,
-    },
-  },
-});
+import "@/features/notificaciones/services/configuracionNotificaciones";
+import { useSincronizarTokenPush } from "@/features/notificaciones/hooks/useSincronizarTokenPush";
+import { useNotificacionesPush } from "@/features/notificaciones/hooks/useNotificacionesPush";
 
 onlineManager.setEventListener((setOnline) =>
   NetInfo.addEventListener((estado) => {
@@ -35,16 +26,24 @@ onlineManager.setEventListener((setOnline) =>
 
 SplashScreen.preventAutoHideAsync();
 
+function NotificacionesGlobales() {
+  useNotificacionesPush();
+  useSincronizarTokenPush();
+
+  return null;
+}
+
 export default function TabLayout() {
-  const { esOscuro, colores } = useAltokkeTheme();
-  const [fontsLoaded] = useFonts({
+  const { esOscuro } = useAltokkeTheme();
+  const [fontsLoaded, fontError] = useFonts({
     Outfit_400Regular,
     Outfit_500Medium,
     Outfit_700Bold,
   });
 
   useEffect(() => {
-    return useAuthStore.getState().init();
+    const detenerEscuchaAuth = useAuthStore.getState().init();
+    return () => detenerEscuchaAuth();
   }, []);
 
   useEffect(() => {
@@ -55,7 +54,7 @@ export default function TabLayout() {
     return () => suscripcion.remove();
   }, []);
 
-   // Al cerrar sesión o entrar con otra cuenta se borra la caché:
+  // Al cerrar sesión o entrar con otra cuenta se borra la caché:
   // así nunca se ven datos de la cuenta anterior.
   useEffect(() => {
     return useAuthStore.subscribe((estado, anterior) => {
@@ -65,7 +64,7 @@ export default function TabLayout() {
     });
   }, []);
 
-  if (!fontsLoaded) return null;
+  if (!fontsLoaded && !fontError) return null;
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -74,9 +73,10 @@ export default function TabLayout() {
            barStyle={esOscuro ? "light-content" : "dark-content"}
         />
         <AnimatedSplashOverlay />
+        {/* Listener global de notificaciones del conductor y eventos de viaje */}
+        <NotificacionesGlobales />
         <Slot />
       </ThemeProvider>
     </QueryClientProvider>
   );
 }
-

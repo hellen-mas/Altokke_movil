@@ -1,6 +1,5 @@
-// @ts-nocheck
-import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
+/// <reference path="../deno.d.ts" />
+import { createClient } from "@supabase/supabase-js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -62,7 +61,7 @@ Deno.serve(async (req) => {
 
     const token = authorization.slice(7);
 
-    // Verificar al usuario autenticado.
+    // Verificar al usuario autenticado
     const { data: autenticacion, error: errorAuth } =
       await admin.auth.getUser(token);
 
@@ -75,7 +74,7 @@ Deno.serve(async (req) => {
 
     const usuarioId = autenticacion.user.id;
 
-    // Consultar el estado de la cuenta.
+    // Consultar el estado de la cuenta
     const { data: usuario, error: errorUsuario } =
       await admin
         .from("usuarios")
@@ -87,7 +86,7 @@ Deno.serve(async (req) => {
       throw new Error("No se encontró tu cuenta.");
     }
 
-    // Primero realizar la eliminación lógica.
+    // Primero realizar la eliminación lógica con RPC
     if (usuario.estado_cuenta === "activo") {
       const { error } = await cliente.rpc(
         "eliminar_mi_cuenta"
@@ -102,20 +101,57 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Liberar el correo sin borrar la identidad histórica.
+    // Anonimizar información personal en public.usuarios (mantener email sintético único para no bloquear re-registros).
     const correoInterno =
       `eliminado-${usuarioId.replace(/-/g, "")}@example.invalid`;
 
+    const { error: errorPerfil } = await admin
+      .from("usuarios")
+      .update({
+        email: correoInterno,
+        nombre: "Usuario",
+        apellidos: "Eliminado",
+        telefono: `eliminado-${usuarioId}`,
+        dni: null,
+        fecha_nacimiento: null,
+        avatar_url: null,
+        foto_url: null,
+        expo_push_token: null,
+      })
+      .eq("id", usuarioId);
+
+    if (errorPerfil) {
+      console.error(
+        "Error anonimizando datos en public.usuarios:",
+        errorPerfil.message
+      );
+      throw new Error(
+        "No se pudieron anonimizar los datos del perfil."
+      );
+    }
+
+    // Retirar los tokens antes de cambiar el acceso en Auth para permitir reintentos.
+    const { error: errorTokens } = await admin
+      .from("push_tokens")
+      .delete()
+      .eq("usuario_id", usuarioId);
+    if (errorTokens) {
+      console.error("No se pudieron limpiar push_tokens:", errorTokens.message);
+      return respuestaJson({ error: "No se pudieron retirar los dispositivos. Reintenta la eliminación." }, 503);
+    }
+
+    // Liberar el correo en auth.users mediante admin.auth.admin.updateUserById()
     const { error: errorCorreo } =
       await admin.auth.admin.updateUserById(usuarioId, {
         email: correoInterno,
         email_confirm: true,
-        user_metadata: {},
+        user_metadata: { eliminado: true },
+        ban_duration: "876000h",
       });
 
     if (errorCorreo) {
       console.error(
-        "Error liberando el correo:",
+        "Error liberando el correo en auth.users:",
         errorCorreo.message
       );
 
@@ -124,20 +160,27 @@ Deno.serve(async (req) => {
       );
     }
 
+    // Revocar sesiones activas del usuario
+    try {
+      const { error: errorSesion } = await admin.auth.admin.signOut(token);
+      if (errorSesion) console.warn("No se confirmó la revocación de sesiones:", errorSesion.message);
+    } catch (errorSesion) {
+      const detalle = errorSesion instanceof Error ? errorSesion.message : String(errorSesion);
+      console.warn("Revocación directa de sesión no aplicada:", detalle);
+    }
+
     return respuestaJson({
       ok: true,
-      mensaje: "Cuenta procesada correctamente.",
+      mensaje: "Cuenta eliminada y datos anonimizados correctamente.",
     });
   } catch (error) {
-    console.error("Error eliminando cuenta:", error);
+    const mensaje =
+      error instanceof Error ? error.message : "Error inesperado al eliminar tu cuenta.";
+
+    console.error("Error en finalizar-eliminacion-cuenta:", mensaje);
 
     return respuestaJson(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Ocurrió un error inesperado.",
-      },
+      { error: mensaje },
       400
     );
   }

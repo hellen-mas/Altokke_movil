@@ -1,102 +1,82 @@
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import {
-    ScrollView,
-    StyleSheet,
-    View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
-import { OpcionCuenta } from "@/features/conductores/components/OpcionCuenta";
-import { TarjetaPerfilConductor } from "@/features/conductores/components/TarjetaPerfilConductor";
-import { paletaColores } from "@/shared/theme/paletaColores";
+import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
+import { AvatarPerfil } from "@/shared/components/ui/AvatarPerfil";
+import { FilaOpcionMenu } from "@/shared/components/ui/FilaOpcionMenu";
+import { formatearSoles } from "@/shared/utils/formato";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { AvisoPerfil } from "@/features/conductores/components/AvisoPerfil";
+import { BotonCerrarSesion, type GrupoOpcionesCuenta } from "@/shared/components/cuenta";
+
+const GRUPOS_CONDUCTOR: GrupoOpcionesCuenta[] = [
+  {
+    titulo: "Cuenta y seguridad",
+    opciones: [
+      { titulo: "Información personal", icono: "person-outline", ruta: "/conductor/cuenta/informacion-personal" },
+      { titulo: "Vehículo", icono: "car-outline", ruta: "/conductor/cuenta/vehiculo" },
+      { titulo: "Documentos", icono: "document-text-outline", ruta: "/conductor/cuenta/documentos" },
+      { titulo: "Seguridad", icono: "shield-checkmark-outline", ruta: "/conductor/cuenta/seguridad" },
+    ],
+  },
+  {
+    titulo: "Actividad y soporte",
+    opciones: [
+      { titulo: "Historial", icono: "time-outline", ruta: "/conductor/cuenta/historial" },
+      { titulo: "Configuración", icono: "settings-outline", ruta: "/conductor/cuenta/configuracion" },
+      { titulo: "Centro de ayuda", icono: "help-circle-outline", ruta: "/conductor/cuenta/centro-ayuda" },
+    ],
+  },
+];
 
 export default function CuentaConductor() {
-    const { perfil } = usePerfilConductor();
+  const { perfil, disponible } = usePerfilConductor();
 
-    return (
-        <View style={styles.container}>
-            <ScrollView
-                style={styles.container}
-                contentContainerStyle={styles.scrollContent}
-                showsVerticalScrollIndicator={false}
-                >
-                    {/* Cabecera */}
-                    <CabeceraConductor
-                        titulo="Mi cuenta"
-                        subtitulo="Gestiona tu información y preferencias"
-                        mostrarMarca
-                    >
-                        <TarjetaPerfilConductor
-                            nombre={perfil.nombre}
-                            calificacion={perfil.calificacion}
-                            viajes={perfil.viajes}
-                            estado={perfil.estado}
-                            foto={perfil.foto}
-                        />
-                    </CabeceraConductor>
+  const { c, estilos: styles } = useTemaConductor(crearEstilos);
 
-                    {/* Opciones de cuenta */}
-                    <View style={styles.opciones}>
-                        <OpcionCuenta
-                            icono="person"
-                            titulo="Información personal"
-                            descripcion="Tus datos, contacto y perfil"
-                            onPress={() => router.push("/cuenta/informacion-personal")}
-                        />
-                        <OpcionCuenta
-                            icono="car"
-                            titulo="Vehículo"
-                            descripcion="Información de tu mototaxi"
-                            onPress={() => router.push("/cuenta/vehiculo")}
-                        />
-                        <OpcionCuenta
-                            icono="document-text"
-                            titulo="Documentos"
-                            descripcion="Licencia, SOAT y otros documentos"
-                            onPress={() => router.push("/cuenta/documentos")}
-                        />
-                        <OpcionCuenta
-                            icono="time"
-                            titulo="Historial"
-                            descripcion="Tus viajes y actividades"
-                            onPress={() => router.push("/cuenta/historial")}
-                        />
-                        <OpcionCuenta
-                            icono="shield-checkmark"
-                            titulo="Seguridad"
-                            descripcion="Tu cuenta segura en todo momento"
-                            onPress={() => router.push("/cuenta/seguridad")}
-                        />
-                        <OpcionCuenta
-                            icono="settings"
-                            titulo="Configuración"
-                            descripcion="Preferencias de la app"
-                            onPress={() => router.push("/cuenta/configuracion")}
-                            ultimo
-                        />
-                    </View>
-            </ScrollView>
-        </View>
-    );
+  return (
+    <View style={styles.pantalla}>
+      <CabeceraConductor titulo="Mi cuenta" compacta />
+      <ScrollView contentContainerStyle={styles.contenido} showsVerticalScrollIndicator={false}>
+        <Pressable accessibilityRole="button" onPress={() => router.push("/conductor/cuenta/informacion-personal")} style={styles.perfil}>
+          <AvatarPerfil nombre={perfil.nombre} uri={perfil.foto} tamano={54} />
+          <View style={styles.descripcion}>
+            <Text style={styles.nombre} numberOfLines={2}>{perfil.nombre}</Text>
+            <Text style={styles.detalle}>
+              {disponible ? `${perfil.estado} · ${perfil.viajes ?? "—"} viajes` : "Datos no disponibles"}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
+        </Pressable>
+
+        <AvisoPerfil />
+
+        <FilaOpcionMenu icono="wallet-outline" titulo="Billetera" descripcion={perfil.saldoBilletera === null ? "Saldo no disponible" : formatearSoles(perfil.saldoBilletera)}
+          onPress={() => router.push("/conductor/billetera")} ultimo />
+
+        {GRUPOS_CONDUCTOR.map((grupo) => (
+          <View key={grupo.titulo} style={styles.grupo}>
+            <Text style={styles.tituloGrupo}>{grupo.titulo}</Text>
+            {grupo.opciones.map((opcion) => (
+              <FilaOpcionMenu key={opcion.titulo} icono={opcion.icono} titulo={opcion.titulo}
+                onPress={() => router.push(opcion.ruta)} ultimo />
+            ))}
+          </View>
+        ))}
+        <BotonCerrarSesion />
+      </ScrollView>
+    </View>
+  );
 }
 
-const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: paletaColores.fondoClaro,
-    },
-
-    scrollContent: {
-        paddingBottom: 30,
-    },
-
-    opciones: {
-        marginHorizontal: 20,
-        marginTop: 16,
-        borderWidth: 1,
-        borderColor: paletaColores.bordeClaro,
-        borderRadius: 18,
-        backgroundColor: paletaColores.superficieClara,
-        overflow: "hidden",
-    },
+const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
+  pantalla: { flex: 1, backgroundColor: c.fondo },
+  contenido: { paddingHorizontal: 18, paddingBottom: 32, gap: 16 },
+  perfil: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 16 },
+  descripcion: { flex: 1, gap: 3 },
+  nombre: { fontSize: 21, fontWeight: "700", color: c.texto },
+  detalle: { fontSize: 13, color: c.textoSec },
+  grupo: { paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borde },
+  tituloGrupo: { fontSize: 14, fontWeight: "700", color: c.texto, marginBottom: 4 },
 });

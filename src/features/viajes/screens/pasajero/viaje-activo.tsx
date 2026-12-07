@@ -1,36 +1,37 @@
-import { Ionicons } from "@expo/vector-icons";
-import { Redirect, router } from "expo-router";
 import { useState } from "react";
 import {
-  Pressable,
+  Alert,
   Share,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
-import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
-import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
+import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
-import { TarjetaConductor } from "@/features/viajes/components/TarjetaConductor";
-import BotonPrincipal from "@/shared/components/ui/BotonPrincipal";
+import { ContenidoViajeActivo } from "@/features/viajes/components/ContenidoViajeActivo";
+import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
+import { BotonSosEmergencia } from "@/features/viajes/components/BotonSosEmergencia";
+import { ModalChatInApp } from "@/features/viajes/components/ModalChatInApp";
+import { BotonPrincipal } from "@/shared/components/ui";
 import {
   CENTRO_BAGUA,
 } from "@/features/viajes/constants/pasajero";
+import { useResumenViajeActivo } from "@/features/viajes/hooks/use-resumen-viaje";
+import { useClaveViaje, useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
-import { viajeService } from "@/features/viajes/services/viajeService";
-import { useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useCancelarViaje } from "@/features/viajes/hooks/use-cancelar-viaje";
-import { useViajeEnVivo } from "@/features/viajes/hooks/use-viaje-en-vivo";
+import { usePuntoConLimite } from "@/features/viajes/hooks/use-punto-con-limite";
+import { useRutaReal } from "@/features/viajes/hooks/use-ruta-real";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import {
   formatearHora,
   formatearSoles,
-  interpolarRuta,
 } from "@/features/viajes/utils/viaje";
-import { escribirConductor, llamarConductor } from "@/features/viajes/utils/contacto";
+import { ModalCancelarViaje } from "../../components/ModalCancelarViaje";
 
 // Estados reales del viaje, en el orden en que avanza la barra de progreso
 const ESTADOS_PROGRESO = [
@@ -40,6 +41,9 @@ const ESTADOS_PROGRESO = [
   "en_viaje",
   "finalizado",
 ];
+
+// Etapas en las que el conductor todavía va hacia el punto de recojo del pasajero
+const ETAPAS_HACIA_RECOJO = ["aceptado", "en_camino_origen", "esperando_pasajero"];
 
 const ETAPAS = ["Aceptado", "En camino", "Te espera", "En viaje", "Llegaste"];
 
@@ -51,66 +55,83 @@ const SUBTITULOS_ETAPA = [
   "Llegaste a tu destino",
 ];
 
-// Posición aproximada del mototaxi sobre la ruta mientras no haya ubicación real
-const AVANCE_POR_ETAPA = [0, 0, 0, 0.5, 1];
-
 // Cada cuánto se pregunta la ubicación del conductor mientras dura el viaje
 const REFRESCO_UBICACION_MS = 5000;
 
 export default function PantallaViajeActivo() {
+  return <SeguimientoActivo key={useClaveViaje()} />;
+}
+
+function SeguimientoActivo() {
   const { colores } = useAltokkeTheme();
-  const viajeActivoId = useViajeStore((s) => s.viajeActivoId);
-  const resumen = useResumenViaje();
+  // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
+  const [margenMapa, setMargenMapa] = useState(0);
+  // Parte de la lista escondida bajo la pantalla según la posición del panel.
+  const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
+  const { userId } = useAuth();
+  const { viajeActivo: viaje, viajeActivoId, recuperacion, versionCuenta } = useViaje();
+  const { conectado, conexionViaje, abrirViaje } = useSeguimientoViaje();
+  const resumen = useResumenViajeActivo(viaje);
   const [horaSalida] = useState(() => new Date());
+  const [asignacionChat, setAsignacionChat] = useState<string | null>(null);
 
-  const { viaje, conectado } = useViajeEnVivo(viajeActivoId);
-  const conductor = useConductorViaje(
-    viajeActivoId,
-    viaje?.conductor_id,
-    REFRESCO_UBICACION_MS
+  const consultaConductor = useConductorViaje(
+    viaje, viaje?.estado === "finalizado" ? undefined : REFRESCO_UBICACION_MS,
   );
+  const { conductor, asignacion } = consultaConductor;
 
-  const estadoViaje = viaje?.estado ?? "aceptado";
-  const etapa = Math.max(0, ESTADOS_PROGRESO.indexOf(estadoViaje));
+  const estadoViaje = viaje?.estado ?? undefined;
+  const etapa = estadoViaje ? ESTADOS_PROGRESO.indexOf(estadoViaje) : -1;
   const terminado = estadoViaje === "finalizado";
 
-  const { solicitarCancelacion, cancelando, esCancelable } =
-    useCancelarViaje(estadoViaje);
+  const {
+    solicitarCancelacion,
+    cancelando,
+    esCancelable,
+    modalVisible,
+    cerrarModal,
+    confirmarCancelacion,
+  } = useCancelarViaje();
 
-  // Si se entra sin haber armado un viaje, se vuelve a pedir el destino
-  if (!resumen) {
-    return <Redirect href="/destino" />;
-  }
-
-  const { origen, origenLugar, destino, tarifa, minutos, ruta } = resumen;
-
-  // Si el conductor envía su ubicación se usa esa; si no, una posición aproximada sobre la ruta
+  // Posición real del conductor (si la está enviando).
   const ubicacionReal =
     conductor?.lat != null && conductor?.lng != null
       ? { latitude: conductor.lat, longitude: conductor.lng }
       : null;
-  const posicionMoto =
-    ubicacionReal ?? interpolarRuta(ruta, AVANCE_POR_ETAPA[etapa]);
 
-  const horaLlegada = new Date(horaSalida.getTime() + minutos * 60000);
+  // Tramo restante (P-06): del conductor al punto de recojo mientras va a buscar al
+  // pasajero, y del conductor al destino durante el viaje. La posición se limita
+  // (50 m y 15 s) para no consultar OSRM con cada actualización del GPS.
+  const anclaConductor = usePuntoConLimite(terminado ? null : ubicacionReal, asignacion);
+  const yendoAlRecojo = estadoViaje !== undefined && ETAPAS_HACIA_RECOJO.includes(estadoViaje);
+  const objetivoConductor = yendoAlRecojo
+    ? resumen?.origen
+    : resumen?.destino.coordenadas;
+  const { ruta: rutaRestante } = useRutaReal(
+    anclaConductor,
+    terminado ? null : objetivoConductor
+  );
+
+  if (!resumen || etapa < 0) return <EstadoRecuperacionViaje />;
+
+  const { origen, origenLugar, destino, minutos, ruta, tarifa, tarifaAcordada } = resumen;
+
+  // Con posición real se dibuja solo lo que falta recorrer; si no, la ruta completa.
+  const rutaMapa =
+    anclaConductor && !terminado && rutaRestante.length >= 2 ? rutaRestante : ruta;
+
+  const posicionMoto =
+    conectado && ubicacionReal ? ubicacionReal : null;
+
+  const horaLlegada = minutos === null ? null : new Date(horaSalida.getTime() + minutos * 60000);
 
   const compartirViaje = () => {
     Share.share({
-      message: `Sigue mi viaje en Altokke: voy de ${origenLugar.nombre} a ${destino.nombre}. Llegada estimada: ${formatearHora(horaLlegada)}.`,
+      message: `Sigue mi viaje en Altokke: voy de ${origenLugar.nombre} a ${destino.nombre}.` +
+        (horaLlegada ? ` Llegada estimada: ${formatearHora(horaLlegada)}.` : ""),
     }).catch((err) => {
       console.warn("Aviso al compartir viaje:", err);
     });
-  };
-
-  const calificarViaje = () => {
-    if (viajeActivoId) {
-      viajeService
-        .finalizarViaje(viajeActivoId, tarifa)
-        .catch((err) => {
-          console.warn("Aviso al finalizar viaje:", err);
-        });
-    }
-    router.replace("/calificacion");
   };
 
   return (
@@ -176,289 +197,93 @@ export default function PantallaViajeActivo() {
           centro={CENTRO_BAGUA}
           origen={origen}
           destino={destino.coordenadas}
-          ruta={ruta}
-          conductores={[posicionMoto]}
-          margenInferior={0}
+          ruta={rutaMapa}
+          conductores={posicionMoto ? [posicionMoto] : []}
+          margenInferior={margenMapa}
           style={styles.mapaCompleto}
         />
 
+        {/* Botón de Pánico y Auxilio SOS */}
+        <View style={styles.contenedorSos}>
+          <BotonSosEmergencia
+            viajeId={viajeActivoId ?? undefined}
+          />
+        </View>
+
         <PanelDeslizableViaje
-          posiciones={["30%", "65%", "90%"]}
-          posicionInicial={1}
+          alCambiarAlturaPanel={setMargenMapa}
+          alCambiarEspacioOculto={setEspacioOculto}
           footer={
             terminado ? (
               <View style={styles.pieFijo}>
                 <BotonPrincipal
                   titulo="Calificar viaje"
-                  onPress={calificarViaje}
+                  onPress={abrirViaje}
+                  disabled={recuperacion !== "existente"}
                 />
               </View>
             ) : undefined
           }
         >
-
-          <BottomSheetScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.contenido}
-          >
-            {!conectado && (
-              <View
-                style={[
-                  styles.avisoSinConexion,
-                  { backgroundColor: colores.errorFondo },
-                ]}
-              >
-                <Ionicons
-                  name="cloud-offline-outline"
-                  size={18}
-                  color={colores.error}
-                />
-                <Text
-                  style={[styles.avisoSinConexionTexto, { color: colores.error }]}
-                >
-                  Sin conexión. Reintentando...
-                </Text>
-              </View>
-            )}
-
-            {terminado && (
-              <View
-                style={[
-                  styles.avisoLlegada,
-                  { backgroundColor: colores.exitoFondo },
-                ]}
-              >
-                <Ionicons
-                  name="flag"
-                  size={20}
-                  color={colores.exitoTexto}
-                />
-                <Text style={[styles.avisoTexto, { color: colores.texto }]}>
-                  ¡Llegaste a tu destino!
-                </Text>
-              </View>
-            )}
-
-            {!ubicacionReal && !terminado && (
-              <View style={styles.avisoAproximado}>
-                <Ionicons
-                  name="information-circle-outline"
-                  size={16}
-                  color={colores.secundario}
-                />
-                <Text
-                  style={[styles.avisoAproximadoTexto, { color: colores.secundario }]}
-                >
-                  Ubicación aproximada del conductor
-                </Text>
-              </View>
-            )}
-
-            <Text style={[styles.seccion, { color: colores.texto }]}>
-              Tu conductor
-            </Text>
-            <TarjetaConductor conductor={conductor} />
-
-            <View style={styles.acciones}>
-              <Pressable
-                onPress={() => llamarConductor(conductor?.telefono)}
-                style={({ pressed }) => [
-                  styles.accion,
-                  { backgroundColor: colores.exitoFondo },
-                  pressed && { opacity: 0.8 },
-                ]}
-              >
-                <Ionicons name="call" size={18} color={colores.exitoTexto} />
-                <Text
-                  style={[styles.accionTexto, { color: colores.exitoTexto }]}
-                >
-                  Llamar
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => escribirConductor(conductor?.telefono)}
-                style={({ pressed }) => [
-                  styles.accion,
-                  { backgroundColor: colores.exitoFondo },
-                  pressed && { opacity: 0.8 },
-                ]}
-              >
-                <Ionicons
-                  name="chatbubble-ellipses"
-                  size={18}
-                  color={colores.exitoTexto}
-                />
-                <Text
-                  style={[styles.accionTexto, { color: colores.exitoTexto }]}
-                >
-                  Mensaje
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={compartirViaje}
-                style={({ pressed }) => [
-                  styles.accion,
-                  { backgroundColor: colores.exitoFondo },
-                  pressed && { opacity: 0.8 },
-                ]}
-              >
-                <Ionicons
-                  name="share-social"
-                  size={18}
-                  color={colores.exitoTexto}
-                />
-                <Text
-                  style={[styles.accionTexto, { color: colores.exitoTexto }]}
-                >
-                  Compartir
-                </Text>
-              </Pressable>
-            </View>
-
-            {/* Recorrido */}
-            <View
-              style={[
-                styles.tarjetaRecorrido,
-                { backgroundColor: colores.campo },
-              ]}
-            >
-              <View style={styles.filaLugar}>
-                <Ionicons
-                  name="radio-button-on"
-                  size={20}
-                  color={colores.exitoTexto}
-                />
-                <View style={styles.lugarTextos}>
-                  <Text style={[styles.etiqueta, { color: colores.secundario }]}>
-                    Origen
-                  </Text>
-                  <Text
-                    style={[styles.lugarNombre, { color: colores.texto }]}
-                    numberOfLines={1}
-                  >
-                    {origenLugar.nombre}
-                  </Text>
-                </View>
-                <Text style={[styles.hora, { color: colores.texto }]}>
-                  {formatearHora(horaSalida)}
-                </Text>
-              </View>
-
-              <View
-                style={[styles.separador, { backgroundColor: colores.linea }]}
-              />
-
-              <View style={styles.filaLugar}>
-                <Ionicons
-                  name="location-sharp"
-                  size={20}
-                  color={colores.error}
-                />
-                <View style={styles.lugarTextos}>
-                  <Text style={[styles.etiqueta, { color: colores.secundario }]}>
-                    Destino
-                  </Text>
-                  <Text
-                    style={[styles.lugarNombre, { color: colores.texto }]}
-                    numberOfLines={1}
-                  >
-                    {destino.nombre}
-                  </Text>
-                </View>
-                <View style={styles.llegada}>
-                  <Text style={[styles.etiqueta, { color: colores.secundario }]}>
-                    Llegada estimada
-                  </Text>
-                  <Text style={[styles.hora, { color: colores.texto }]}>
-                    {formatearHora(horaLlegada)}
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            {/* Tarifa y seguridad */}
-            <View
-              style={[
-                styles.tarifa,
-                { backgroundColor: colores.exitoFondo },
-              ]}
-            >
-              <View style={styles.tarifaMonto}>
-                <Ionicons
-                  name="ticket-outline"
-                  size={24}
-                  color={colores.exitoTexto}
-                />
-                <View>
-                  <Text style={[styles.etiqueta, { color: colores.secundario }]}>
-                    Tarifa estimada
-                  </Text>
-                  <Text style={[styles.tarifaValor, { color: colores.texto }]}>
-                    {formatearSoles(tarifa)}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.seguridad}>
-                <Ionicons
-                  name="shield-checkmark"
-                  size={22}
-                  color={colores.exitoTexto}
-                />
-                <View style={styles.seguridadTextos}>
-                  <Text
-                    style={[
-                      styles.seguridadTitulo,
-                      { color: colores.texto },
-                    ]}
-                  >
-                    Tu seguridad es primero
-                  </Text>
-                  <Text style={[styles.etiqueta, { color: colores.secundario }]}>
-                    ¿Necesitas ayuda?
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            {esCancelable && (
-              <Pressable
-                onPress={solicitarCancelacion}
-                disabled={cancelando}
-                style={({ pressed }) => [
-                  styles.botonCancelar,
-                  { borderColor: colores.error },
-                  (pressed || cancelando) && { backgroundColor: colores.errorFondo },
-                  cancelando && { opacity: 0.6 },
-                ]}
-              >
-                <Ionicons name="close-circle-outline" size={20} color={colores.error} />
-                <Text style={[styles.botonCancelarTexto, { color: colores.error }]}>
-                  {cancelando ? "Cancelando viaje..." : "Cancelar viaje"}
-                </Text>
-              </Pressable>
-            )}
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.reportar,
-                { backgroundColor: colores.errorFondo },
-                pressed && { opacity: 0.8 },
-              ]}
-            >
-              <Ionicons name="warning-outline" size={20} color={colores.error} />
-              <Text style={[styles.reportarTexto, { color: colores.error }]}>
-                Reportar un problema
-              </Text>
-              <Ionicons
-                name="chevron-forward"
-                size={18}
-                color={colores.error}
-              />
-            </Pressable>
-          </BottomSheetScrollView>
+          <ContenidoViajeActivo
+            espacioFinal={ALTO_PIE_PANEL + espacioOculto}
+            conexionViaje={conexionViaje}
+            onConsultarViaje={() => {
+              if (viajeActivoId) void useViajeStore.getState().conciliarViajeActivo(viajeActivoId, versionCuenta);
+            }}
+            terminado={terminado}
+            ubicacionReal={Boolean(ubicacionReal)}
+            consultaConductor={consultaConductor}
+            origenLugar={origenLugar}
+            destino={destino}
+            horaSalida={horaSalida}
+            horaLlegada={horaLlegada}
+            tarifa={tarifa}
+            tarifaAcordada={tarifaAcordada}
+            esCancelable={esCancelable}
+            cancelando={cancelando}
+            colores={colores}
+            onLlamarConductor={() => {
+              Alert.alert(
+                "Comunicación segura",
+                "Por tu seguridad y privacidad (Ley 29733), comunícate con tu conductor a través del chat de la app.",
+                [
+                  { text: "Abrir chat", onPress: () => setAsignacionChat(asignacion) },
+                  { text: "Cancelar", style: "cancel" },
+                ]
+              );
+            }}
+            onEscribirConductor={() => setAsignacionChat(asignacion)}
+            onCompartirViaje={compartirViaje}
+            onSolicitarCancelacion={solicitarCancelacion}
+            formatearHora={formatearHora}
+            formatearSoles={formatearSoles}
+          />
         </PanelDeslizableViaje>
       </View>
+
+      {/* MODAL DE CHAT IN-APP SEGURO */}
+      <ModalChatInApp
+        visible={asignacion !== null && asignacion === asignacionChat}
+        onCerrar={() => setAsignacionChat(null)}
+        viajeId={viajeActivoId}
+        usuarioActualId={userId}
+        rolUsuario="pasajero"
+        fotoParticipante={conductor?.foto}
+      />
+
+      {/* MODAL DE CANCELACIÓN */}
+      <ModalCancelarViaje
+        visible={modalVisible && (esCancelable || cancelando)}
+        rol="pasajero"
+        advertenciaLlegada={
+          estadoViaje === "esperando_pasajero"
+        }
+        onConfirmar={confirmarCancelacion}
+        onCerrar={cerrarModal}
+        cargando={cancelando}
+      />
+      
     </GestureHandlerRootView>
   );
 }
@@ -473,6 +298,13 @@ const styles = StyleSheet.create({
   zonaMapa: {
     flex: 1,
     position: "relative",
+  },
+
+  contenedorSos: {
+    position: "absolute",
+    top: 14,
+    right: 14,
+    zIndex: 10,
   },
 
   mapaCompleto: {
@@ -559,185 +391,5 @@ const styles = StyleSheet.create({
   tiempoEtiqueta: {
     fontSize: 9,
     color: "#52675A",
-  },
-
-  contenido: {
-    paddingHorizontal: 16,
-    paddingBottom: 24,
-  },
-
-  avisoLlegada: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    padding: 12,
-    borderRadius: 14,
-  },
-
-  avisoTexto: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-
-  seccion: {
-    marginBottom: 8,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-
-  acciones: {
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 10,
-  },
-
-  accion: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    height: 44,
-    borderRadius: 12,
-  },
-
-  accionTexto: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-
-  tarjetaRecorrido: {
-    marginTop: 12,
-    padding: 12,
-    borderRadius: 14,
-  },
-
-  filaLugar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-
-  lugarTextos: {
-    flex: 1,
-  },
-
-  etiqueta: {
-    fontSize: 11,
-  },
-
-  lugarNombre: {
-    fontSize: 14,
-    fontWeight: "700",
-  },
-
-  hora: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-
-  llegada: {
-    alignItems: "flex-end",
-  },
-
-  separador: {
-    height: 1,
-    marginVertical: 8,
-    marginLeft: 30,
-  },
-
-  tarifa: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    marginTop: 12,
-    padding: 12,
-    borderRadius: 14,
-  },
-
-  tarifaMonto: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-
-  tarifaValor: {
-    fontSize: 20,
-    fontWeight: "800",
-  },
-
-  seguridad: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 8,
-  },
-
-  seguridadTextos: {
-    flexShrink: 1,
-  },
-
-  seguridadTitulo: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-
-  reportar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginTop: 12,
-    paddingHorizontal: 14,
-    height: 48,
-    borderRadius: 14,
-  },
-
-  reportarTexto: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-
-  botonCancelar: {
-    borderWidth: 1.5,
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 12,
-  },
-
-  botonCancelarTexto: {
-    fontSize: 16,
-    fontWeight: "700",
-  },
-
-  avisoAproximado: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 12,
-  },
-
-  avisoAproximadoTexto: {
-    fontSize: 12,
-  },
-
-  avisoSinConexion: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    padding: 10,
-    marginBottom: 8,
-    borderRadius: 12,
-  },
-
-  avisoSinConexionTexto: {
-    fontSize: 13,
-    fontWeight: "700",
   },
 });

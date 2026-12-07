@@ -1,48 +1,53 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Redirect, router } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, Pressable, Text, View } from "react-native";
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
-import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { PulsoBusqueda } from "@/features/viajes/components/PulsoBusqueda";
-import { TarjetaConductor } from "@/features/viajes/components/TarjetaConductor";
-import BotonPrincipal from "@/shared/components/ui/BotonPrincipal";
-import {
-  CENTRO_BAGUA,
-  CONDUCTORES_CERCANOS,
-} from "@/features/viajes/constants/pasajero";
-import { useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
+import { DatosConductorPasajero } from "@/features/viajes/components/DatosConductorPasajero";
+import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
+import { SeccionOfertasYResumen } from "@/features/viajes/components/SeccionOfertasYResumen";
+import { BotonPrincipal } from "@/shared/components/ui";
+import { CENTRO_BAGUA } from "@/features/viajes/constants/pasajero";
+import { useResumenViajeActivo } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useCancelarViaje } from "@/features/viajes/hooks/use-cancelar-viaje";
-import { useViaje } from "@/features/viajes/context/ViajeContext";
-import { useViajeEnVivo } from "@/features/viajes/hooks/use-viaje-en-vivo";
+import { useClaveViaje, useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
+import { useOfertasViaje } from "@/features/viajes/hooks/use-ofertas-viaje";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import { formatearSoles, NOMBRE_METODO_PAGO } from "@/features/viajes/utils/viaje";
-import { escribirConductor, llamarConductor } from "@/features/viajes/utils/contacto";
+import { escribirConductor } from "@/features/viajes/utils/contacto";
+import { ModalCancelarViaje } from "../../components/ModalCancelarViaje";
+import { styles } from "./buscando-conductor.styles";
 
 // Si nadie acepta en este tiempo, se avisa que no hay conductores disponibles
 const TIEMPO_MAXIMO_BUSQUEDA = 2 * 60 * 1000;
 
 export default function PantallaBuscandoConductor() {
-  const { colores } = useAltokkeTheme();
-  const resumen = useResumenViaje();
-  const { solicitarCancelacion, cancelando } = useCancelarViaje("buscando");
+  return <BusquedaViaje key={useClaveViaje()} />;
+}
 
-  const { viajeActivoId } = useViaje();
-  const { viaje } = useViajeEnVivo(viajeActivoId);
-  const conductorEncontrado = Boolean(viaje?.conductor_id);
-  const conductor = useConductorViaje(viajeActivoId, viaje?.conductor_id);
+function BusquedaViaje() {
+  const { colores } = useAltokkeTheme();
+  // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
+  const [margenMapa, setMargenMapa] = useState(0);
+  // Parte de la lista escondida bajo la pantalla según la posición del panel.
+  const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
+  const { solicitarCancelacion, cancelando, esCancelable, modalVisible, cerrarModal, confirmarCancelacion } = useCancelarViaje();
+
+  const { viajeActivo: viaje, viajeActivoId, versionCuenta } = useViaje();
+  const { abrirViaje, conexionViaje } = useSeguimientoViaje();
+  const resumen = useResumenViajeActivo(viaje);
+  const conductorEncontrado = Boolean(viaje?.conductor_id && viaje.estado !== "buscando");
+  const consultaConductor = useConductorViaje(viaje);
+  const { conductor } = consultaConductor;
 
   const [sinConductor, setSinConductor] = useState(false);
   const [intento, setIntento] = useState(0);
+  const ofertas = useOfertasViaje(viaje?.estado === "buscando" ? viajeActivoId : null, versionCuenta);
 
   useEffect(() => {
     if (conductorEncontrado) return;
@@ -52,10 +57,7 @@ export default function PantallaBuscandoConductor() {
 
   const mostrarSinConductor = sinConductor && !conductorEncontrado;
 
-  // Si se entra sin haber armado un viaje, se vuelve a pedir el destino
-  if (!resumen) {
-    return <Redirect href="/destino" />;
-  }
+  if (!resumen || !viaje?.estado || viaje.estado === "finalizado") return <EstadoRecuperacionViaje />;
 
   const {
     origen,
@@ -63,13 +65,10 @@ export default function PantallaBuscandoConductor() {
     destino,
     servicio,
     metodoPago,
-    tarifa,
     ruta,
+    tarifa,
+    tarifaAcordada,
   } = resumen;
-
-  const verMiViaje = () => {
-    router.replace("/viaje-activo");
-  };
 
   const seguirBuscando = () => {
     setSinConductor(false);
@@ -99,15 +98,17 @@ export default function PantallaBuscandoConductor() {
           destino={destino.coordenadas}
           ruta={ruta}
           conductores={
-            conductorEncontrado ? [CONDUCTORES_CERCANOS[0]] : CONDUCTORES_CERCANOS
+            conductorEncontrado && conductor?.lat != null && conductor?.lng != null
+              ? [{ latitude: conductor.lat, longitude: conductor.lng }]
+              : []
           }
-          margenInferior={0}
+          margenInferior={margenMapa}
           style={styles.mapaCompleto}
         />
 
         <PanelDeslizableViaje
-          posiciones={["28%", "60%", "90%"]}
-          posicionInicial={1}
+          alCambiarAlturaPanel={setMargenMapa}
+          alCambiarEspacioOculto={setEspacioOculto}
           footer={
             <View
               style={[
@@ -120,12 +121,12 @@ export default function PantallaBuscandoConductor() {
                   titulo="Ver mi viaje"
                   mostrarIcono
                   icono="arrow-forward"
-                  onPress={verMiViaje}
+                  onPress={abrirViaje}
                 />
               ) : (
                 <Pressable
                   onPress={solicitarCancelacion}
-                  disabled={cancelando}
+                  disabled={cancelando || !esCancelable || ofertas.accionesBloqueadas}
                   style={({ pressed }) => [
                     styles.botonCancelar,
                     {
@@ -156,7 +157,7 @@ export default function PantallaBuscandoConductor() {
 
           <BottomSheetScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.contenido}
+            contentContainerStyle={[styles.contenido, { paddingBottom: ALTO_PIE_PANEL + espacioOculto }]}
           >
             {conductorEncontrado ? (
               <>
@@ -183,11 +184,17 @@ export default function PantallaBuscandoConductor() {
                 <Text style={[styles.seccion, { color: colores.texto }]}>
                   Tu conductor
                 </Text>
-                <TarjetaConductor conductor={conductor} />
+                <DatosConductorPasajero consulta={consultaConductor} />
 
                 <View style={styles.acciones}>
                   <Pressable
-                    onPress={() => llamarConductor(conductor?.telefono)}
+                    onPress={() => {
+                      Alert.alert(
+                        "Comunicación segura",
+                        "Por tu seguridad y privacidad (Ley 29733), comunícate con tu conductor a través del chat de la app.",
+                        [{ text: "Entendido" }]
+                      );
+                    }}
                     style={({ pressed }) => [
                       styles.accion,
                       { backgroundColor: colores.exitoFondo },
@@ -202,7 +209,7 @@ export default function PantallaBuscandoConductor() {
                     </Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => escribirConductor(conductor?.telefono)}
+                    onPress={() => escribirConductor(conductor?.telefono ?? undefined)}
                     style={({ pressed }) => [
                       styles.accion,
                       { backgroundColor: colores.exitoFondo },
@@ -244,10 +251,10 @@ export default function PantallaBuscandoConductor() {
                 <Text
                   style={[
                     styles.buscandoDetalle,
-                    { color: colores.secundario },
+                    { color: colores.secundario, fontVariant: ["tabular-nums"] },
                   ]}
                 >
-                  Nadie aceptó tu viaje todavía. Puedes seguir esperando o cancelar.
+                  Puedes seguir esperando o cancelar la búsqueda.
                 </Text>
                 <View style={styles.botonSeguir}>
                   <BotonPrincipal titulo="Seguir buscando" onPress={seguirBuscando} />
@@ -266,274 +273,64 @@ export default function PantallaBuscandoConductor() {
               >
                 <PulsoBusqueda />
                 <Text style={[styles.buscandoTitulo, { color: colores.texto }]}>
-                  Buscando el mototaxi más cercano
+                  Buscando un conductor
                 </Text>
                 <Text
                   style={[
                     styles.buscandoDetalle,
-                    { color: colores.secundario },
+                    { color: colores.secundario, fontVariant: ["tabular-nums"] },
                   ]}
                 >
-                  Esto puede tardar unos segundos. No cierres la aplicación.
+                  Te avisaremos cuando un conductor acepte.
                 </Text>
               </View>
             )}
 
-            {/* Resumen del viaje */}
-            <Text style={[styles.seccion, { color: colores.texto }]}>
-              Resumen del viaje
-            </Text>
-            <View
-              style={[
-                styles.tarjetaResumen,
-                {
-                  backgroundColor: colores.superficie,
-                  borderColor: colores.linea,
-                },
-              ]}
-            >
-              <View style={styles.filaLugar}>
-                <Ionicons
-                  name="radio-button-on"
-                  size={18}
-                  color={colores.exitoTexto}
-                />
-                <Text
-                  style={[styles.lugarTexto, { color: colores.texto }]}
-                  numberOfLines={1}
-                >
-                  {origenLugar.nombre}
-                </Text>
-              </View>
-
-              <View style={styles.filaLugar}>
-                <Ionicons
-                  name="location-sharp"
-                  size={18}
-                  color={colores.error}
-                />
-                <Text
-                  style={[styles.lugarTexto, { color: colores.texto }]}
-                  numberOfLines={1}
-                >
-                  {destino.nombre}
-                </Text>
-              </View>
-
-              <View
-                style={[styles.separador, { backgroundColor: colores.linea }]}
-              />
-
-              <View style={styles.datos}>
-                <View style={styles.dato}>
-                  <Text
-                    style={[styles.datoEtiqueta, { color: colores.secundario }]}
-                  >
-                    Servicio
-                  </Text>
-                  <Text
-                    style={[styles.datoValor, { color: colores.texto }]}
-                  >
-                    {servicio === "express" ? "Express" : "Normal"}
-                  </Text>
-                </View>
-                <View style={styles.dato}>
-                  <Text
-                    style={[styles.datoEtiqueta, { color: colores.secundario }]}
-                  >
-                    Pago
-                  </Text>
-                  <Text
-                    style={[styles.datoValor, { color: colores.texto }]}
-                  >
-                    {NOMBRE_METODO_PAGO[metodoPago]}
-                  </Text>
-                </View>
-                <View style={styles.dato}>
-                  <Text
-                    style={[styles.datoEtiqueta, { color: colores.secundario }]}
-                  >
-                    Tarifa
-                  </Text>
-                  <Text
-                    style={[styles.datoValor, { color: colores.texto }]}
-                  >
-                    {formatearSoles(tarifa)}
-                  </Text>
-                </View>
-              </View>
-            </View>
+            <EstadoRecuperacionViaje enContenido />
+            {conexionViaje === "interrumpido" && (
+              <Text accessibilityRole="button" style={{ color: colores.secundario }}
+                onPress={() => void useViajeStore.getState().conciliarViajeActivo(viaje.id, versionCuenta)}>
+                Mostramos el último estado del viaje. Consultar de nuevo
+              </Text>
+            )}
+            {ofertas.error ? (
+              <Text accessibilityRole="button" onPress={ofertas.reintentar} style={{ color: colores.error }}>
+                {ofertas.tieneDatosPrevios ? "No se pudieron actualizar las ofertas. Se conserva la última lista."
+                  : "No se pudieron consultar las ofertas."} Reintentar
+              </Text>
+            ) : ofertas.conexion === "interrumpida" ? (
+              <Text accessibilityRole="button" onPress={ofertas.reintentar} style={{ color: colores.secundario }}>
+                Las ofertas pueden tardar en actualizarse. Consultar de nuevo
+              </Text>
+            ) : ofertas.cargando ? (
+              <Text style={{ color: colores.secundario }}>Consultando ofertas…</Text>
+            ) : null}
+            <SeccionOfertasYResumen
+              ofertas={ofertas.ofertas}
+              conductorEncontrado={conductorEncontrado}
+              aceptandoOfertaId={ofertas.aceptandoOfertaId}
+              accionesBloqueadas={ofertas.accionesBloqueadas}
+              onIgnorarOferta={ofertas.ignorar}
+              onAceptarOferta={ofertas.aceptar}
+              origenNombre={origenLugar.nombre}
+              destinoNombre={destino.nombre}
+              servicio={servicio}
+              metodoPago={metodoPago}
+              tarifa={ofertas.confirmada?.tarifa_final ?? tarifa}
+              tarifaAcordada={Boolean(ofertas.confirmada) || tarifaAcordada}
+              colores={colores}
+            />
           </BottomSheetScrollView>
         </PanelDeslizableViaje>
       </View>
 
-      
+      <ModalCancelarViaje
+        visible={modalVisible && (esCancelable || cancelando)}
+        rol="pasajero"
+        onConfirmar={confirmarCancelacion}
+        onCerrar={cerrarModal}
+        cargando={cancelando}
+      />
     </GestureHandlerRootView>
   );
 }
-
-const styles = StyleSheet.create({
-  pantalla: {
-    flex: 1,
-  },
-
-  zonaMapa: {
-    flex: 1,
-    position: "relative",
-  },
-
-  mapaCompleto: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  },
-
-  pieFijo: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 8,
-  },
-
-  contenido: {
-    paddingHorizontal: 16,
-    paddingBottom: 24,
-  },
-
-  buscando: {
-    alignItems: "center",
-    paddingTop: 8,
-  },
-
-  tarjetaEstado: {
-    borderWidth: 1,
-    borderRadius: 22,
-    paddingHorizontal: 18,
-    paddingVertical: 22,
-    gap: 6,
-  },
-
-  buscandoTitulo: {
-    marginTop: 8,
-    fontSize: 19,
-    fontWeight: "800",
-    textAlign: "center",
-    letterSpacing: -0.3,
-  },
-
-  buscandoDetalle: {
-    marginTop: 4,
-    fontSize: 13,
-    lineHeight: 20,
-    textAlign: "center",
-  },
-
-  avisoEncontrado: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 16,
-    borderRadius: 18,
-    borderWidth: 1,
-  },
-
-  avisoTexto: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: "700",
-    lineHeight: 21,
-  },
-
-  seccion: {
-    marginTop: 22,
-    marginBottom: 12,
-    fontSize: 16,
-    fontWeight: "800",
-  },
-
-  acciones: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 14,
-  },
-
-  accion: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    height: 48,
-    borderRadius: 999,
-  },
-
-  accionTexto: {
-    fontSize: 14,
-    fontWeight: "700",
-  },
-
-  tarjetaResumen: {
-    gap: 12,
-    padding: 16,
-    borderRadius: 20,
-    borderWidth: 1,
-  },
-
-  filaLugar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: 28,
-  },
-
-  lugarTexto: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-
-  separador: {
-    height: 1,
-    marginVertical: 4,
-  },
-
-  datos: {
-    flexDirection: "row",
-    gap: 8,
-  },
-
-  dato: {
-    flex: 1,
-    gap: 5,
-  },
-
-  datoEtiqueta: {
-    fontSize: 11,
-  },
-
-  datoValor: {
-    fontSize: 14,
-    fontWeight: "800",
-  },
-
-  botonCancelar: {
-    height: 50,
-    marginTop: 22,
-    marginBottom: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-
-  botonCancelarTexto: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-
-  botonSeguir: {
-    alignSelf: "stretch",
-    marginTop: 16,
-  },
-});

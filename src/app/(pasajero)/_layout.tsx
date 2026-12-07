@@ -4,7 +4,7 @@ import { useSincronizarNotificaciones } from "@/features/notificaciones/hooks/us
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 
 export default function PasajeroLayout() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, userRole } = useAuth();
   
   useSincronizarNotificaciones();
 
@@ -14,6 +14,10 @@ export default function PasajeroLayout() {
   
   if (!isAuthenticated) {
     return <Redirect href="/(auth)/login" />;
+  }
+
+  if (userRole !== "pasajero") {
+    return <Redirect href="/" />;
   }
 
   return (

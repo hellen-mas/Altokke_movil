@@ -1,3 +1,4 @@
+// 1. edad - calcula mayoria de edad
 export function calcularEdad(fecha: Date | string): number {
   if (!fecha) return 0;
   const d = typeof fecha === "string" ? new Date(fecha.includes("T") ? fecha : `${fecha}T00:00:00`) : fecha;
@@ -8,13 +9,16 @@ export function calcularEdad(fecha: Date | string): number {
   return (m < 0 || (m === 0 && hoy.getDate() < d.getDate())) ? edad - 1 : edad;
 }
 
+// 2. dni - deja solo 8 numeros
 export const sanitizarDNI = (texto: string) => texto.replace(/\D/g, "").slice(0, 8);
+
+// 3. telefono - quita el +51 y deja 9 numeros
 export const sanitizarTelefono = (texto: string) => {
   const digitos = texto.replace(/\D/g, "");
-  //Si pegan el numero con el digito (+51), lo quitamos y nos quedamos con los 9 digitos del numero
   const sinPrefijo =
     digitos.length > 9 && digitos.startsWith("51") ? digitos.slice(2) : digitos;
   return sinPrefijo.slice(0, 9);
 };
+
 export const esDNIValido = (dni: string) => /^\d{8}$/.test(dni);
 export const esTelefonoValido = (tel: string) => /^9\d{8}$/.test(tel);

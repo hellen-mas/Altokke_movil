@@ -1,18 +1,21 @@
 import { calcularEdad } from "@/shared/utils/validaciones";
 import * as yup from "yup";
 
+// 1. yup_base - reglas de dni, celular, correo y clave
 export const reglaDni = yup
   .string()
   .trim()
   .required("El DNI es obligatorio")
   .matches(/^\d{8}$/, "El DNI debe tener 8 dígitos");
 
+// Teléfono: Exige 9 dígitos numéricos iniciando con 9 (estándar peruano)
 export const reglaTelefono = yup
   .string()
   .trim()
   .required("El teléfono es obligatorio")
   .matches(/^9\d{8}$/, "El teléfono debe tener 9 dígitos y empezar con 9");
 
+// Correo: Formato de correo electrónico válido
 export const reglaCorreo = yup
   .string()
   .trim()
@@ -20,6 +23,7 @@ export const reglaCorreo = yup
   .required("Ingresa tu correo electrónico")
   .matches(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Ingresa un correo electrónico válido");
 
+// Contraseña Segura: Mínimo 8 caracteres, mayúscula, minúscula, número y símbolo
 export const reglaPasswordSegura = yup
   .string()
   .required("Ingresa una contraseña")
@@ -29,6 +33,7 @@ export const reglaPasswordSegura = yup
   .matches(/[0-9]/, "Falta un número")
   .matches(/[^A-Za-z0-9]/, "Falta un símbolo");
 
+// Mayor de edad: Valida que la fecha de nacimiento indique al menos 18 años
 export const reglaMayorEdad = yup
   .string()
   .required("Selecciona tu fecha de nacimiento")

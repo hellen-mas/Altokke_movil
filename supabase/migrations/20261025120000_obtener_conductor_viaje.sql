@@ -41,7 +41,9 @@ GRANT EXECUTE ON FUNCTION public.obtener_conductor_viaje(uuid) TO authenticated;
 --Realtime
 DO $$
 BEGIN
-  IF NOT EXISTS (
+  IF EXISTS (
+    SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime'
+  ) AND NOT EXISTS (
     SELECT 1 FROM pg_publication_tables
     WHERE pubname = 'supabase_realtime'
       AND schemaname = 'public'

@@ -1,19 +1,27 @@
 
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
+import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
+import { ModalDivulgacionUbicacion } from "@/shared/components/ui/ModalDivulgacionUbicacion";
 import {
   Lugar,
+  CENTRO_BAGUA,
   LUGARES_BAGUA,
   ORIGEN_EJEMPLO,
 } from "@/features/viajes/constants/pasajero";
 import { useViaje } from "@/features/viajes/context/ViajeContext";
 import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import {
+  buscarLugares,
+  obtenerDireccionInversa,
+} from "@/features/viajes/services/geocodingService";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Keyboard,
   Pressable,
@@ -28,7 +36,10 @@ import BottomSheet, {
   BottomSheetTextInput,
 } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { useOrigenActual } from "../../hooks/use-origen-actual";
+import { distanciaKm } from "@/features/viajes/utils/viaje";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 
 function normalizar(texto: string) {
   return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -48,100 +59,25 @@ function filtrarLugares(busqueda: string, listaBase: Lugar[]) {
 
 export default function PantallaDestino() {
   const { colores } = useAltokkeTheme();
-  const { origen, setOrigen, destino, setDestino } = useViaje();
-  const origenInicialRef = useRef(origen.id);
+  // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
+  const [margenMapa, setMargenMapa] = useState(0);
+  // Parte de la lista escondida bajo la pantalla según la posición del panel.
+  const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
+  const { origen, setOrigen, destino, setDestino, recuperacion, versionCuenta } = useViaje();
   const { perfil } = usePerfilPasajero();
   const [busqueda, setBusqueda] = useState(destino?.nombre ?? "");
-  const [editandoOrigen, setEditandoOrigen] = useState(false);
+  const { editar } = useLocalSearchParams<{ editar?: string }>();
+  const [editandoOrigen, setEditandoOrigen] = useState(editar === "origen");
   const [busquedaOrigen, setBusquedaOrigen] = useState("");
+  const [lugaresRemotos, setLugaresRemotos] = useState<Lugar[]>([]);
+  const [buscandoRemoto, setBuscandoRemoto] = useState(false);
   const panelRef = useRef<BottomSheet>(null);
   const expandirPanel = () => {
-    panelRef.current?.snapToIndex(2);
+    panelRef.current?.snapToIndex(1);
   };
 
-  // Obtener la ubicación real del pasajero
-  useEffect(() => {
-    if (origenInicialRef.current !== ORIGEN_EJEMPLO.id) return;
-
-    let activo = true;
-
-    const obtenerUbicacion = async () => {
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== "granted" || !activo) return;
-
-        const ubicacion = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-
-        if (!activo) return;
-
-        const coordenadas = {
-          latitude: ubicacion.coords.latitude,
-          longitude: ubicacion.coords.longitude,
-        };
-
-        setOrigen((anterior) => 
-          anterior.id === ORIGEN_EJEMPLO.id
-            ? {
-                id: "ubicacion-actual",
-                nombre: "Ubicación actual",
-                detalle: "Obteniendo dirección...",
-                coordenadas,
-              }
-            : anterior
-        );
-
-        try {
-          const direcciones = await Location.reverseGeocodeAsync(coordenadas);
-          if (!activo) return;
-
-          const direccion = direcciones[0];
-
-          const calle = direccion?.street?.trim();
-          const numero = direccion?.streetNumber?.trim();
-          const ciudad = direccion?.city || direccion?.subregion || "Bagua";
-          const region = direccion?.region || "Amazonas";
-
-          const nombreDireccion = calle 
-            ? `${calle}${numero ? `${numero}` : ""}`
-            : direccion?.name || "Ubicación actual";
-
-          setOrigen((anterior) =>
-            anterior.id === "ubicacion-actual" &&
-            anterior.coordenadas.latitude === coordenadas.latitude &&
-            anterior.coordenadas.longitude === coordenadas.longitude
-              ? {
-                  ...anterior,
-                  nombre: nombreDireccion,
-                  detalle: `${ciudad}, ${region}`,
-                }
-              : anterior
-          );
-        } catch (error) {
-          console.warn("Error de geocodificación:", error);
-          if (!activo) return;
-
-          setOrigen((anterior) =>
-            anterior.id === "ubicacion-actual"
-              ? {
-                  ...anterior,
-                  detalle: "Coordenadas GPS obtenidas",
-                }
-              : anterior
-          );
-        }
-      } catch (error) {
-        console.warn("No se pudo obtener la ubicación GPS:", error);
-      }
-    };
-
-    void obtenerUbicacion();
-
-    return () => {
-      activo = false;
-    };
-  }, [setOrigen]);
+  const { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion } =
+    useOrigenActual();
 
   const listaLugares = useMemo(() => {
     const guardadas: Lugar[] = (
@@ -163,17 +99,71 @@ export default function PantallaDestino() {
         },
     }));
 
+    const mostrarLugaresBagua =
+      origen.id === ORIGEN_EJEMPLO.id ||
+      distanciaKm(origen.coordenadas, CENTRO_BAGUA) <= 35;
     const nombresExistentes = new Set(guardadas.map((g) => g.nombre.toLowerCase()));
-    const unicos = LUGARES_BAGUA.filter((l) => !nombresExistentes.has(l.nombre.toLowerCase()));
+    const unicos = (mostrarLugaresBagua ? LUGARES_BAGUA : []).filter(
+      (l) => !nombresExistentes.has(l.nombre.toLowerCase())
+    );
     return [...guardadas, ...unicos];
-  }, [perfil]);
+  }, [perfil, origen]);
 
-  // Si ya hay un destino elegido, se muestra la lista completa para poder cambiarlo
-  const resultados = editandoOrigen
-    ? filtrarLugares(busquedaOrigen, listaLugares)
-    : destino && destino.nombre === busqueda
-      ? listaLugares
-      : filtrarLugares(busqueda, listaLugares);
+  const textoABuscar = editandoOrigen ? busquedaOrigen : busqueda;
+  const esTextoDestinoElegido = !editandoOrigen && destino !== null && destino.nombre === busqueda;
+  const busquedaValida = textoABuscar.trim().length >= 2 && !esTextoDestinoElegido;
+  const buscandoRemotoVisible = busquedaValida && buscandoRemoto;
+
+  // Búsqueda remota con debounce (Photon / OSM Nominatim)
+  useEffect(() => {
+    const termino = textoABuscar.trim();
+    if (recuperacion !== "ausente" || termino.length < 2 || esTextoDestinoElegido) {
+      return;
+    }
+
+    let activo = true;
+
+    const temporizador = setTimeout(async () => {
+      setBuscandoRemoto(true);
+      try {
+        const encontrados = await buscarLugares(termino, origen.coordenadas);
+        if (activo) {
+          setLugaresRemotos(encontrados);
+        }
+      } catch {
+        if (activo) {
+          setLugaresRemotos([]);
+        }
+      } finally {
+        if (activo) {
+          setBuscandoRemoto(false);
+        }
+      }
+    }, 350);
+
+    return () => {
+      activo = false;
+      clearTimeout(temporizador);
+    };
+  }, [textoABuscar, esTextoDestinoElegido, origen.coordenadas, recuperacion]);
+
+  // Si ya hay un destino elegido, se muestra la lista completa para poder cambiarlo.
+  // Si hay término de búsqueda, combina coincidencias locales con resultados geocodificados.
+  const resultados = useMemo(() => {
+    const termino = textoABuscar.trim();
+    if (!termino || esTextoDestinoElegido) {
+      return listaLugares;
+    }
+
+    const locales = filtrarLugares(termino, listaLugares);
+    const nombresLocales = new Set(locales.map((l) => normalizar(l.nombre)));
+    const remotos = busquedaValida ? lugaresRemotos : [];
+    const remotosUnicos = remotos.filter(
+      (r) => !nombresLocales.has(normalizar(r.nombre))
+    );
+
+    return [...locales, ...remotosUnicos];
+  }, [textoABuscar, esTextoDestinoElegido, listaLugares, busquedaValida, lugaresRemotos]);
 
   const cambiarBusqueda = (texto: string) => {
     setBusqueda(texto);
@@ -204,6 +194,10 @@ export default function PantallaDestino() {
 
   const seleccionarPuntoMapa = (coordenadas: PuntoMapa) => {
     const seleccionarOrigen = editandoOrigen;
+    const borradorVigente = () => {
+      const actual = useViajeStore.getState();
+      return actual.versionCuenta === versionCuenta && actual.recuperacion === "ausente";
+    };
 
     Keyboard.dismiss();
 
@@ -222,6 +216,7 @@ export default function PantallaDestino() {
         {
           text: "Confirmar",
           onPress: () => {
+            if (!borradorVigente()) return;
             const lugarSeleccionado: Lugar = {
               id: `mapa-${Date.now()}`,
               nombre: "Punto seleccionado en el mapa",
@@ -243,24 +238,34 @@ export default function PantallaDestino() {
             const obtenerNombreDireccion = async () => {
               try {
                 const direcciones =
-                  await Location.reverseGeocodeAsync(coordenadas);
+                  await Location.reverseGeocodeAsync(coordenadas).catch((error) => {
+                    console.warn("No se pudo resolver la dirección del punto:", error);
+                    return [];
+                  });
 
                 const direccion = direcciones[0];
-                if (!direccion) return;
-
-                const calle = direccion.street?.trim();
-                const numero = direccion.streetNumber?.trim();
-
+                const calle = direccion?.street?.trim();
+                const numero = direccion?.streetNumber?.trim();
+                const nombreNativo = calle
+                  ? `${calle}${numero ? ` ${numero}` : ""}`
+                  : direccion?.name?.trim();
+                const direccionAlternativa = nombreNativo
+                  ? null
+                  : await obtenerDireccionInversa(
+                      coordenadas.latitude,
+                      coordenadas.longitude
+                    );
                 const nombre =
-                  (calle
-                    ? `${calle}${numero ? ` ${numero}` : ""}`
-                    : direccion.name?.trim()) ||
+                  nombreNativo ||
+                  direccionAlternativa?.calle ||
                   "Punto seleccionado en el mapa";
-
                 const detalle =
-                  [direccion.city || direccion.subregion, direccion.region]
+                  direccionAlternativa?.nombreLegible ||
+                  [direccion?.city || direccion?.subregion, direccion?.region]
                     .filter(Boolean)
-                    .join(", ") || coordenadasTexto;
+                    .join(", ") ||
+                  coordenadasTexto;
+                if (!borradorVigente()) return;
 
                 const actualizarLugar = (anterior: Lugar): Lugar =>
                   anterior.id === lugarSeleccionado.id
@@ -326,6 +331,8 @@ export default function PantallaDestino() {
     router.push("/confirmar-viaje");
   };
 
+  if (recuperacion !== "ausente") return <EstadoRecuperacionViaje />;
+
   return (
     <GestureHandlerRootView
       style={[
@@ -343,7 +350,7 @@ export default function PantallaDestino() {
           centro={origen.coordenadas}
           origen={origen.coordenadas}
           destino={destino?.coordenadas}
-          margenInferior={0}
+          margenInferior={margenMapa}
           style={{
             position: "absolute",
             top: 0,
@@ -358,8 +365,9 @@ export default function PantallaDestino() {
 
         {/* Panel deeslizable del mapa */}
         <PanelDeslizableViaje
+          alCambiarAlturaPanel={setMargenMapa}
+          alCambiarEspacioOculto={setEspacioOculto}
           referencia={panelRef}
-          posicionInicial={1}
           footer={destino && !editandoOrigen ? (
             <View style={[styles.pie, { backgroundColor: colores.superficie, borderTopColor: colores.linea }]}>
               <BotonPrincipal
@@ -377,7 +385,7 @@ export default function PantallaDestino() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[
               styles.contenidoPanel,
-              { paddingBottom: destino && !editandoOrigen ? 112 : 24 },
+              { paddingBottom: destino && !editandoOrigen ? ALTO_PIE_PANEL + espacioOculto : espacioOculto + 24 },
             ]}
           >
             <View style={styles.ayudaMapa}>
@@ -524,25 +532,30 @@ export default function PantallaDestino() {
                   </Pressable>
                 )}
               </View>
-              <Text
-                style={[
-                  styles.etiqueta,
-                  {
-                    color: colores.secundario,
-                    marginTop: 18,
-                    marginBottom: 4,
-                    fontWeight: "800",
-                  },
-                ]}
-              >
-                {editandoOrigen
-                  ? "Lugares para recogerme"
-                  : "Lugares sugeridos"}
-              </Text>
+              <View style={styles.encabezadoSugerencias}>
+                <Text
+                  style={[
+                    styles.etiqueta,
+                    {
+                      color: colores.secundario,
+                      fontWeight: "800",
+                    },
+                  ]}
+                >
+                  {editandoOrigen
+                    ? "Lugares para recogerme"
+                    : textoABuscar.trim().length >= 2
+                      ? "Resultados de búsqueda"
+                      : "Lugares sugeridos"}
+                </Text>
+                {buscandoRemotoVisible && (
+                  <ActivityIndicator size="small" color={colores.primario} />
+                )}
+              </View>
 
               {/* Sugerencias */}
               <View style={styles.lista}>
-                {resultados.length === 0 && (
+                {resultados.length === 0 && !buscandoRemoto && (
                   <Text style={[styles.sinResultados, { color: colores.secundario }]}>
                     No encontramos lugares con “{editandoOrigen ? busquedaOrigen : busqueda}”.
                   </Text>
@@ -596,6 +609,12 @@ export default function PantallaDestino() {
           </BottomSheetScrollView>
         </PanelDeslizableViaje>
       </View>
+
+      <ModalDivulgacionUbicacion
+        visible={mostrarDivulgacion}
+        onAceptar={aceptarDivulgacion}
+        onRechazar={rechazarDivulgacion}
+      />
     </GestureHandlerRootView>
   );
 }
@@ -689,6 +708,14 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 10,
     borderTopWidth: 1,
+  },
+
+  encabezadoSugerencias: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 18,
+    marginBottom: 4,
   },
 
   lista: {

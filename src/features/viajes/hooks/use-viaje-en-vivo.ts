@@ -1,72 +1,59 @@
 import { supabase } from "@/shared/api/supabase";
-import { Tables } from "@/shared/types/database.types";
 import { useEffect, useState } from "react";
+import { useViajeStore } from "../store/viajeStore";
+import type { ViajePasajero } from "../utils/viajePasajero";
+import { recuperarConexionAcotada } from "../utils/operacionesViajePasajero";
 
-export type ViajeEnVivo = Tables<"viajes">;
+let secuenciaCanalesViaje = 0;
 
-export function useViajeEnVivo (viajeId: string | null){
-  const [viaje, setViaje] = useState<ViajeEnVivo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [conectado, setConectado] = useState(true);
+export type EstadoConexionViaje = "conectando" | "conectado" | "interrumpido";
+
+export function useViajeEnVivo(viajeId: string | null, versionCuenta: number, visible: boolean) {
+  const [conexion, setConexion] = useState<{ viajeId: string; versionCuenta: number; estado: EstadoConexionViaje }>();
 
   useEffect(() => {
     if (!viajeId) return;
     let activo = true;
-
-    // Carga: el viaje tal cual está ahora
-    const cargar = () => {
-      supabase
-        .from("viajes")
-        .select("*")
-        .eq("id", viajeId)
-        .maybeSingle()
-        .then(({ data, error: errorCarga }) => {
-          if (!activo) return;
-          if (errorCarga) {
-            setError(errorCarga.message);
-            return;
-          }
-          setError(null);
-          setViaje(data);
-        });
-    };
-
-    cargar();
-
-    // Suscripción: cada cambio del viaje llega a esta parte
+    let ultimoEstado: EstadoConexionViaje | undefined;
     const canal = supabase
-      .channel(`viaje_en_vivo_${viajeId}`)
+      .channel(`viaje_en_vivo_${viajeId}_${++secuenciaCanalesViaje}`)
       .on(
         "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "viajes",
-          filter: `id=eq.${viajeId}`,
-        },
+        { event: "UPDATE", schema: "public", table: "viajes", filter: `id=eq.${viajeId}` },
         (payload) => {
-          setViaje(payload.new as ViajeEnVivo);
-        }
+          if (!activo) return;
+          const { conductor_id, aceptado_en } = payload.new as ViajePasajero;
+          useViajeStore.getState().conciliarViajeActivo(viajeId, versionCuenta, { conductor_id, aceptado_en });
+        },
       )
       .subscribe((estado) => {
-        if (!activo) return;
-        if (estado === "SUBSCRIBED") {
-          setConectado(true);
-          // Al reconectar se recarga, por si hubo cambios mientras no había señal
-          cargar();
-        } else {
-          setConectado(false);
+        const actual = useViajeStore.getState();
+        if (!activo || actual.versionCuenta !== versionCuenta || actual.viajeActivo?.id !== viajeId) return;
+        const estadoConexion = estado === "SUBSCRIBED" ? "conectado" : "interrumpido";
+        if (ultimoEstado === estadoConexion) return;
+        ultimoEstado = estadoConexion;
+        setConexion({ viajeId, versionCuenta, estado: estadoConexion });
+        if (estadoConexion === "conectado") {
+          // Recupera cambios entre la primera lectura y el alta o la reconexión.
+          void actual.conciliarViajeActivo(viajeId, versionCuenta);
         }
       });
 
-    // Limpieza: al salir de la pantalla se cierra la suscripción
     return () => {
       activo = false;
-      supabase.removeChannel(canal);
+      void supabase.removeChannel(canal);
     };
-  }, [viajeId]);
+  }, [viajeId, versionCuenta]);
 
-  const cargando = Boolean(viajeId) && viaje === null && error === null;
+  const estado = conexion?.viajeId === viajeId && conexion.versionCuenta === versionCuenta
+    ? conexion.estado : "conectando";
 
-  return { viaje, cargando, error, conectado };
+  useEffect(() => {
+    if (!viajeId || !visible || estado !== "interrumpido") return;
+    return recuperarConexionAcotada(async () => {
+      await useViajeStore.getState().conciliarViajeActivo(viajeId, versionCuenta);
+    });
+  }, [viajeId, versionCuenta, visible, estado]);
+
+  return estado;
 }

@@ -1,171 +1,64 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Alert } from "react-native";
-import { router } from "expo-router";
-import { useViaje } from "@/features/viajes/context/ViajeContext";
-import { viajeService } from "@/features/viajes/services/viajeService";
-import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
-import { supabase } from "@/shared/api/supabase";
+import { useViajeStore } from "../store/viajeStore";
+import { viajeService } from "../services/viajeService";
+import { puedeCancelarViaje } from "../utils/operacionesViajePasajero";
 
-export const ESTADOS_CANCELABLES = [
-  "buscando",
-  "aceptado",
-  "en_camino_origen",
-  "esperando_pasajero",
-] as const;
+export function useCancelarViaje() {
+  const viaje = useViajeStore((s) => s.viajeActivo);
+  const versionCuenta = useViajeStore((s) => s.versionCuenta);
+  const recuperacion = useViajeStore((s) => s.recuperacion);
+  const operacion = useViajeStore((s) => s.operacion);
+  const pendiente = useViajeStore((s) => s.cancelacionPorVerificar);
+  const [modalVisible, setModalVisible] = useState(false);
 
-export type EstadoCancelable = (typeof ESTADOS_CANCELABLES)[number];
+  const cancelando = operacion?.tipo === "cancelacion";
+  const esCancelable = recuperacion === "existente" && !pendiente && puedeCancelarViaje(viaje?.estado);
 
-export function puedeCancelarViaje(estado: string | null | undefined): boolean {
-  if (!estado) return false;
-  return (ESTADOS_CANCELABLES as readonly string[]).includes(estado);
-}
-
-export function useCancelarViaje(estadoActual?: string) {
-  const { viajeActivoId, setViajeActivoId, setDestino } = useViaje();
-  const { procesarEstadoViaje } = useNotificaciones();
-  const [cancelando, setCancelando] = useState(false);
-  const cancelacionNotificadaRef = useRef(false);
-
-  // Manejador cuando el conductor cancela el viaje
-  const manejarCancelacionConductor = useCallback(() => {
-    if (cancelacionNotificadaRef.current) return;
-    cancelacionNotificadaRef.current = true;
-
-    Alert.alert(
-      "Viaje cancelado por el conductor",
-      "El conductor no pudo continuar con tu solicitud. ¿Deseas buscar otro mototaxi de inmediato?",
-      [
-        {
-          text: "Volver al mapa",
-          style: "cancel",
-          onPress: () => {
-            setViajeActivoId(null);
-            setDestino(null);
-            router.replace("/mapa");
-          },
-        },
-        {
-          text: "Buscar otro",
-          onPress: () => {
-            setViajeActivoId(null);
-            // Conserva el destino para no tener que ingresarlo de nuevo
-            router.replace("/confirmar-viaje");
-          },
-        },
-      ]
-    );
-  }, [setViajeActivoId, setDestino]);
-
-  // Ejecución directa de la llamada al backend RPC cancelar_viaje_pasajero
-  const ejecutarCancelacion = useCallback(async (): Promise<boolean> => {
-    setCancelando(true);
-    try {
-      if (!viajeActivoId) {
-        // En caso de que no exista en backend (ej. modo offline o prueba local)
-        setViajeActivoId(null);
-        setDestino(null);
-        Alert.alert(
-          "Viaje cancelado",
-          "Tu solicitud ha sido cancelada.",
-          [{ text: "OK", onPress: () => router.replace("/mapa") }]
-        );
-        return true;
-      }
-
-      const resultado = await viajeService.cancelarViaje(viajeActivoId);
-
-      if (!resultado) {
-        Alert.alert(
-          "Error al cancelar",
-          "No se pudo cancelar el viaje. Es posible que el viaje ya haya iniciado o no tengas permisos para cancelarlo."
-        );
-        return false;
-      }
-
-      // Notificar al contexto de notificaciones sobre el evento
-      await procesarEstadoViaje(viajeActivoId, "cancelado_pasajero");
-
-      // Limpiar estados locales y volver al mapa
-      setViajeActivoId(null);
-      setDestino(null);
-
-      Alert.alert(
-        "Viaje cancelado",
-        "Tu solicitud de viaje ha sido cancelada exitosamente.",
-        [{ text: "OK", onPress: () => router.replace("/mapa") }]
-      );
-      return true;
-    } catch (err) {
-      console.warn("Fallo inesperado al cancelar viaje:", err);
-      Alert.alert(
-        "Error",
-        "Ocurrió un error inesperado al intentar cancelar el viaje."
-      );
-      return false;
-    } finally {
-      setCancelando(false);
-    }
-  }, [viajeActivoId, setViajeActivoId, setDestino, procesarEstadoViaje]);
-
-  // Alerta de confirmación antes de cancelar
-  const solicitarCancelacion = useCallback(() => {
-    if (cancelando) return;
-
-    Alert.alert(
-      "Cancelar viaje",
-      "¿Estás seguro de que deseas cancelar este viaje?",
-      [
-        {
-          text: "No, mantener viaje",
-          style: "cancel",
-        },
-        {
-          text: "Sí, cancelar",
-          style: "destructive",
-          onPress: () => {
-            void ejecutarCancelacion();
-          },
-        },
-      ]
-    );
-  }, [cancelando, ejecutarCancelacion]);
-
-  // Monitorear en tiempo real si el conductor cancela el viaje
-  useEffect(() => {
-    if (!viajeActivoId) return;
-
-    const canal = supabase
-      .channel(`monitoreo_cancelacion_${viajeActivoId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "viajes",
-          filter: `id=eq.${viajeActivoId}`,
-        },
-        (payload) => {
-          const viaje = payload.new as any;
-          if (viaje?.estado === "cancelado_conductor") {
-            void procesarEstadoViaje(viajeActivoId, "cancelado_conductor");
-            manejarCancelacionConductor();
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(canal);
-    };
-  }, [viajeActivoId, procesarEstadoViaje, manejarCancelacionConductor]);
-
-  const esCancelable = puedeCancelarViaje(estadoActual || "buscando");
-
-  return {
-    cancelando,
-    esCancelable,
-    solicitarCancelacion,
-    ejecutarCancelacion,
-    manejarCancelacionConductor,
+  const solicitarCancelacion = () => {
+    if (esCancelable && !operacion) setModalVisible(true);
   };
+
+  const cerrarModal = () => {
+    if (!cancelando) setModalVisible(false);
+  };
+
+  const confirmarCancelacion = async (motivo: string) => {
+    if (!viaje || !motivo.trim()) return;
+    const liberar = useViajeStore.getState().bloquearOperacion({ tipo: "cancelacion", viajeId: viaje.id }, versionCuenta);
+    if (!liberar) return;
+    try {
+      const resultado = await viajeService.cancelarViaje(viaje.id, motivo);
+      const actual = useViajeStore.getState();
+      if (actual.versionCuenta !== versionCuenta) return;
+
+      if (resultado.tipo === "confirmada") {
+        setModalVisible(false);
+        actual.confirmarCancelacion(viaje.id, versionCuenta);
+        return;
+      }
+
+      if (resultado.tipo === "rechazada") liberar();
+      else {
+        actual.verificarCancelacion(viaje.id, versionCuenta);
+        setModalVisible(false);
+      }
+
+      if (actual.viajeActivo?.id !== viaje.id) return;
+      const leido = await actual.recuperarViajeActivo({ silenciosa: true });
+      const verificado = useViajeStore.getState();
+      if (verificado.versionCuenta !== versionCuenta || verificado.viajeActivo?.id !== viaje.id) return;
+      if (resultado.tipo === "rechazada") {
+        Alert.alert("No se pudo cancelar", resultado.mensaje);
+      } else if (leido && verificado.recuperacion === "existente") {
+        Alert.alert("El viaje sigue activo", "Si aún quieres cancelarlo, vuelve a intentarlo.");
+      } else if (verificado.recuperacion === "error") {
+        Alert.alert("Cancelación sin confirmar", "Verifica el viaje antes de volver a cancelar.");
+      }
+    } finally {
+      liberar();
+    }
+  };
+
+  return { cancelando, esCancelable, modalVisible, solicitarCancelacion, cerrarModal, confirmarCancelacion };
 }

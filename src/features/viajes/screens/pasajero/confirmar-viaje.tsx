@@ -1,6 +1,7 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
-import { Redirect, router } from "expo-router";
-import { ReactNode, useRef, useState } from "react";
+import { useNavigation } from "expo-router";
+import { ReactNode, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -13,6 +14,9 @@ import { IconoMototaxi } from "@/features/viajes/components/IconoMototaxi";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
 import { MetodoPago, useViaje } from "@/features/viajes/context/ViajeContext";
+import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { cotizacionLista, cotizacionSigueVigente } from "@/features/viajes/utils/operacionesViajePasajero";
 import { ServicioViaje, useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { viajeService } from "@/features/viajes/services/viajeService";
@@ -21,7 +25,7 @@ import { formatearSoles } from "@/features/viajes/utils/viaje";
 import { ORIGEN_EJEMPLO } from "@/features/viajes/constants/pasajero";
 import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 
 // Distancia mínima permitida para solicitar un viaje.
 const DISTANCIA_MINIMA_KM = 0.1; // 100 metros
@@ -91,32 +95,53 @@ const METODOS_PAGO: {
 
 export default function PantallaConfirmarViaje() {
   const { colores } = useAltokkeTheme();
+  // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
+  const [margenMapa, setMargenMapa] = useState(0);
+  // Parte de la lista escondida bajo la pantalla según la posición del panel.
+  const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { userId } = useAuth();
+  const navegacion = useNavigation();
+  const queryClient = useQueryClient();
   const { 
     tipoServicio, 
     setTipoServicio, 
     metodoPago, 
     setMetodoPago, 
-    setOrigen,
-    setDestino,
-    setViajeActivoId, 
+    recuperacion,
+    versionCuenta,
     ubicacionActual 
   } = useViaje();
   const resumen = useResumenViaje();
-  const [creandoViaje, setCreandoViaje] = useState(false);
-  const solicitudEnProceso = useRef(false);
+  const coordenadasDestino = resumen?.destino.coordenadas;
+  const coordenadasOrigen = resumen?.origen;
+  const servicioCotizado = resumen?.servicio;
+  const claveCotizacion = ["cotizacion-viaje", versionCuenta, userId, coordenadasOrigen, coordenadasDestino, servicioCotizado];
+  const cotizacion = useQuery({
+    queryKey: claveCotizacion,
+    enabled: Boolean(recuperacion === "ausente" && userId && coordenadasOrigen && coordenadasDestino && servicioCotizado),
+    queryFn: () => {
+      if (!coordenadasOrigen || !coordenadasDestino || !servicioCotizado) {
+        throw new Error("Datos del viaje incompletos");
+      }
+      return viajeService.cotizarViaje({
+        origenLat: coordenadasOrigen.latitude,
+        origenLng: coordenadasOrigen.longitude,
+        destinoLat: coordenadasDestino.latitude,
+        destinoLng: coordenadasDestino.longitude,
+        tipoServicio: servicioCotizado,
+      });
+    },
+  });
+  const creandoViaje = useViajeStore((s) => s.operacion?.tipo === "solicitud");
+  const tarifaDisponible = cotizacionLista(cotizacion) && cotizacion.fetchStatus === "idle";
   
-  // Si se entra sin haber elegido destino, se vuelve a pedirlo
-  if (!resumen) {
-    return <Redirect href="/destino" />;
-  }
+  if (recuperacion !== "ausente" || !resumen) return <EstadoRecuperacionViaje />;
 
-  const { origen, origenLugar, destino, servicio, kilometros, tarifa, minutos, ruta } =
+  const { origen, origenLugar, destino, servicio, kilometros, minutos, ruta, rutaEsRespaldo } =
     resumen;
 
   const confirmarViaje = async () => {
-    // Evita solicitudes duplicadas
-    if (solicitudEnProceso.current) return;
+    if (!tarifaDisponible) return;
 
     if (tipoServicio === "reserva") {
       Alert.alert(
@@ -131,14 +156,6 @@ export default function PantallaConfirmarViaje() {
       Alert.alert (
         "Sesión requerida",
         "Debes iniciar sesión para solicitar un mototaxi."
-      );
-      return;
-    }
-
-    if (!resumen) {
-      Alert.alert(
-        "Destino requerido",
-        "Selecciona un destino antes de solicitar el viaje."
       );
       return;
     }
@@ -179,89 +196,20 @@ export default function PantallaConfirmarViaje() {
       return;
     }
 
-    solicitudEnProceso.current = true;
-    setCreandoViaje(true);
+    const liberar = useViajeStore.getState().bloquearOperacion({ tipo: "solicitud" }, versionCuenta);
+    if (!liberar) return;
 
     try {
-      // Comprobar en Supabase si ya existe una solicitud activa.
-      const viajeExistente =
-        await viajeService.obtenerViajeActivoPasajero(userId);
+      const verificado = await useViajeStore.getState().recuperarViajeActivo({ silenciosa: true });
+      const actual = useViajeStore.getState();
+      const tarifaActual = queryClient.getQueryState<number>(claveCotizacion);
+      if (!verificado || actual.versionCuenta !== versionCuenta || actual.usuarioId !== userId ||
+          actual.recuperacion !== "ausente" || !navegacion.isFocused() ||
+          actual.origen !== origenLugar || actual.destino !== destino ||
+          actual.tipoServicio !== tipoServicio || actual.metodoPago !== metodoPago ||
+          !cotizacionSigueVigente(cotizacion, tarifaActual)) return;
 
-      if (viajeExistente) {
-        // Comprobar que el viaje tenga ubicaciones válidas.
-        const {
-          origen_lat,
-          origen_lng,
-          destino_lat,
-          destino_lng,
-        } = viajeExistente;
-
-        const coordenadasValidas = [
-          origen_lat,
-          origen_lng,
-          destino_lat,
-          destino_lng,
-        ].every((valor) => typeof valor === "number" && Number.isFinite(valor));
-
-        if (!coordenadasValidas) {
-          Alert.alert(
-            "No se pudo recuperar el viaje",
-            "La solicitud existe, pero sus coordenadas no son válidas."
-          );
-          return;
-        }
-
-        setViajeActivoId(viajeExistente.id);
-
-        Alert.alert(
-          "Ya tienes un viaje activo",
-          `Tu solicitud se encuentra en estado "${viajeExistente.estado}". ¿Deseas regresar a ella?`,
-          [
-            {
-              text: "Quedarme aquí",
-              style: "cancel",
-            },
-            {
-              text: "Ver mi viaje",
-              onPress: () => {
-                setOrigen({
-                  id: `origen-viaje-${viajeExistente.id}`,
-                  nombre: viajeExistente.origen_texto,
-                  detalle: viajeExistente.origen_texto,
-                  coordenadas: {
-                    latitude: origen_lat,
-                    longitude: origen_lng,
-                  },
-                });
-
-                setDestino({
-                  id: `destino-viaje-${viajeExistente.id}`,
-                  nombre: viajeExistente.destino_texto,
-                  detalle: viajeExistente.destino_texto,
-                  coordenadas: {
-                    latitude: destino_lat,
-                    longitude: destino_lng,
-                  },
-                });
-
-                if (
-                  viajeExistente.metodo_pago === "efectivo" ||
-                  viajeExistente.metodo_pago === "yape" ||
-                  viajeExistente.metodo_pago === "plin"
-                ) {
-                  setMetodoPago(viajeExistente.metodo_pago);
-                }
-
-                router.replace("/buscando-conductor");
-              },
-            },
-          ]
-        );
-
-        return;
-      }
-      
-      const viajeCreado = await viajeService.crearViaje({
+      const resultado = await viajeService.crearViaje({
         pasajeroId: userId,
         origenTexto: origenLugar.nombre,
         destinoTexto: destino.nombre,
@@ -269,37 +217,31 @@ export default function PantallaConfirmarViaje() {
         origenLng: origen.longitude,
         destinoLat: destino.coordenadas.latitude,
         destinoLng: destino.coordenadas.longitude,
-        distanciaKm: kilometros,
-        tarifaEstimada: tarifa,
+        tipoServicio: servicio,
         metodoPago,
       });
 
-      if (!viajeCreado?.id) {
-        Alert.alert(
-          "No se pudo solicitar el viaje",
-          "No pudimos registrar tu solicitud en Supabase. Verifica tu conexión a internet e inténtalo nuevamente."
-        );
+      const despues = useViajeStore.getState();
+      if (despues.versionCuenta !== versionCuenta) return;
+      if (resultado.tipo === "rechazada") {
+        if (navegacion.isFocused() && despues.origen === origenLugar && despues.destino === destino) {
+          Alert.alert("No se pudo solicitar el viaje", resultado.mensaje);
+        }
         return;
       }
 
-      setViajeActivoId(viajeCreado.id);
-
-      console.log("ALTOKKE - Viaje registrado:", {
-        id: viajeCreado.id,
-        estado: viajeCreado.estado,
-      });
-
-      router.push("/buscando-conductor");
-    } catch (error) {
-      console.error("Error al solicitar viaje:", error);
-
-      Alert.alert(
-        "Error de conexión",
-        "Ocurrió un problema al solicitar tu mototaxi. Inténtalo nuevamente."
-      );
+      if (!despues.viajeActivo) {
+        despues.marcarSolicitud(resultado, versionCuenta);
+        const recuperado = await despues.recuperarViajeActivo();
+        const verificacion = useViajeStore.getState();
+        if (recuperado && verificacion.versionCuenta === versionCuenta &&
+            navegacion.isFocused() && verificacion.recuperacion === "ausente" &&
+            resultado.tipo !== "registrada") {
+          Alert.alert("No se encontró un viaje activo", "Revisa el estado antes de volver a solicitar.");
+        }
+      }
     } finally {
-      solicitudEnProceso.current = false;
-      setCreandoViaje(false);
+      liberar();
     }
   };
 
@@ -317,13 +259,13 @@ export default function PantallaConfirmarViaje() {
           ubicacionActual={ubicacionActual}
           destino={destino.coordenadas}
           ruta={ruta}
-          margenInferior={0}
+          margenInferior={margenMapa}
           style={styles.mapaCompleto}
         />
 
         <PanelDeslizableViaje
-          posiciones={["35%", "65%", "90%"]}
-          posicionInicial={1}
+          alCambiarAlturaPanel={setMargenMapa}
+          alCambiarEspacioOculto={setEspacioOculto}
           footer={
             <View style={styles.pieFijo}>
               <BotonPrincipal
@@ -332,14 +274,14 @@ export default function PantallaConfirmarViaje() {
                 icono="arrow-forward"
                 onPress={confirmarViaje}
                 cargando={creandoViaje}
-                disabled={creandoViaje}
+                disabled={creandoViaje || !tarifaDisponible}
               />
             </View>
           }
         >
           <BottomSheetScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.contenido}
+            contentContainerStyle={[styles.contenido, { paddingBottom: ALTO_PIE_PANEL + espacioOculto }]}
           >
             {/* Origen y destino */}
             <View
@@ -415,6 +357,7 @@ export default function PantallaConfirmarViaje() {
                   <Pressable
                     key={opcion.id}
                     onPress={() => setTipoServicio(opcion.id)}
+                    disabled={creandoViaje}
                     style={({ pressed }) => [
                       styles.opcion,
                       {
@@ -480,6 +423,7 @@ export default function PantallaConfirmarViaje() {
                   <Pressable
                     key={metodo.id}
                     onPress={() => setMetodoPago(metodo.id)}
+                    disabled={creandoViaje}
                     style={({ pressed }) => [
                       styles.metodo,
                       {
@@ -536,6 +480,18 @@ export default function PantallaConfirmarViaje() {
               })}
             </View>
 
+            {metodoPago !== "efectivo" && (
+              <View style={[styles.avisoRuta, { backgroundColor: colores.campo }]}>
+                <Ionicons name="information-circle-outline" size={18} color={colores.secundario} />
+                <Text style={[styles.opcionDetalle, { color: colores.secundario, flex: 1, lineHeight: 18 }]}>
+                  El pago por {metodoPago === "yape" ? "Yape" : "Plin"} se coordina directamente con el conductor al finalizar el viaje. Verifica el número o QR con él y realiza la transferencia solo cuando corresponda. El conductor confirmará la recepción después de comprobar el abono.
+                </Text>
+              </View>
+            )}
+
+            {!tarifaDisponible && cotizacion.fetchStatus === "idle" && (
+              <BotonPrincipal titulo="Reintentar cotización" onPress={() => void cotizacion.refetch()} />
+            )}
             {/* Tarifa */}
             <View
               style={[
@@ -561,7 +517,8 @@ export default function PantallaConfirmarViaje() {
                     Tarifa estimada
                   </Text>
                   <Text style={[styles.tarifaValor, { color: colores.texto }]}>
-                    {formatearSoles(tarifa)}
+                    {cotizacion.isFetching ? "Consultando tarifa…" : tarifaDisponible && cotizacion.data != null
+                      ? formatearSoles(cotizacion.data) : "Tarifa no disponible"}
                   </Text>
                 </View>
               </View>
@@ -575,6 +532,20 @@ export default function PantallaConfirmarViaje() {
                 </Text>
               </View>
             </View>
+
+            {/* Aviso cuando OSRM falló y el mapa muestra una línea recta (P-06) */}
+            {rutaEsRespaldo && (
+              <View style={[styles.avisoRuta, { backgroundColor: colores.campo }]}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={18}
+                  color={colores.secundario}
+                />
+                <Text style={[styles.avisoRutaTexto, { color: colores.secundario }]}>
+                  No pudimos calcular la ruta por las calles. Se muestra una línea aproximada.
+                </Text>
+              </View>
+            )}
           </BottomSheetScrollView>
         </PanelDeslizableViaje>
       </View>
@@ -608,7 +579,6 @@ const styles = StyleSheet.create({
 
   contenido: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
   },
 
   titulo: {
@@ -783,5 +753,21 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 30,
     borderTopWidth: 1,
+  },
+
+  avisoRuta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+  },
+
+  avisoRutaTexto: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
   },
 });

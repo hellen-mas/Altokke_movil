@@ -1,9 +1,10 @@
 import { useState, useRef, useCallback } from "react";
 import { Alert, Keyboard } from "react-native";
 import { router } from "expo-router";
+import { supabase } from "@/shared/api/supabase";
 import { useAuth, type RolUsuario } from "@/features/autenticacion/hooks/useAuth";
 import { authService } from "@/features/autenticacion/services/authService";
-import { obtenerEstadoConductor } from "@/features/conductores/services/conductorService";
+import { obtenerDestinoInicialConductor } from "@/features/conductores/services/estadoSolicitudService";
 import { traducirErrorAuth } from "@/features/autenticacion/utils/erroresAuth";
 import { TipoDatosLogin } from "@/features/autenticacion/utils/validacionesAuth";
 
@@ -13,8 +14,15 @@ export function useLoginSession() {
   const bloqueoEnvioRef = useRef(false);
 
   const procesarSesionUsuario = useCallback(async (user: { id: string; user_metadata?: Record<string, unknown> }) => {
-    const rol = user.user_metadata?.rol as RolUsuario | undefined;
-    const dni = user.user_metadata?.dni as string | undefined;
+    // Si el usuario ya tiene fila en public.usuarios, priorizar su rol y dni registrados
+    const { data: perfil } = await supabase
+      .from("usuarios")
+      .select("rol, dni")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    const rol = (perfil?.rol || user.user_metadata?.rol) as RolUsuario | undefined;
+    const dni = (perfil?.dni || user.user_metadata?.dni) as string | undefined;
 
     if (!rol || !dni) {
       Alert.alert("¡Bienvenido!", "Completa tu registro seleccionando tu rol.", [
@@ -26,8 +34,8 @@ export function useLoginSession() {
     login(rol);
 
     if (rol === "conductor") {
-      await obtenerEstadoConductor(user.id);
-      router.replace("/(auth)/estado-solicitud");
+      const destino = await obtenerDestinoInicialConductor(user.id);
+      router.replace(destino);
       return;
     }
 
@@ -68,10 +76,15 @@ export function useLoginSession() {
     return ejecutarAutenticacion(() => authService.loginConGoogle());
   }, [ejecutarAutenticacion]);
 
+  const iniciarSesionApple = useCallback(() => {
+    return ejecutarAutenticacion(() => authService.loginConApple());
+  }, [ejecutarAutenticacion]);
+
   return {
     loading,
     iniciarSesionCorreo,
     iniciarSesionGoogle,
+    iniciarSesionApple,
   };
 }
 

@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import {
   Alert,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,7 +12,11 @@ import {
 } from "react-native";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { AvisoInformativo } from "@/shared/components/ui";
-import { paletaColores } from "@/shared/theme/paletaColores";
+import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
+import {
+  MENSAJE_SOPORTE_CONDUCTOR,
+  NUMERO_WHATSAPP_SOPORTE,
+} from "@/features/soporte/constants/contactoSoporte";
 
 interface PreguntaProps {
   pregunta: string;
@@ -21,6 +27,7 @@ function PreguntaFrecuente({
   pregunta,
   respuesta,
 }: PreguntaProps) {
+  const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const [abierta, setAbierta] = useState(false);
 
   return (
@@ -40,7 +47,7 @@ function PreguntaFrecuente({
               : "chevron-down"
           }
           size={18}
-          color={paletaColores.textoSecundarioClaro}
+          color={c.textoSec}
         />
       </View>
 
@@ -53,12 +60,26 @@ function PreguntaFrecuente({
   );
 }
 
+const TEMAS = [
+  { titulo: "Cuenta y perfil", descripcion: "Tu información personal.", icono: "person-outline", ruta: "/conductor/cuenta/informacion-personal" },
+  { titulo: "Problemas en un viaje", descripcion: "Reporta un incidente.", icono: "car-outline", ruta: "/conductor/cuenta/reportar-incidente" },
+  { titulo: "Documentos", descripcion: "Verificación, SOAT y licencia.", icono: "document-text-outline", ruta: "/conductor/cuenta/documentos" },
+] as const;
+
 export default function CentroAyudaConductor() {
-  const contactarSoporte = () => {
-    Alert.alert(
-      "Soporte Altokke",
-      "Más adelante esta opción permitirá comunicarte directamente con soporte."
-    );
+  const { c, estilos: styles } = useTemaConductor(crearEstilos);
+  const contactarSoporte = async () => {
+    const mensaje = encodeURIComponent(MENSAJE_SOPORTE_CONDUCTOR);
+    const url = `https://wa.me/${NUMERO_WHATSAPP_SOPORTE}?text=${mensaje}`;
+
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert(
+        "No se pudo abrir WhatsApp",
+        "Intenta de nuevo en unos minutos."
+      );
+    }
   };
 
   return (
@@ -66,7 +87,6 @@ export default function CentroAyudaConductor() {
 
       <CabeceraConductor
           titulo="Centro de ayuda"
-          subtitulo="Encuentra respuestas y recibe asistencia"
           mostrarAtras
           compacta
         />
@@ -81,7 +101,7 @@ export default function CentroAyudaConductor() {
             <Ionicons
               name="help-circle-outline"
               size={28}
-              color={paletaColores.verde}
+              color={c.primario}
             />
           </View>
 
@@ -103,62 +123,25 @@ export default function CentroAyudaConductor() {
           </Text>
 
           <View style={styles.temasCard}>
-            <View style={styles.tema}>
-              <View style={styles.temaIcono}>
-                <Ionicons
-                  name="person-outline"
-                  size={19}
-                  color={paletaColores.verde}
-                />
-              </View>
+            {TEMAS.map((tema, indice) => (
+              <Pressable
+                key={tema.titulo}
+                style={[styles.tema, indice === TEMAS.length - 1 && styles.ultimo]}
+                onPress={() => router.push(tema.ruta)}
+                accessibilityRole="button"
+              >
+                <View style={styles.temaIcono}>
+                  <Ionicons name={tema.icono} size={19} color={c.primario} />
+                </View>
 
-              <View style={styles.temaInfo}>
-                <Text style={styles.temaTitulo}>
-                  Cuenta y perfil
-                </Text>
-                <Text style={styles.temaDescripcion}>
-                  Información personal y configuración.
-                </Text>
-              </View>
-            </View>
+                <View style={styles.temaInfo}>
+                  <Text style={styles.temaTitulo}>{tema.titulo}</Text>
+                  <Text style={styles.temaDescripcion}>{tema.descripcion}</Text>
+                </View>
 
-            <View style={styles.tema}>
-              <View style={styles.temaIcono}>
-                <Ionicons
-                  name="car-outline"
-                  size={19}
-                  color={paletaColores.verde}
-                />
-              </View>
-
-              <View style={styles.temaInfo}>
-                <Text style={styles.temaTitulo}>
-                  Viajes y solicitudes
-                </Text>
-                <Text style={styles.temaDescripcion}>
-                  Ayuda durante y después de un viaje.
-                </Text>
-              </View>
-            </View>
-
-            <View style={[styles.tema, styles.ultimo]}>
-              <View style={styles.temaIcono}>
-                <Ionicons
-                  name="document-text-outline"
-                  size={19}
-                  color={paletaColores.verde}
-                />
-              </View>
-
-              <View style={styles.temaInfo}>
-                <Text style={styles.temaTitulo}>
-                  Documentos
-                </Text>
-                <Text style={styles.temaDescripcion}>
-                  Verificación, SOAT y licencia.
-                </Text>
-              </View>
-            </View>
+                <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
+              </Pressable>
+            ))}
           </View>
         </View>
 
@@ -185,7 +168,7 @@ export default function CentroAyudaConductor() {
 
             <PreguntaFrecuente
               pregunta="¿Cómo cambio mi contraseña?"
-              respuesta="Puedes hacerlo desde Seguridad, en la opción Cambiar contraseña o PIN."
+              respuesta="Puedes hacerlo desde Seguridad, en la opción Cambiar contraseña."
             />
           </View>
         </View>
@@ -200,7 +183,7 @@ export default function CentroAyudaConductor() {
           <Ionicons
             name="chatbubble-ellipses-outline"
             size={18}
-            color={paletaColores.textoOscuro}
+            color={"#FFFFFF"}
           />
 
           <Text style={styles.botonTexto}>
@@ -220,10 +203,10 @@ export default function CentroAyudaConductor() {
   );
 }
 
-const styles = StyleSheet.create({
+const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: paletaColores.fondoClaro,
+    backgroundColor: c.fondo,
   },
 
   scrollContent: {
@@ -235,10 +218,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginHorizontal: 18,
     marginTop: 16,
-    padding: 15,
     gap: 12,
-    borderRadius: 17,
-    backgroundColor: "#E8F4ED",
   },
 
   introIcono: {
@@ -247,7 +227,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: c.superficie,
   },
 
   introInformacion: {
@@ -255,14 +235,14 @@ const styles = StyleSheet.create({
   },
 
   introTitulo: {
-    color: paletaColores.textoClaro,
+    color: c.texto,
     fontSize: 15,
     fontWeight: "800",
   },
 
   introDescripcion: {
     marginTop: 3,
-    color: paletaColores.textoSecundarioClaro,
+    color: c.textoSec,
     fontSize: 11,
     lineHeight: 15,
   },
@@ -274,16 +254,12 @@ const styles = StyleSheet.create({
 
   tituloSeccion: {
     marginBottom: 8,
-    color: paletaColores.textoClaro,
+    color: c.texto,
     fontSize: 15,
     fontWeight: "800",
   },
 
   temasCard: {
-    borderWidth: 1,
-    borderColor: paletaColores.bordeClaro,
-    borderRadius: 17,
-    backgroundColor: paletaColores.superficieClara,
     overflow: "hidden",
   },
 
@@ -294,7 +270,7 @@ const styles = StyleSheet.create({
     gap: 11,
     paddingHorizontal: 13,
     borderBottomWidth: 1,
-    borderBottomColor: "#EDF1EF",
+    borderBottomColor: c.borde,
   },
 
   ultimo: {
@@ -307,7 +283,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#E8F4ED",
+    backgroundColor: c.primarioSuave,
   },
 
   temaInfo: {
@@ -315,22 +291,18 @@ const styles = StyleSheet.create({
   },
 
   temaTitulo: {
-    color: paletaColores.textoClaro,
+    color: c.texto,
     fontSize: 14,
     fontWeight: "700",
   },
 
   temaDescripcion: {
     marginTop: 2,
-    color: paletaColores.textoSecundarioClaro,
+    color: c.textoSec,
     fontSize: 10,
   },
 
   preguntasCard: {
-    borderWidth: 1,
-    borderColor: paletaColores.bordeClaro,
-    borderRadius: 17,
-    backgroundColor: paletaColores.superficieClara,
     overflow: "hidden",
   },
 
@@ -338,7 +310,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: "#EDF1EF",
+    borderBottomColor: c.borde,
   },
 
   preguntaSuperior: {
@@ -349,7 +321,7 @@ const styles = StyleSheet.create({
 
   preguntaTitulo: {
     flex: 1,
-    color: paletaColores.textoClaro,
+    color: c.texto,
     fontSize: 13,
     fontWeight: "700",
   },
@@ -357,7 +329,7 @@ const styles = StyleSheet.create({
   respuesta: {
     marginTop: 8,
     paddingRight: 24,
-    color: paletaColores.textoSecundarioClaro,
+    color: c.textoSec,
     fontSize: 12,
     lineHeight: 15,
   },
@@ -371,15 +343,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 7,
-    backgroundColor: paletaColores.boton,
+    backgroundColor: c.primario,
   },
 
   botonPresionado: {
-    backgroundColor: paletaColores.botonPresionado,
+    backgroundColor: c.primarioPresionado,
   },
 
   botonTexto: {
-    color: paletaColores.textoOscuro,
+    color: "#FFFFFF",
     fontSize: 16,
     fontWeight: "700",
   },
