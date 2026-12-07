@@ -17,7 +17,7 @@ type LecturasViaje = {
 };
 
 const lugaresIniciales = { origen: ORIGEN_EJEMPLO, destino: null };
-const borradorInicial = { ...lugaresIniciales, tipoServicio: "normal" as const, metodoPago: "efectivo" as const };
+const borradorInicial = { ...lugaresIniciales, tipoServicio: "normal" as const, metodoPago: "efectivo" as const, pagaConBorrador: "" };
 const gpsInicial = { ubicacionActual: null, siguiendoUbicacion: false, errorUbicacion: null };
 const LIMITE_RECUPERACION_MS = 12000;
 
@@ -50,6 +50,7 @@ export interface ViajeStore {
   destino: Lugar | null;
   tipoServicio: TipoServicio;
   metodoPago: MetodoPago;
+  pagaConBorrador: string;
   ubicacionActual: PuntoMapa | null;
   siguiendoUbicacion: boolean;
   errorUbicacion: string | null;
@@ -59,6 +60,7 @@ export interface ViajeStore {
   cambiarCuenta: (usuarioId: string | null) => void;
   setTipoServicio: (valor: Actualizacion<TipoServicio>) => void;
   setMetodoPago: (valor: Actualizacion<MetodoPago>) => void;
+  setPagaConBorrador: (valor: string, versionCuenta: number) => void;
   setOrigen: (valor: Actualizacion<Lugar>) => void;
   setDestino: (valor: Actualizacion<Lugar | null>) => void;
   setUbicacionActual: (valor: PuntoMapa | null) => void;
@@ -108,7 +110,7 @@ export function crearEstadoViajePasajero(lecturas: LecturasViaje): StateCreator<
       const cambios: Partial<ViajeStore> = {
         solicitudPendiente: null,
         cancelacionPorVerificar: null,
-        ...(cambioDeViaje ? { ofertasIgnoradas: [], avisoCancelacion: null } : {}),
+        ...(cambioDeViaje ? { ofertasIgnoradas: [], avisoCancelacion: null, pagaConBorrador: "" } : {}),
         ...(avisar ? {
           avisoCancelacion: {
             viajeId: cancelacion.viajeId,
@@ -180,7 +182,17 @@ export function crearEstadoViajePasajero(lecturas: LecturasViaje): StateCreator<
       },
 
       setTipoServicio: (valor) => set((s) => ({ tipoServicio: resolverValor(valor, s.tipoServicio) })),
-      setMetodoPago: (valor) => set((s) => ({ metodoPago: resolverValor(valor, s.metodoPago) })),
+      setMetodoPago: (valor) => set((s) => {
+        const metodoPago = resolverValor(valor, s.metodoPago);
+        return { metodoPago, pagaConBorrador: metodoPago === "efectivo" ? s.pagaConBorrador : "" };
+      }),
+      setPagaConBorrador: (valor, versionCuenta) => {
+        const actual = get();
+        if (actual.versionCuenta === versionCuenta && actual.metodoPago === "efectivo" &&
+            actual.recuperacion === "ausente" && !actual.operacion && !actual.solicitudPendiente) {
+          set({ pagaConBorrador: valor });
+        }
+      },
       setOrigen: (valor) => set((s) => ({ origen: resolverValor(valor, s.origen) })),
       setDestino: (valor) => set((s) => ({ destino: resolverValor(valor, s.destino) })),
       setUbicacionActual: (ubicacionActual) => set({ ubicacionActual }),
@@ -315,7 +327,7 @@ export function crearEstadoViajePasajero(lecturas: LecturasViaje): StateCreator<
       prepararRepeticion: (viaje, versionCuenta) => {
         const actual = get();
         if (actual.versionCuenta !== versionCuenta || actual.recuperacion !== "ausente") return null;
-        set({ destino: viaje.lugarDestino ?? null });
+        set({ destino: viaje.lugarDestino ?? null, pagaConBorrador: "" });
         if (!viaje.lugarDestino) return "destino";
         return actual.origen.id === ORIGEN_EJEMPLO.id ? "origen" : "confirmar";
       },

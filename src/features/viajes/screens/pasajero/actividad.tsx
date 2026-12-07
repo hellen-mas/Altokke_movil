@@ -171,9 +171,15 @@ export default function PantallaActividad() {
             {viajes.length} {viajes.length === 1 ? "viaje" : "viajes"}
           </Text>
         </View>
+        {errorHistorial && viajes.length > 0 && (
+          <Text accessibilityRole="button" onPress={alRefrescar}
+            style={{ color: colores.error, marginHorizontal: 16, marginBottom: 12 }}>
+            No pudimos actualizar los viajes. Mostramos la última información. Reintentar
+          </Text>
+        )}
       </View>
     ),
-    [colores, filtro, viajes.length]
+    [colores, filtro, viajes.length, errorHistorial, alRefrescar]
   );
 
   const renderEmpty = useMemo(() => {

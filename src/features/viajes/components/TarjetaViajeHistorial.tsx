@@ -3,6 +3,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ViajeHistorial } from "@/features/viajes/constants/pasajero";
 import { formatearFechaHora, formatearSoles } from "@/features/viajes/utils/viaje";
+import { DetallePagoViaje } from "./DetallePagoViaje";
 import type { ColoresTema } from "@/shared/theme/useAltokkeTheme";
 
 interface TarjetaViajeHistorialProps {
@@ -127,10 +128,10 @@ export const TarjetaViajeHistorial = React.memo(function TarjetaViajeHistorial({
       >
         <View style={styles.tarifaBloque}>
           <Text style={[styles.tarifaEtiqueta, { color: colores.secundario }]}>
-            {completado ? "TARIFA REGISTRADA" : "TARIFA ESTIMADA"}
+            {completado && viaje.pago?.tarifaAcordada ? "TARIFA ACORDADA" : "TARIFA ESTIMADA"}
           </Text>
           <Text style={[styles.tarifa, { color: colores.texto }]}>
-            {formatearSoles(viaje.tarifa)}
+            {formatearSoles(viaje.pago ? viaje.pago.tarifa : viaje.tarifa)}
           </Text>
         </View>
 
@@ -157,6 +158,8 @@ export const TarjetaViajeHistorial = React.memo(function TarjetaViajeHistorial({
           </Text>
         </Pressable>
       </View>
+
+      {completado && viaje.pago && <DetallePagoViaje pago={viaje.pago} />}
 
       {/* Reportar inconveniente */}
       <Pressable

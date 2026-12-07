@@ -1,7 +1,9 @@
 import { supabase } from "@/shared/api/supabase";
 import type { ViajeHistorial } from "@/features/viajes/constants/pasajero";
 import { CAMPOS_VIAJE_PASAJERO, ESTADOS_VIAJE_EN_CURSO, crearLugarViaje } from "../utils/viajePasajero";
-import { enviarUnaVez, interpretarCancelacion, interpretarSolicitud } from "../utils/operacionesViajePasajero";
+import { obtenerResumenPago } from "../utils/pagoViajePasajero";
+import { leerCalificacion, type BorradorCalificacion, type CalificacionGuardada, type ContextoCalificacion, type ResultadoCalificacion } from "../utils/calificacionViaje";
+import { enviarUnaVez, interpretarCancelacion, interpretarFalloRpc, interpretarSolicitud } from "../utils/operacionesViajePasajero";
 
 export interface DestinoFrecuente {
   id: string; usuarioId: string; nombre: string; direccion: string;
@@ -53,7 +55,7 @@ export const viajeService = {
       p_destino_lng: input.destinoLng,
       p_metodo_pago: input.metodoPago,
       p_tipo_servicio: input.tipoServicio,
-      p_paga_con: input.pagaCon ?? null,
+      p_paga_con: input.metodoPago === "efectivo" ? input.pagaCon ?? null : null,
     }).retry(false).abortSignal(signal));
     return interpretarSolicitud(respuesta);
   },
@@ -108,63 +110,55 @@ export const viajeService = {
     return interpretarCancelacion(respuesta);
   },
 
-  /**
-   * Registra la calificación otorgada al conductor en Supabase
-   */
+  async obtenerCalificacion(contexto: ContextoCalificacion): Promise<CalificacionGuardada | null> {
+    const respuesta = await enviarUnaVez((signal) => supabase.from("calificaciones")
+      .select("id,viaje_id,autor_id,receptor_id,puntuacion")
+      .eq("viaje_id", contexto.viajeId)
+      .eq("autor_id", contexto.autorId)
+      .abortSignal(signal)
+      .maybeSingle());
+
+    if (!respuesta || respuesta.error || respuesta.status < 200 || respuesta.status >= 300) {
+      throw new Error("No se pudo verificar la calificación.");
+    }
+    if (respuesta.data === null) return null;
+    const calificacion = leerCalificacion(respuesta.data, contexto);
+    if (!calificacion) throw new Error("La calificación no corresponde al viaje actual.");
+    return calificacion;
+  },
+
   async registrarCalificacion(
-    viajeId: string,
-    autorId: string,
-    receptorId: string | null,
-    puntuacion: number,
-    comentario?: string,
-    etiquetas?: string[]
-  ) {
-    if (!viajeId || !autorId) {
-      throw new Error("Se requiere el identificador del viaje y del usuario autor.");
+    contexto: ContextoCalificacion, borrador: BorradorCalificacion,
+  ): Promise<ResultadoCalificacion> {
+    const { puntuacion, comentario, etiquetas } = borrador;
+    const payload = {
+      viaje_id: contexto.viajeId,
+      autor_id: contexto.autorId,
+      receptor_id: contexto.receptorId,
+      puntuacion,
+      comentario: comentario.trim() || null,
+      ...(etiquetas.length ? { etiquetas } : {}),
+    };
+
+    const respuesta = await enviarUnaVez((signal) => supabase.from("calificaciones")
+      .insert(payload)
+      .select("id,viaje_id,autor_id,receptor_id,puntuacion,comentario,etiquetas")
+      .abortSignal(signal)
+      .maybeSingle()
+      .retry(false));
+
+    if (!respuesta) return { tipo: "incierta" };
+    if (respuesta.error) {
+      const fallo = interpretarFalloRpc(respuesta);
+      return { tipo: fallo.tipo === "rechazada" && respuesta.error.code !== "PGRST116" ? "rechazada"
+        : fallo.tipo === "conflicto" ? "conflicto" : "incierta" };
     }
 
-    try {
-      // Si receptorId no se conoce aún (ej. conductor mock), usar autorId o consultar viaje
-      let finalReceptorId = receptorId;
-      if (!finalReceptorId) {
-        const { data: viaje, error: errorViaje } = await supabase
-          .from("viajes")
-          .select("conductor_id")
-          .eq("id", viajeId)
-          .maybeSingle();
-
-        if (errorViaje) throw errorViaje;
-        finalReceptorId = viaje?.conductor_id || null;
-      }
-
-      if (!finalReceptorId) {
-        throw new Error("No se encontró el conductor asignado al viaje para registrar la calificación.");
-      }
-
-      const payload = {
-        viaje_id: viajeId,
-        autor_id: autorId,
-        receptor_id: finalReceptorId,
-        puntuacion,
-        comentario: comentario || null,
-        ...(etiquetas?.length ? { etiquetas } : {}),
-      };
-
-      const { data, error } = await supabase
-        .from("calificaciones")
-        .insert(payload)
-        .select()
-        .maybeSingle();
-
-      if (error) {
-        console.warn("Aviso al guardar calificación en Supabase:", error.message);
-        throw new Error(`Error al guardar calificación: ${error.message}`);
-      }
-      return data;
-    } catch (err: unknown) {
-      console.warn("Excepción al guardar calificación:", err);
-      throw err;
-    }
+    const calificacion = leerCalificacion(respuesta.data, contexto);
+    if (respuesta.status < 200 || respuesta.status >= 300 || !calificacion || calificacion.puntuacion !== puntuacion ||
+        respuesta.data?.comentario !== payload.comentario ||
+        JSON.stringify(respuesta.data?.etiquetas ?? []) !== JSON.stringify(etiquetas)) return { tipo: "incierta" };
+    return { tipo: "registrada", calificacion };
   },
 
   async confirmarPagoViaje(viajeId: string) {
@@ -231,7 +225,7 @@ export const viajeService = {
     const { data, error } = await supabase
       .from("viajes")
       .select(
-        "id, origen_texto, destino_texto, destino_lat, destino_lng, tarifa_estimada, tarifa_final, estado, creado_en"
+        "id, origen_texto, destino_texto, destino_lat, destino_lng, tarifa_estimada, tarifa_final, metodo_pago, paga_con, vuelto_estimado, pago_estado, estado, creado_en"
       )
       .eq("pasajero_id", userId)
       .in("estado", estadosHistorial)
@@ -260,6 +254,7 @@ export const viajeService = {
       tarifa: Number(
         viaje.tarifa_final ?? viaje.tarifa_estimada ?? 0
       ),
+      pago: viaje.estado === "finalizado" ? obtenerResumenPago(viaje) : undefined,
       estado:
         viaje.estado === "finalizado"
           ? "completado"

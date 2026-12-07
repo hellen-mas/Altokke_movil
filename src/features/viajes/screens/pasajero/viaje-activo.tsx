@@ -29,8 +29,8 @@ import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import {
   formatearHora,
-  formatearSoles,
 } from "@/features/viajes/utils/viaje";
+import { obtenerResumenPago } from "@/features/viajes/utils/pagoViajePasajero";
 import { ModalCancelarViaje } from "../../components/ModalCancelarViaje";
 
 // Estados reales del viaje, en el orden en que avanza la barra de progreso
@@ -111,9 +111,9 @@ function SeguimientoActivo() {
     terminado ? null : objetivoConductor
   );
 
-  if (!resumen || etapa < 0) return <EstadoRecuperacionViaje />;
+  if (!resumen || !viaje || etapa < 0) return <EstadoRecuperacionViaje />;
 
-  const { origen, origenLugar, destino, minutos, ruta, tarifa, tarifaAcordada } = resumen;
+  const { origen, origenLugar, destino, minutos, ruta } = resumen;
 
   // Con posición real se dibuja solo lo que falta recorrer; si no, la ruta completa.
   const rutaMapa =
@@ -237,8 +237,7 @@ function SeguimientoActivo() {
             destino={destino}
             horaSalida={horaSalida}
             horaLlegada={horaLlegada}
-            tarifa={tarifa}
-            tarifaAcordada={tarifaAcordada}
+            pago={obtenerResumenPago(viaje)}
             esCancelable={esCancelable}
             cancelando={cancelando}
             colores={colores}
@@ -256,7 +255,6 @@ function SeguimientoActivo() {
             onCompartirViaje={compartirViaje}
             onSolicitarCancelacion={solicitarCancelacion}
             formatearHora={formatearHora}
-            formatearSoles={formatearSoles}
           />
         </PanelDeslizableViaje>
       </View>
