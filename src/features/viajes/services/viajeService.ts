@@ -1,6 +1,7 @@
+import type { Tables } from "@/shared/types/database.types";
 import { supabase } from "@/shared/api/supabase";
 import type { ViajeHistorial } from "@/features/viajes/constants/pasajero";
-import { CAMPOS_VIAJE_PASAJERO, ESTADOS_VIAJE_EN_CURSO, crearLugarViaje } from "../utils/viajePasajero";
+import { CAMPOS_VIAJE_PASAJERO, ESTADOS_VIAJE_EN_CURSO, crearLugarViaje, horasRegistradasViaje, type ViajePasajero } from "../utils/viajePasajero";
 import { obtenerResumenPago } from "../utils/pagoViajePasajero";
 import { leerCalificacion, type BorradorCalificacion, type CalificacionGuardada, type ContextoCalificacion, type ResultadoCalificacion } from "../utils/calificacionViaje";
 import { enviarUnaVez, interpretarCancelacion, interpretarFalloRpc, interpretarSolicitud } from "../utils/operacionesViajePasajero";
@@ -31,6 +32,12 @@ export interface CrearViajeInput extends CotizarViajeInput {
   pasajeroId: string; origenTexto: string; destinoTexto: string;
   metodoPago: string; pagaCon?: number;
 }
+
+// Las migraciones incluyen iniciado_en y fin_viaje aunque el tipo generado aún no.
+type FilaHistorial = Pick<Tables<"viajes">,
+  "id" | "origen_texto" | "destino_texto" | "destino_lat" | "destino_lng" | "tarifa_estimada" |
+  "tarifa_final" | "metodo_pago" | "paga_con" | "vuelto_estimado" | "pago_estado" | "estado" | "creado_en" | "finalizado_en"
+> & Pick<ViajePasajero, "iniciado_en" | "fin_viaje">;
 
 export const viajeService = {
   async cotizarViaje(input: CotizarViajeInput) {
@@ -69,7 +76,8 @@ export const viajeService = {
       .order("creado_en", { ascending: false })
       .limit(1)
       .abortSignal(signal)
-      .maybeSingle();
+      .maybeSingle()
+      .overrideTypes<ViajePasajero | null, { merge: false }>();
 
     if (error) throw error;
     return data;
@@ -82,7 +90,8 @@ export const viajeService = {
       .eq("pasajero_id", pasajeroId)
       .eq("id", viajeId)
       .abortSignal(signal)
-      .maybeSingle();
+      .maybeSingle()
+      .overrideTypes<ViajePasajero | null, { merge: false }>();
     if (error) throw error;
     return data;
   },
@@ -170,12 +179,12 @@ export const viajeService = {
     return data;
   },
 
-  async obtenerDatosViajeParaReporte(viajeId: string) {
+  async obtenerDatosViajeParaReporte(viajeId: string, pasajeroId: string, signal: AbortSignal) {
     if (!viajeId) return null;
     const { data, error } = await supabase
       .from("viajes")
       .select("id, creado_en, origen_texto, destino_texto, tarifa_final, tarifa_estimada, estado")
-      .eq("id", viajeId)
+      .eq("id", viajeId).eq("pasajero_id", pasajeroId).abortSignal(signal)
       .maybeSingle();
     if (error) throw new Error(`No se pudo recuperar el viaje: ${error.message}`);
     if (!data) return null;
@@ -184,7 +193,7 @@ export const viajeService = {
       fecha: new Date(data.creado_en),
       origen: data.origen_texto,
       destino: data.destino_texto,
-      tarifa: Number(data.tarifa_final ?? data.tarifa_estimada ?? 0),
+      tarifa: data.tarifa_final ?? data.tarifa_estimada,
       estado: data.estado,
     };
   },
@@ -225,12 +234,13 @@ export const viajeService = {
     const { data, error } = await supabase
       .from("viajes")
       .select(
-        "id, origen_texto, destino_texto, destino_lat, destino_lng, tarifa_estimada, tarifa_final, metodo_pago, paga_con, vuelto_estimado, pago_estado, estado, creado_en"
+        "id, origen_texto, destino_texto, destino_lat, destino_lng, tarifa_estimada, tarifa_final, metodo_pago, paga_con, vuelto_estimado, pago_estado, estado, creado_en, iniciado_en, finalizado_en, fin_viaje"
       )
       .eq("pasajero_id", userId)
       .in("estado", estadosHistorial)
       .order("creado_en", { ascending: false })
-      .limit(limite);
+      .limit(limite)
+      .overrideTypes<FilaHistorial[], { merge: false }>();
 
     if (error) {
       console.error(
@@ -255,6 +265,7 @@ export const viajeService = {
         viaje.tarifa_final ?? viaje.tarifa_estimada ?? 0
       ),
       pago: viaje.estado === "finalizado" ? obtenerResumenPago(viaje) : undefined,
+      ...horasRegistradasViaje(viaje),
       estado:
         viaje.estado === "finalizado"
           ? "completado"

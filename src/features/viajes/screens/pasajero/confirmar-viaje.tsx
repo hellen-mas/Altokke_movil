@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "expo-router";
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -18,6 +18,7 @@ import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecu
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { cotizacionLista, cotizacionSigueVigente } from "@/features/viajes/utils/operacionesViajePasajero";
 import { ServicioViaje, useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
+import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { viajeService } from "@/features/viajes/services/viajeService";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
@@ -101,6 +102,8 @@ export default function PantallaConfirmarViaje() {
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { userId } = useAuth();
+  const { perfil } = usePerfilPasajero();
+  const metodoPredeterminado = perfil?.preferencias?.metodo_pago;
   const navegacion = useNavigation();
   const queryClient = useQueryClient();
   const { 
@@ -112,6 +115,11 @@ export default function PantallaConfirmarViaje() {
     versionCuenta,
     ubicacionActual 
   } = useViaje();
+  useEffect(() => {
+    if (metodoPredeterminado === "efectivo" || metodoPredeterminado === "yape" || metodoPredeterminado === "plin") {
+      useViajeStore.getState().aplicarMetodoPredeterminado(metodoPredeterminado, versionCuenta);
+    }
+  }, [metodoPredeterminado, versionCuenta, recuperacion]);
   const resumen = useResumenViaje();
   const coordenadasDestino = resumen?.destino.coordenadas;
   const coordenadasOrigen = resumen?.origen;

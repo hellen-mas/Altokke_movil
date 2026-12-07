@@ -31,6 +31,8 @@ export const CONDUCTORES_CERCANOS: PuntoMapa[] = [
 export interface ViajeHistorial {
   id: string;
   fecha: Date;
+  inicio?: Date | null;
+  fin?: Date | null;
   origen: string;
   destino: string;
   /** Lugar de destino, para poder pedir el mismo viaje otra vez */

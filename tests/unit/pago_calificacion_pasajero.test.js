@@ -57,7 +57,7 @@ function respuesta(data, status = 200, error = null) {
 function consulta(resolver) {
   const llamadas = [];
   const cadena = Object.fromEntries(
-    ["select", "eq", "in", "order", "limit", "single", "maybeSingle", "abortSignal", "retry", "insert"].map(
+    ["select", "eq", "in", "order", "limit", "overrideTypes", "single", "maybeSingle", "abortSignal", "retry", "insert"].map(
       (metodo) => [metodo, (...args) => { llamadas.push([metodo, ...args]); return cadena; }],
     ),
   );
@@ -131,6 +131,22 @@ test("C2-04 limpia el monto del borrador al cambiar de método, repetir viaje o 
   await store.getState().recuperarViajeActivo();
   store.getState().setPagaConBorrador("25", versionCuenta);
   assert.equal(store.getState().pagaConBorrador, "");
+});
+
+test("C2-09 una preferencia tardía no pisa el efectivo escrito ni el viaje activo", async () => {
+  const store = prepararStore();
+  await store.getState().recuperarViajeActivo();
+  const cuenta = store.getState().versionCuenta;
+  store.getState().aplicarMetodoPredeterminado("plin", cuenta);
+  assert.equal(store.getState().metodoPago, "plin");
+  store.getState().setMetodoPago("efectivo");
+  store.getState().setPagaConBorrador("10", cuenta);
+  store.getState().aplicarMetodoPredeterminado("yape", cuenta);
+  assert.equal(store.getState().metodoPago, "efectivo");
+  assert.equal(store.getState().pagaConBorrador, "10");
+  store.getState().recibirViajeActivo(viaje, cuenta);
+  store.getState().aplicarMetodoPredeterminado("yape", cuenta);
+  assert.equal(store.getState().viajeActivo.metodo_pago, "efectivo");
 });
 
 test("C2-04 el servicio solo envía el monto en efectivo y mantiene nulo el campo opcional", async () => {

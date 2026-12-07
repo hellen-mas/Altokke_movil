@@ -1,5 +1,6 @@
 
 import { Ionicons } from "@expo/vector-icons";
+import { abrirWhatsAppPasajero, normalizarParametro, NUMERO_SOPORTE_PASAJERO } from "../../utils/canalesPasajero";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   Alert,
@@ -20,11 +21,11 @@ import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { TituloAltokke } from "@/shared/components/ui/TituloAltokke";
 
 export default function ArticuloAyuda() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id } = useLocalSearchParams<{ id: string | string[] }>();
   const { colores } = useAltokkeTheme();
   const insets = useSafeAreaInsets();
 
-  const articulo = obtenerArticulo(id);
+  const articulo = obtenerArticulo(normalizarParametro(id) ?? "");
   const categoria = articulo
     ? obtenerCategoria(articulo.categoriaId)
     : null;
@@ -32,19 +33,8 @@ export default function ArticuloAyuda() {
   const contactarSoporte = async () => {
     if (!articulo) return;
 
-    const mensaje = encodeURIComponent(
-      `Hola, equipo Altokke. Necesito ayuda con: ${articulo.titulo}.`
-    );
-
-    const url = `https://wa.me/51913714910?text=${mensaje}`;
-
-    try {
-      await Linking.openURL(url);
-    } catch {
-      Alert.alert(
-        "No se pudo abrir WhatsApp",
-        "Puedes intentar contactar al equipo de soporte desde la pestaña Ayuda."
-      );
+    if (!await abrirWhatsAppPasajero(Linking, `Hola, equipo Altokke. Necesito ayuda con: ${articulo.titulo}.`)) {
+      Alert.alert("WhatsApp no disponible", `Puedes contactar con Soporte al +${NUMERO_SOPORTE_PASAJERO}.`);
     }
   };
 

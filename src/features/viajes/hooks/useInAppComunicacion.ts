@@ -28,7 +28,7 @@ export function useAperturaChatPasajero(viaje: ViajePasajero | null) {
   if (abierta && (!enfocada || abierta !== claveAsignacion)) setAbierta(null);
 
   return {
-    abrir: () => escribirConductor(undefined,
+    abrir: () => escribirConductor(
       enfocada && claveAsignacion && !verificando ? () => setAbierta(claveAsignacion) : undefined,
       verificando ? "Estamos verificando la asignación del conductor." :
         viaje?.conductor_id ? "El chat requiere una asignación vigente del conductor." : undefined),

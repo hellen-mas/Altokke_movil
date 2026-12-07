@@ -1,3 +1,4 @@
+import { abrirWhatsAppPasajero, NUMERO_SOPORTE_PASAJERO } from "../../utils/canalesPasajero";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import {
@@ -16,7 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import {
   CATEGORIAS_AYUDA,
-  ARTICULOS_AYUDA,
+  buscarArticulosAyuda,
 } from "@/features/soporte/data/centroAyuda";
 
 export default function Ayuda() {
@@ -24,51 +25,25 @@ export default function Ayuda() {
   const insets = useSafeAreaInsets();
   const [busqueda, setBusqueda] = useState("");
 
-  const temasFiltrados = CATEGORIAS_AYUDA.filter((categoria) => {
-    const articulos = ARTICULOS_AYUDA.filter(
-      (articulo) => articulo.categoriaId === categoria.id
-    );
+  const resultados = buscarArticulosAyuda(busqueda);
+  const temasFiltrados = CATEGORIAS_AYUDA;
 
-    const texto = [
-      categoria.titulo,
-      categoria.descripcion,
-      ...categoria.secciones.map((seccion) => seccion.titulo),
-      ...articulos.map((articulo) => articulo.titulo),
-    ]
-      .join(" ")
-      .toLowerCase();
-
-    return texto.includes(busqueda.trim().toLowerCase());
-  });
-
-  const contactarWhatsApp = () => {
-    const mensaje = encodeURIComponent(
-      "Hola equipo Altokke, necesito asistencia con un viaje o mi cuenta de pasajero."
-    );
-    const url = `https://wa.me/51913714910?text=${mensaje}`;
-
-    Linking.canOpenURL(url)
-      .then((supported) => {
-        if (supported) {
-          Linking.openURL(url);
-        } else {
-          Alert.alert("Soporte Altokke", "Comunícate directamente a nuestra central: +51 913 714 910.");
-        }
-      })
-      .catch(() => {
-        Alert.alert("Soporte Altokke", "Llama a nuestra central: +51 913 714 910.");
-      });
+  const contactarWhatsApp = async () => {
+    if (!await abrirWhatsAppPasajero(Linking, "Hola, equipo Altokke. Necesito ayuda como pasajero.")) {
+      Alert.alert("WhatsApp no disponible", `Puedes llamar al +${NUMERO_SOPORTE_PASAJERO}.`);
+    }
   };
 
   const contactarSoporte = () => {
     Alert.alert("Canales de Soporte", "¿Cómo prefieres comunicarte con nuestro equipo?", [
       {
-        text: "WhatsApp Soporte (Inmediato)",
+        text: "WhatsApp de soporte",
         onPress: contactarWhatsApp,
       },
       {
         text: "Llamada Telefónica",
-        onPress: () => Linking.openURL("tel:+51913714910").catch(() => {}),
+        onPress: () => void Linking.openURL(`tel:+${NUMERO_SOPORTE_PASAJERO}`).catch(() => Alert.alert(
+          "No se pudo iniciar la llamada", `Marca +${NUMERO_SOPORTE_PASAJERO} desde tu teléfono.`)),
       },
       { text: "Cancelar", style: "cancel" },
     ]);
@@ -153,10 +128,19 @@ export default function Ayuda() {
 
         {/* Temas frecuentes */}
         <Text style={[styles.seccion, { color: colores.secundario }]}>
-          TEMAS FRECUETES 
+          {busqueda.trim() ? "RESULTADOS DE BÚSQUEDA" : "TEMAS FRECUENTES"}
         </Text>
 
-        {temasFiltrados.length === 0 ? (
+        {busqueda.trim() && resultados.length > 0 ? (
+          <View style={[styles.listaTemas, { backgroundColor: colores.superficie }]}>
+            {resultados.map((articulo) => (
+              <Pressable key={articulo.id} accessibilityRole="button" style={styles.filaTema}
+                onPress={() => router.push({ pathname: "/ayuda/articulo/[id]", params: { id: articulo.id } })}>
+                <Text style={{ color: colores.texto }}>{articulo.titulo}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : busqueda.trim() || temasFiltrados.length === 0 ? (
           <View style={styles.sinResultadosCaja}>
             <Ionicons
               name="search-outline"
