@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AppState, Vibration } from "react-native";
-import * as Location from "expo-location";
 import { useUserId } from "@/features/autenticacion/hooks/useAuth";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { useUbicacionConductor } from "@/features/conductores/store/ubicacionConductorStore";
 import { encolarSinDuplicar } from "@/features/viajes/utils/solicitudesConductor";
 import { supabase } from "@/shared/api/supabase";
 
@@ -89,8 +89,6 @@ export function useAlertaConductor({
     }
 
     let efectoActivo = true;
-    let seguimiento: Location.LocationSubscription | null = null;
-    let iniciandoSeguimiento = false;
     const solicitudesPendientes: EventoViajeRealtime[] = [];
     let procesarPendientes = () => {};
 
@@ -98,89 +96,6 @@ export function useAlertaConductor({
       Number.isFinite(radioKm) && radioKm > 0
         ? radioKm
         : RADIO_SOLICITUDES_CERCANAS_KM;
-
-    const detenerSeguimiento = () => {
-      solicitudesPendientes.length = 0; // al tomar una carrera, los avisos en espera ya no sirven
-      seguimiento?.remove();
-      seguimiento = null;
-      ubicacionRef.current = null;
-      setUbicacionDisponibleInterno(false);
-    };
-
-    const iniciarSeguimiento = async () => {
-        if (
-            !efectoActivo ||
-            !enLinea ||
-            viajeActivoRef.current ||
-            seguimiento ||
-            iniciandoSeguimiento
-        ) { return; }
-
-        iniciandoSeguimiento = true;
-
-        try {
-            let permiso = await Location.getForegroundPermissionsAsync();
-            if (permiso.status !== "granted") {
-                permiso = await Location.requestForegroundPermissionsAsync();
-            }
-
-            if (!efectoActivo) return;
-
-            if (permiso.status !== "granted") {
-                setUbicacionDisponibleInterno(false);
-                setError(
-                    "Activa el permiso de ubicación para recibir alertas de solicitudes cercanas."
-                );
-                return;
-            }
-
-            const posicionInicial = await Location.getCurrentPositionAsync({
-                accuracy: Location.Accuracy.Balanced,
-            });
-
-            if (!efectoActivo || viajeActivoRef.current) return;
-
-            ubicacionRef.current = {
-                latitude: posicionInicial.coords.latitude,
-                longitude: posicionInicial.coords.longitude,
-            };
-            setUbicacionDisponibleInterno(true);
-            setError(null);
-            procesarPendientes();
-
-            const nuevaSuscripcion = await Location.watchPositionAsync(
-                {
-                    accuracy: Location.Accuracy.Balanced,
-                    timeInterval: 15000,
-                    distanceInterval: 30,
-                },
-                (posicion) => {
-                    if (!efectoActivo) return;
-
-                    ubicacionRef.current = {
-                    latitude: posicion.coords.latitude,
-                    longitude: posicion.coords.longitude,
-                    };
-                    setUbicacionDisponibleInterno(true);
-                    procesarPendientes();
-                }
-            );
-
-            if (!efectoActivo || viajeActivoRef.current || !enLinea) {
-                nuevaSuscripcion.remove();
-                return;
-            }
-
-            seguimiento = nuevaSuscripcion;
-        } catch (errorUbicacion) {
-            if (!efectoActivo) return;
-            console.warn("No se pudo iniciar la ubicación para alertas.", errorUbicacion);
-            setUbicacionDisponibleInterno(false);
-            setError("No fue posible obtener tu ubicación. Comprueba el GPS e inténtalo otra vez.");
-        } finally {
-            iniciandoSeguimiento = false;
-        }
-    };
 
     // Devuleve true/false si pudo consultar el viaje activo. Devuelve null ante un error para fallar de forma segura y no emitir una alerta incorrecta.
     const consultarSiTieneViajeActivo = async (): Promise<boolean | null> => {
@@ -311,11 +226,8 @@ export function useAlertaConductor({
                     );
                     viajeActivoRef.current = tieneViajeActivo;
 
-                    if (tieneViajeActivo) {
-                        detenerSeguimiento();
-                    } else if (enLinea) {
-                        void iniciarSeguimiento();
-                    }
+                    // Al tomar una carrera, los avisos en espera ya no sirven
+                    if (tieneViajeActivo) solicitudesPendientes.length = 0;
                 }
 
                 if (evento.eventType !== "INSERT" && evento.eventType !== "UPDATE") return;
@@ -328,7 +240,6 @@ export function useAlertaConductor({
                     viaje.cancelado_por === userId
                 ) {
                     viajeActivoRef.current = false;
-                    if (enLinea) void iniciarSeguimiento();
                     return;
                 }
 
@@ -352,18 +263,24 @@ export function useAlertaConductor({
 
       // Si no se pudo consultar, se bloquean alertas por seguridad.
       viajeActivoRef.current = tieneViajeActivo !== false;
-
-      if (!viajeActivoRef.current) {
-        await iniciarSeguimiento();
-      }
     };
 
     void inicializar();
 
+    // La posición llega del rastreo compartido: las alertas ya no abren otro watcher
+    const usarPosicion = (posicion: Coordenadas | null) => {
+      ubicacionRef.current = posicion;
+      setUbicacionDisponibleInterno(Boolean(posicion));
+      if (posicion) procesarPendientes();
+    };
+    const dejarDeEscuchar = useUbicacionConductor.subscribe((estado, anterior) => {
+      if (estado.posicion !== anterior.posicion) usarPosicion(estado.posicion);
+    });
+    usarPosicion(useUbicacionConductor.getState().posicion);
+
     return () => {
       efectoActivo = false;
-      seguimiento?.remove();
-      seguimiento = null;
+      dejarDeEscuchar();
       ubicacionRef.current = null;
       Vibration.cancel();
       void supabase.removeChannel(canal);

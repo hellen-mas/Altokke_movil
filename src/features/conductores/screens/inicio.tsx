@@ -1,14 +1,15 @@
 import { AvatarPerfil } from "@/shared/components/ui/AvatarPerfil";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
+import { AvisoGps } from "@/features/conductores/components/AvisoGps";
 import { AccesosRapidosConductor } from "@/features/conductores/components/AccesosRapidosConductor";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
 import { useViajeConductor } from "@/features/conductores/hooks/use-viaje-conductor";
 import { conductorService } from "@/features/conductores/services/conductorService";
-import { detenerRastreoSegundoPlano } from "@/features/conductores/services/rastreoGpsConductor";
+import { revisarImpedimentoGps } from "@/features/conductores/services/rastreoGpsConductor";
 import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
+import { MENSAJES_GPS } from "@/features/conductores/utils/modoGps";
 import { crearEstilos } from "./inicio.styles";
 import { formatearSoles } from "@/shared/utils/formato";
-import * as Location from "expo-location";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -21,16 +22,6 @@ import {
   Text,
   View,
 } from "react-native";
-
-/** Devuelve por qué no se puede conectar, o null si el GPS y el permiso están listos. */
-async function revisarUbicacion(): Promise<string | null> {
-  if (!(await Location.hasServicesEnabledAsync())) {
-    return "El GPS está apagado. Actívalo para recibir viajes.";
-  }
-  let permiso = await Location.getForegroundPermissionsAsync();
-  if (!permiso.granted) permiso = await Location.requestForegroundPermissionsAsync();
-  return permiso.granted ? null : "Falta el permiso de ubicación para recibir viajes.";
-}
 
 export default function InicioConductorScreen() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
@@ -74,56 +65,6 @@ export default function InicioConductorScreen() {
     };
   }, [perfil.id]);
 
-  // Telemetría GPS continua mientras el conductor está en línea (para que los pasajeros vean mototaxis reales en el mapa)
-  useEffect(() => {
-    if (!perfil.id || perfil.id === "conductor-local" || !perfil.enLinea || tieneViajeActivo) {
-      return;
-    }
-
-    let activo = true;
-    let subscripcion: Location.LocationSubscription | null = null;
-
-    const iniciarTransmisionGps = async () => {
-      try {
-        const { status } = await Location.getForegroundPermissionsAsync();
-        if (!activo || status !== Location.PermissionStatus.GRANTED) return;
-
-        const sub = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.Balanced,
-            timeInterval: 8000,
-            distanceInterval: 10,
-          },
-          (loc) => {
-            if (!activo) return;
-            void conductorService.actualizarUbicacion(
-              perfil.id,
-              loc.coords.latitude,
-              loc.coords.longitude
-            );
-          }
-        );
-
-        if (activo) {
-          subscripcion = sub;
-        } else {
-          sub.remove();
-        }
-      } catch (err) {
-        console.warn("Aviso en el GPS del conductor:", err);
-      }
-    };
-
-    void iniciarTransmisionGps();
-
-    return () => {
-      activo = false;
-      if (subscripcion) {
-        subscripcion.remove();
-      }
-    };
-  }, [perfil.id, perfil.enLinea, tieneViajeActivo]);
-
   const cambiarDisponibilidad = async () => {
     if (actualizandoEstado) return;
     if (!perfil.id || perfil.id === "conductor-local") {
@@ -152,9 +93,9 @@ export default function InicioConductorScreen() {
     try {
       // Para conectarse se exige GPS; para desconectarse no se bloquea nada
       if (nuevoEstado) {
-        const impedimento = await revisarUbicacion();
+        const impedimento = await revisarImpedimentoGps(true);
         if (impedimento) {
-          Alert.alert("No puedes conectarte", impedimento, [
+          Alert.alert("No puedes conectarte", MENSAJES_GPS[impedimento], [
             { text: "Cancelar", style: "cancel" },
             { text: "Abrir ajustes", onPress: () => void Linking.openSettings() },
           ]);
@@ -162,9 +103,6 @@ export default function InicioConductorScreen() {
         }
       }
       await actualizarPerfil({ enLinea: nuevoEstado });
-      if (!nuevoEstado) {
-        await detenerRastreoSegundoPlano();
-      }
     } catch (error) {
       console.error("Error actualizando disponibilidad:", error);
       Alert.alert(
@@ -340,6 +278,8 @@ export default function InicioConductorScreen() {
             </Pressable>
           ) : null}
         </View>
+
+        <AvisoGps />
 
         {cobroPendiente ? (
           <Pressable

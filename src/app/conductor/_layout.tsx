@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "@/shared/api/supabase";
+import { useRastreoConductor } from "@/features/conductores/hooks/use-rastreo-conductor";
 import { useSeguirViajeAsignado } from "@/features/conductores/hooks/use-viaje-conductor";
 import { obtenerEstadoConductor } from "@/features/conductores/services/conductorService";
 import { useColoresConductor } from "@/features/conductores/theme/temaConductor";
@@ -29,6 +30,7 @@ export default function ConductorLayout() {
     radioKm: 3,
   });
   useSeguirViajeAsignado(autorizado && esConductor && !verificando && !errorRed);
+  useRastreoConductor(autorizado && esConductor && !verificando && !errorRed);
 
   const verificarAcceso = useCallback(async () => {
     setErrorRed(null);

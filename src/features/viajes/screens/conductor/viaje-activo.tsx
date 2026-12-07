@@ -3,15 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, ScrollView, View } from "react-native";
 import { supabase } from "@/shared/api/supabase";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
+import { AvisoGps } from "@/features/conductores/components/AvisoGps";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { useViajeConductor } from "@/features/conductores/hooks/use-viaje-conductor";
 import { conductorService } from "@/features/conductores/services/conductorService";
 import type { ViajeConductor } from "@/features/conductores/utils/recuperacionViaje";
-import {
-  iniciarRastreoSegundoPlano,
-  detenerRastreoSegundoPlano,
-} from "@/features/conductores/services/rastreoGpsConductor";
-import * as Location from "expo-location";
 import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
 import { ModalCancelarViaje } from "@/features/viajes/components/ModalCancelarViaje";
 import { ModalChatInApp } from "@/features/viajes/components/ModalChatInApp";
@@ -125,60 +121,6 @@ export default function ViajeActivoConductor() {
     void avisarSiCancelo();
   }, [activoId]);
 
-  // 2.5 Telemetría GPS en tiempo real (primer y segundo plano con Foreground Service)
-  //     Depende de la carrera vigente, no de lo que se esté mostrando en pantalla.
-  useEffect(() => {
-    if (!userId || !activoId) return;
-
-    let activo = true;
-    let subscripcionGps: Location.LocationSubscription | null = null;
-
-    const iniciarTelemetria = async () => {
-      try {
-        // Iniciar servicio en segundo plano persistente (Android Foreground Service)
-        const rastreoIniciado = await iniciarRastreoSegundoPlano(userId);
-        if (!activo || rastreoIniciado) return;
-
-        const { status } = await Location.getForegroundPermissionsAsync();
-        if (!activo || status !== Location.PermissionStatus.GRANTED) return;
-
-        // Watcher de alta precisión en primer plano (5s o 15m)
-        const sub = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.High,
-            timeInterval: 5000,
-            distanceInterval: 15,
-          },
-          (posicion) => {
-            if (!activo) return;
-            void conductorService.actualizarUbicacion(
-              userId,
-              posicion.coords.latitude,
-              posicion.coords.longitude
-            ).catch((error) => console.warn("No se pudo transmitir la ubicación del viaje:", error));
-          }
-        );
-
-        if (!activo) {
-          sub.remove();
-          return;
-        }
-
-        subscripcionGps = sub;
-      } catch (err) {
-        console.warn("Aviso al iniciar telemetría de viaje activo:", err);
-      }
-    };
-
-    void iniciarTelemetria();
-
-    return () => {
-      activo = false;
-      subscripcionGps?.remove();
-      void detenerRastreoSegundoPlano();
-    };
-  }, [userId, activoId]);
-
   // 3. Avanzar a la siguiente etapa con los RPC
   const ejecutarAvance = async () => {
     if (!viaje) return;
@@ -190,7 +132,6 @@ export default function ViajeActivoConductor() {
       if (accion.siguiente === "finalizado") {
         // La tarifa final la fija el servidor; aquí no se envía ningún monto
         const finalizado = await viajeService.finalizarViaje(viaje.id);
-        void detenerRastreoSegundoPlano();
         await aplicar(finalizado);
       } else {
         const resultado = await conductorService.cambiarEstadoViaje(viaje.id, accion.siguiente);
@@ -230,7 +171,6 @@ export default function ViajeActivoConductor() {
     setCancelando(true);
     try {
       const resultado = await conductorService.cancelarViajeConductor(viaje.id, motivo.trim());
-      void detenerRastreoSegundoPlano();
       setModalCancelarVisible(false);
       await quitar(viaje.id);
       Alert.alert(
@@ -298,10 +238,7 @@ export default function ViajeActivoConductor() {
               await quitar(viaje.id);
               void recargar();
               // Si además hay una carrera vigente, se queda aquí para continuarla
-              if (!activoId) {
-                void detenerRastreoSegundoPlano();
-                router.replace("/conductor/solicitudes");
-              }
+              if (!activoId) router.replace("/conductor/solicitudes");
             } catch (error) {
               Alert.alert("Cobro pendiente", mensajeDeError(error, "Inténtalo nuevamente."));
               void recargar();
@@ -323,6 +260,8 @@ export default function ViajeActivoConductor() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {activoId && <AvisoGps />}
+
         {desactualizado && (
           <AvisoViajeDesactualizado styles={styles} onReintentar={() => void recargar()} />
         )}
