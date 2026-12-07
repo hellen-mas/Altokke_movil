@@ -21,12 +21,12 @@ import {
 import { useResumenViajeActivo } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useClaveViaje, useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { useAperturaChatPasajero } from "@/features/viajes/hooks/useInAppComunicacion";
 import { useCancelarViaje } from "@/features/viajes/hooks/use-cancelar-viaje";
 import { usePuntoConLimite } from "@/features/viajes/hooks/use-punto-con-limite";
 import { useRutaReal } from "@/features/viajes/hooks/use-ruta-real";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import {
   formatearHora,
   formatearSoles,
@@ -68,17 +68,16 @@ function SeguimientoActivo() {
   const [margenMapa, setMargenMapa] = useState(0);
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
-  const { userId } = useAuth();
   const { viajeActivo: viaje, viajeActivoId, recuperacion, versionCuenta } = useViaje();
   const { conectado, conexionViaje, abrirViaje } = useSeguimientoViaje();
   const resumen = useResumenViajeActivo(viaje);
   const [horaSalida] = useState(() => new Date());
-  const [asignacionChat, setAsignacionChat] = useState<string | null>(null);
 
   const consultaConductor = useConductorViaje(
     viaje, viaje?.estado === "finalizado" ? undefined : REFRESCO_UBICACION_MS,
   );
   const { conductor, asignacion } = consultaConductor;
+  const { abrir: abrirChat, ...modalChat } = useAperturaChatPasajero(viaje);
 
   const estadoViaje = viaje?.estado ?? undefined;
   const etapa = estadoViaje ? ESTADOS_PROGRESO.indexOf(estadoViaje) : -1;
@@ -248,12 +247,12 @@ function SeguimientoActivo() {
                 "Comunicación segura",
                 "Por tu seguridad y privacidad (Ley 29733), comunícate con tu conductor a través del chat de la app.",
                 [
-                  { text: "Abrir chat", onPress: () => setAsignacionChat(asignacion) },
+                  { text: "Abrir chat", onPress: abrirChat },
                   { text: "Cancelar", style: "cancel" },
                 ]
               );
             }}
-            onEscribirConductor={() => setAsignacionChat(asignacion)}
+            onEscribirConductor={abrirChat}
             onCompartirViaje={compartirViaje}
             onSolicitarCancelacion={solicitarCancelacion}
             formatearHora={formatearHora}
@@ -264,10 +263,7 @@ function SeguimientoActivo() {
 
       {/* MODAL DE CHAT IN-APP SEGURO */}
       <ModalChatInApp
-        visible={asignacion !== null && asignacion === asignacionChat}
-        onCerrar={() => setAsignacionChat(null)}
-        viajeId={viajeActivoId}
-        usuarioActualId={userId}
+        {...modalChat}
         rolUsuario="pasajero"
         fotoParticipante={conductor?.foto}
       />

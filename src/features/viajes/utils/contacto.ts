@@ -38,14 +38,15 @@ export function llamarConductor(_telefono?: string | undefined, onAbrirChat?: ()
 /** Abre el chat in-app seguro protegiendo la privacidad según LPDP Ley 29733 */
 export function escribirConductor(
   _telefono?: string | undefined,
-  onAbrirChat?: () => void
+  onAbrirChat?: () => void,
+  motivo = "Podrás usar el chat cuando se asigne un conductor a tu viaje.",
 ) {
   if (onAbrirChat) {
     onAbrirChat();
     return;
   }
   Alert.alert(
-    "Mensajería privada",
-    "La comunicación se realiza de forma segura mediante el chat dentro de la app para proteger tu número privado."
+    "Chat no disponible",
+    motivo
   );
 }
