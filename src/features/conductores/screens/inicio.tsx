@@ -3,6 +3,7 @@ import { CabeceraConductor } from "@/features/conductores/components/CabeceraCon
 import { AvisoGps } from "@/features/conductores/components/AvisoGps";
 import { AccesosRapidosConductor } from "@/features/conductores/components/AccesosRapidosConductor";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { AvisoPerfil } from "@/features/conductores/components/AvisoPerfil";
 import { useViajeConductor } from "@/features/conductores/hooks/use-viaje-conductor";
 import { conductorService } from "@/features/conductores/services/conductorService";
 import { revisarImpedimentoGps } from "@/features/conductores/services/rastreoGpsConductor";
@@ -25,7 +26,8 @@ import {
 
 export default function InicioConductorScreen() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
-  const { perfil, actualizarPerfil } = usePerfilConductor();
+  const { perfil, disponible, error: errorPerfil, recargar: recargarPerfil, actualizarPerfil } =
+    usePerfilConductor();
 
   const [resumen, setResumen] = useState<{
     viajesCompletadosHoy: number;
@@ -120,7 +122,9 @@ export default function InicioConductorScreen() {
       ? "error"
       : tieneViajeActivo
         ? "en_viaje"
-        : perfil.enLinea
+        : !disponible // sin el perfil no se sabe si está en línea
+          ? errorPerfil ? "error" : "verificando"
+          : perfil.enLinea
           ? "disponible"
           : "desconectado";
 
@@ -137,7 +141,9 @@ export default function InicioConductorScreen() {
           <AvatarPerfil nombre={perfil.nombre} uri={perfil.foto} tamano={40} />
           <View style={{ flex: 1 }}>
             <Text style={styles.seccionTitulo} numberOfLines={1}>{perfil.nombre}</Text>
-            <Text style={styles.disponibilidadDescripcion}>{perfil.estado}</Text>
+            <Text style={styles.disponibilidadDescripcion}>
+              {disponible ? perfil.estado : errorPerfil ? "Perfil no disponible" : "Cargando perfil…"}
+            </Text>
           </View>
         </View>
       </CabeceraConductor>
@@ -227,7 +233,10 @@ export default function InicioConductorScreen() {
           ) : estadoDisponibilidad === "error" ? (
             <Pressable
               style={[styles.disponibilidadBoton, styles.botonConectarse]}
-              onPress={() => void recargarViaje()}
+              onPress={() => {
+                void recargarViaje();
+                void recargarPerfil();
+              }}
             >
               <Ionicons name="refresh-outline" size={19} color="#FFFFFF" />
               <Text
@@ -280,6 +289,7 @@ export default function InicioConductorScreen() {
         </View>
 
         <AvisoGps />
+        <AvisoPerfil />
 
         {cobroPendiente ? (
           <Pressable
@@ -317,7 +327,7 @@ export default function InicioConductorScreen() {
           </Pressable>
           <View style={styles.metrica}>
             <Text style={styles.metricaValor}>
-              {perfil.viajes > 0 ? perfil.calificacion.toFixed(1) : "—"}
+              {perfil.viajes && perfil.calificacion !== null ? perfil.calificacion.toFixed(1) : "—"}
             </Text>
             <Text style={styles.metricaEtiqueta}>Calificación</Text>
           </View>
@@ -334,10 +344,9 @@ export default function InicioConductorScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.seccionTitulo}>Tu vehículo</Text>
             <Text style={styles.disponibilidadDescripcion}>
-              {perfil.vehiculo.placa && perfil.vehiculo.placa !== "—"
-                ? [perfil.vehiculo.marca, perfil.vehiculo.modelo, perfil.vehiculo.placa]
-                    .filter((valor) => valor && valor !== "—").join(" · ")
-                : "Sin datos registrados"}
+              {perfil.vehiculo
+                ? [perfil.vehiculo.marca, perfil.vehiculo.modelo, perfil.vehiculo.placa].filter(Boolean).join(" · ")
+                : disponible ? "Sin vehículo registrado" : "No disponible"}
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={c.textoSec} />

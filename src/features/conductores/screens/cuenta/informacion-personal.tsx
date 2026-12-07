@@ -7,12 +7,15 @@ import { router } from "expo-router";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { DatoPersonal } from "@/features/conductores/components/DatoPersonal";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { AvisoPerfil } from "@/features/conductores/components/AvisoPerfil";
 import { AvisoInformativo } from "@/shared/components/ui";
 import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
 
 export default function InformacionPersonalConductor() {
   const { estilos: styles } = useTemaConductor(crearEstilos);
-  const { perfil, recargar } = usePerfilConductor();
+  const { perfil, disponible, recargar } = usePerfilConductor();
+  // "No registrado" = se consultó y no existe; "No disponible" = no se pudo consultar
+  const falta = disponible ? "No registrado" : "No disponible";
   const { userId } = useAuth();
   const { subiendo, cambiarFoto } = useSubirAvatar({
     userId,
@@ -25,18 +28,11 @@ export default function InformacionPersonalConductor() {
 
   const campos = [
     { icono: "person" as const, titulo: "Nombre completo", valor: perfil.nombre, editable: false },
-    { icono: "card" as const, titulo: "DNI", valor: perfil.dni || "—", editable: false },
-    { icono: "call" as const, titulo: "Teléfono", valor: perfil.telefono || "No especificado", editable: false },
-    { icono: "mail" as const, titulo: "Correo electrónico", valor: perfil.correo || "No especificado", editable: false },
-    { icono: "calendar" as const, titulo: "Fecha de nacimiento", valor: perfil.fechaNacimiento, editable: false },
-    { icono: "location" as const, titulo: "Ciudad", valor: perfil.ciudad, editable: false },
-    {
-      icono: "people" as const,
-      titulo: "Contacto de emergencia",
-      valor: `${perfil.contactoEmergencia.nombre} (${perfil.contactoEmergencia.parentesco})`,
-      valorSecundario: perfil.contactoEmergencia.telefono,
-      editable: false,
-    },
+    { icono: "card" as const, titulo: "DNI", valor: perfil.dni || falta, editable: false },
+    { icono: "call" as const, titulo: "Teléfono", valor: perfil.telefono || falta, editable: false },
+    { icono: "mail" as const, titulo: "Correo electrónico", valor: perfil.correo || falta, editable: false },
+    { icono: "calendar" as const, titulo: "Fecha de nacimiento", valor: perfil.fechaNacimiento || falta, editable: false },
+    { icono: "people" as const, titulo: "Contacto de emergencia", valor: falta, editable: false },
   ];
 
   return (
@@ -52,6 +48,8 @@ export default function InformacionPersonalConductor() {
           </Pressable>
         </View>
 
+        <AvisoPerfil />
+
         <View style={styles.cardDatos}>
           {campos.map((c) => (
             <DatoPersonal
@@ -59,7 +57,6 @@ export default function InformacionPersonalConductor() {
               icono={c.icono}
               titulo={c.titulo}
               valor={c.valor}
-              valorSecundario={c.valorSecundario}
               editable={false}
             />
           ))}

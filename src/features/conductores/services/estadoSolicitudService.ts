@@ -1,9 +1,11 @@
 import { supabase } from "@/shared/api/supabase";
+import type { EstadoConductor } from "./conductorService";
 
 // El estado vigente de revisión vive en conductores_perfil.estado.
-export async function obtenerDestinoInicialConductor(
+// Esta es la única lectura: null = no hay solicitud; un fallo se lanza.
+export async function consultarEstadoConductor(
   usuarioId: string
-): Promise<"/(auth)/estado-solicitud" | "/conductor/inicio"> {
+): Promise<EstadoConductor | null> {
   if (!usuarioId) {
     throw new Error("Se requiere el ID del conductor.");
   }
@@ -21,7 +23,12 @@ export async function obtenerDestinoInicialConductor(
     );
   }
 
-  return data?.estado === "aprobado"
-    ? "/conductor/inicio"
-    : "/(auth)/estado-solicitud";
+  return (data?.estado as EstadoConductor | undefined) ?? null;
+}
+
+export async function obtenerDestinoInicialConductor(
+  usuarioId: string
+): Promise<"/(auth)/estado-solicitud" | "/conductor/inicio"> {
+  const estado = await consultarEstadoConductor(usuarioId);
+  return estado === "aprobado" ? "/conductor/inicio" : "/(auth)/estado-solicitud";
 }

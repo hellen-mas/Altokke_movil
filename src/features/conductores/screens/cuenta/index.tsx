@@ -7,6 +7,7 @@ import { AvatarPerfil } from "@/shared/components/ui/AvatarPerfil";
 import { FilaOpcionMenu } from "@/shared/components/ui/FilaOpcionMenu";
 import { formatearSoles } from "@/shared/utils/formato";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { AvisoPerfil } from "@/features/conductores/components/AvisoPerfil";
 import { BotonCerrarSesion, type GrupoOpcionesCuenta } from "@/shared/components/cuenta";
 
 const GRUPOS_CONDUCTOR: GrupoOpcionesCuenta[] = [
@@ -30,7 +31,7 @@ const GRUPOS_CONDUCTOR: GrupoOpcionesCuenta[] = [
 ];
 
 export default function CuentaConductor() {
-  const { perfil } = usePerfilConductor();
+  const { perfil, disponible } = usePerfilConductor();
 
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
 
@@ -42,12 +43,16 @@ export default function CuentaConductor() {
           <AvatarPerfil nombre={perfil.nombre} uri={perfil.foto} tamano={54} />
           <View style={styles.descripcion}>
             <Text style={styles.nombre} numberOfLines={2}>{perfil.nombre}</Text>
-            <Text style={styles.detalle}>{perfil.estado} · {perfil.viajes} viajes</Text>
+            <Text style={styles.detalle}>
+              {disponible ? `${perfil.estado} · ${perfil.viajes ?? "—"} viajes` : "Datos no disponibles"}
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
         </Pressable>
 
-        <FilaOpcionMenu icono="wallet-outline" titulo="Billetera" descripcion={formatearSoles(perfil.saldoBilletera)}
+        <AvisoPerfil />
+
+        <FilaOpcionMenu icono="wallet-outline" titulo="Billetera" descripcion={perfil.saldoBilletera === null ? "Saldo no disponible" : formatearSoles(perfil.saldoBilletera)}
           onPress={() => router.push("/conductor/billetera")} ultimo />
 
         {GRUPOS_CONDUCTOR.map((grupo) => (

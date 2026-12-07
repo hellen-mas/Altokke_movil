@@ -46,7 +46,8 @@ export default function ViajeActivoConductor() {
   const viaje = panel === "cobro" && cobroPendiente ? cobroPendiente : activo ?? cobroPendiente;
   const activoId = activo?.id ?? null;
   const viajeSeguido = useRef<string | null>(null);
-  const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null; foto: string | null } | null>(null);
+  const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null; foto: string | null; fallo: boolean } | null>(null);
+  const [intentoPasajero, setIntentoPasajero] = useState(0);
   const [avanzando, setAvanzando] = useState(false);
   const [confirmandoCobro, setConfirmandoCobro] = useState(false);
   // Un solo cerrojo: avance y cobro no se ejecutan dos veces ni a la vez
@@ -66,20 +67,26 @@ export default function ViajeActivoConductor() {
     }, [recargar])
   );
 
-  // 2. Nombre del pasajero (RPC obtener_pasajero_viaje de Juan; si falla, se muestra "Pasajero")
+  // 2. Nombre del pasajero. Si la consulta falla se avisa y se puede reintentar; el viaje sigue igual.
   //    Se guarda junto con el id del viaje: así nunca se muestra el nombre de un viaje anterior.
   const viajeId = viaje?.id ?? null;
   useEffect(() => {
     if (!viajeId) return;
     let activo = true;
-    void conductorService.obtenerPasajeroViaje(viajeId).then((pasajero) => {
-      if (activo) setPasajeroCargado({ viajeId, nombre: pasajero?.nombreCompleto || null, foto: pasajero?.fotoUrl ?? null });
-    });
+    conductorService.obtenerPasajeroViaje(viajeId).then(
+      (pasajero) => {
+        if (activo) setPasajeroCargado({ viajeId, nombre: pasajero?.nombreCompleto || null, foto: pasajero?.fotoUrl ?? null, fallo: false });
+      },
+      () => {
+        if (activo) setPasajeroCargado({ viajeId, nombre: null, foto: null, fallo: true });
+      }
+    );
     return () => {
       activo = false;
     };
-  }, [viajeId]);
+  }, [viajeId, intentoPasajero]);
   const nombrePasajero = pasajeroCargado?.viajeId === viajeId ? pasajeroCargado.nombre : null;
+  const falloPasajero = pasajeroCargado?.viajeId === viajeId && pasajeroCargado.fallo;
 
   // 2.3 Suscripción Supabase Realtime a cambios en el viaje activo (cancelación por pasajero, etc.)
   //     Al volver a primer plano la consulta se repite sola (focusManager en app/_layout).
@@ -314,6 +321,14 @@ export default function ViajeActivoConductor() {
           origen={origen}
           destino={destino}
         />
+
+        {falloPasajero && (
+          <AvisoViajeDesactualizado
+            styles={styles}
+            texto="No pudimos cargar los datos del pasajero. Toca para reintentar."
+            onReintentar={() => setIntentoPasajero((n) => n + 1)}
+          />
+        )}
 
         <DetallesViajeConductor
           styles={styles}
