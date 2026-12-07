@@ -66,7 +66,7 @@ export default function InicioConductorScreen() {
 
   const cambiarDisponibilidad = async () => {
     if (actualizandoEstado) return;
-    if (!perfil.id || perfil.id === "conductor-local") {
+    if (!perfil.id) {
       Alert.alert(
         "Perfil no disponible",
         "No se pudo identificar tu cuenta de conductor.",
@@ -318,7 +318,7 @@ export default function InicioConductorScreen() {
           </View>
           <Pressable style={styles.metrica} accessibilityRole="button" onPress={() => router.push("/conductor/ganancias")}>
             <Text style={styles.metricaValor}>
-              {resumen ? `S/ ${resumen.totalHoy.toFixed(2)}` : "—"}
+              {resumen ? formatearSoles(resumen.totalHoy) : "—"}
             </Text>
             <Text style={styles.metricaEtiqueta}>Ganancias</Text>
           </Pressable>

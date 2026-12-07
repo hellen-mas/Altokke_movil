@@ -399,11 +399,6 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
       fontSize: 12,
       color: c.textoSec,
     },
-    accionTexto: {
-      fontSize: 12,
-      fontWeight: "700",
-      color: c.primario,
-    },
     estadoContainer: {
       backgroundColor: c.superficie,
       borderRadius: 16,

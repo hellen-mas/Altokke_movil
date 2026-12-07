@@ -265,31 +265,6 @@ const styles = StyleSheet.create({
     right: 18,
     top: 19,
   },
-  tarjetaVerificada: {
-    backgroundColor: "#EAF5EF",
-    borderWidth: 1,
-    borderColor: "#C4E5D1",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 6,
-  },
-  cabeceraVerificada: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  tituloVerificado: {
-    color: paletaColores.primaryHover,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  nombreVerificado: {
-    color: paletaColores.textoClaro,
-    fontSize: 16,
-    fontWeight: "700",
-    lineHeight: 22,
-  },
   pieFormulario: {
     marginTop: 26,
     gap: 12,

@@ -67,7 +67,7 @@ export function useViajeConductor() {
     (viajeId: string, etapa: ViajeConductor["estado"]) =>
       guardar((datos) =>
         datos.activo?.id === viajeId
-          ? aplicarCambioViaje(datos, { ...datos.activo, estado: etapa })
+          ? aplicarCambioViaje(datos, { ...datos.activo, estado: etapa, actualizado_en: null })
           : datos
       ),
     [guardar]

@@ -1,8 +1,11 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { TabActions } from "@react-navigation/native";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -39,6 +42,20 @@ export default function ReportarIncidenteConductor() {
   const [enviando, setEnviando] = useState(false);
   // Se cierra al primer toque, antes de que el botón se vuelva a dibujar
   const envioEnCurso = useRef(false);
+
+  const { origen } = useLocalSearchParams<{ origen?: string }>();
+  const navigation = useNavigation();
+  const volverAlViaje = useCallback(() => {
+    const tabs = navigation.getParent();
+    if (origen !== "viaje" || !tabs) return false;
+    tabs.dispatch(TabActions.jumpTo("viaje-activo"));
+    return true;
+  }, [navigation, origen]);
+
+  useFocusEffect(useCallback(() => {
+    const suscripcion = BackHandler.addEventListener("hardwareBackPress", volverAlViaje);
+    return () => suscripcion.remove();
+  }, [volverAlViaje]));
 
   const enviarReporte = async () => {
     if (envioEnCurso.current) return;
@@ -136,6 +153,9 @@ export default function ReportarIncidenteConductor() {
       <CabeceraConductor
           titulo="Reportar incidente"
           mostrarAtras
+          onAtras={() => {
+            if (!volverAlViaje()) router.back();
+          }}
           compacta
         />
 

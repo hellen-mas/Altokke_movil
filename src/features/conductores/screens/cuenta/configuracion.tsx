@@ -4,8 +4,9 @@ import { CabeceraConductor } from "@/features/conductores/components/CabeceraCon
 import { OpcionCuenta } from "@/features/conductores/components/OpcionCuenta";
 import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 
 export default function ConfiguracionConductor() {
@@ -14,6 +15,8 @@ export default function ConfiguracionConductor() {
   const { logout } = useAuth();
 
   const [eliminandoCuenta, setEliminandoCuenta] = useState(false);
+  // Se cierra al primer toque, antes de que la pantalla se vuelva a dibujar
+  const eliminacionEnCurso = useRef(false);
   const cambiarApariencia = () => {
     Alert.alert(
       "Apariencia",
@@ -32,7 +35,7 @@ export default function ConfiguracionConductor() {
   };
 
   const confirmarEliminarCuenta = () => {
-    if (eliminandoCuenta) return;
+    if (eliminacionEnCurso.current) return;
 
     Alert.alert(
       "Eliminar cuenta",
@@ -46,6 +49,8 @@ export default function ConfiguracionConductor() {
           text: "Eliminar cuenta",
           style: "destructive",
           onPress: async () => {
+            if (eliminacionEnCurso.current) return;
+            eliminacionEnCurso.current = true;
             try {
               setEliminandoCuenta(true);
 
@@ -53,12 +58,13 @@ export default function ConfiguracionConductor() {
 
               router.replace("/(auth)/bienvenida");
             } catch (error: unknown) {
-              const mensaje = error instanceof Error ? error.message : "Inténtalo nuevamente.";
+              const mensaje = mapearErrorDatabase(error, error instanceof Error ? error.message : "Inténtalo nuevamente.");
               Alert.alert(
                 "No se pudo eliminar la cuenta",
                 mensaje
               );
             } finally {
+              eliminacionEnCurso.current = false;
               setEliminandoCuenta(false);
             }
           },
@@ -136,7 +142,7 @@ export default function ConfiguracionConductor() {
           <OpcionCuenta
             icono="trash"
             titulo="Eliminar cuenta"
-            descripcion="Borrar definitivamente tus datos"
+            descripcion={eliminandoCuenta ? "Eliminando tu cuenta…" : "Perder el acceso a tu cuenta"}
             peligro
             ultimo
             onPress={confirmarEliminarCuenta}

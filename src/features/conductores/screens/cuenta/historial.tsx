@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { conductorService } from "@/features/conductores/services/conductorService";
 import type { EstadoViaje } from "@/features/conductores/types/conductor";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { formatearSoles } from "@/shared/utils/formato";
 
 export type ViajeReal = {
   id: string;
@@ -51,7 +52,7 @@ const TarjetaHistorialConductor = React.memo(function TarjetaHistorialConductor(
     >
       <View style={styles.filaHeader}>
         <View>
-          <Text style={[styles.monto, { color: colores.texto }]}>S/ {viaje.monto.toFixed(2)}</Text>
+          <Text style={[styles.monto, { color: colores.texto }]}>{formatearSoles(viaje.monto)}</Text>
           <Text style={[styles.fecha, { color: colores.secundario }]}>{viaje.fecha}, {viaje.hora}</Text>
         </View>
         <View
@@ -232,7 +233,7 @@ export default function HistorialConductor() {
           <Text
             style={[styles.resumenValor, { color: colores.exitoTexto }]}
           >
-            {resumen.data ? `S/ ${resumen.data.totalSemana.toFixed(2)}` : "—"}
+            {resumen.data ? formatearSoles(resumen.data.totalSemana) : "—"}
           </Text>
           <Text
             style={[styles.resumenEtiqueta, { color: colores.secundario }]}

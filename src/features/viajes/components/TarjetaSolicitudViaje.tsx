@@ -83,11 +83,11 @@ export function TarjetaSolicitudViaje({
         notificarEventoPush({
           evento: "contraoferta",
           viajeId: solicitud.id,
-          mensaje: `Un conductor te propuso S/ ${tarifaOfertada.toFixed(2)}`,
+          mensaje: `Un conductor te propuso ${formatearSoles(tarifaOfertada)}`,
         });
         Alert.alert(
           "Contraoferta enviada",
-          `Ofreciste S/ ${tarifaOfertada.toFixed(2)}. El pasajero decidirá si acepta.`
+          `Ofreciste ${formatearSoles(tarifaOfertada)}. El pasajero decidirá si acepta.`
         );
         setMostrarContraoferta(false);
         setOfertaEnviada(tarifaOfertada);
@@ -168,7 +168,7 @@ export function TarjetaSolicitudViaje({
             >
               <Ionicons name="remove" size={18} color={c.texto} />
             </Pressable>
-            <Text style={styles.textoTarifaOfertada}>S/ {tarifaOfertada.toFixed(2)}</Text>
+            <Text style={styles.textoTarifaOfertada}>{formatearSoles(tarifaOfertada)}</Text>
             <Pressable
               style={styles.botonPaso}
               onPress={() => setTarifaOfertada((t) => t + 0.5)}

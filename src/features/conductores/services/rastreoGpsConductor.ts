@@ -59,6 +59,10 @@ if (!TaskManager.isTaskDefined(TAREA_RASTREO_GPS_CONDUCTOR)) {
       const conductorId = await resolverConductorActivo();
 
       if (ultimaUbicacion && conductorId) {
+        useUbicacionConductor.getState().setPosicion({
+          latitude: ultimaUbicacion.coords.latitude,
+          longitude: ultimaUbicacion.coords.longitude,
+        });
         try {
           await conductorService.actualizarUbicacion(
             conductorId,

@@ -12,6 +12,8 @@ import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
 import { ModalCancelarViaje } from "@/features/viajes/components/ModalCancelarViaje";
 import { ModalChatInApp } from "@/features/viajes/components/ModalChatInApp";
 import { viajeService } from "@/features/viajes/services/viajeService";
+import { puntoValido } from "@/features/viajes/utils/navegacionConductor";
+import { puedeCancelarViaje } from "@/features/viajes/utils/operacionesViajePasajero";
 import { crearCerrojo, mensajeParaConductor } from "@/features/viajes/utils/solicitudesConductor";
 import { formatearSoles } from "@/shared/utils/formato";
 import { crearEstilos } from "./viaje-activo.styles";
@@ -19,9 +21,9 @@ import {
   ACCION_POR_ESTADO,
   AccionesViajeConductor,
   AvisoViajeDesactualizado,
+  BarraCarreraConductor,
   CabeceraYMapaViajeConductor,
   DetallesViajeConductor,
-  ESTADOS_CANCELABLES,
   TITULO_POR_ESTADO,
   VistaCargaViajeConductor,
   VistaErrorViajeConductor,
@@ -164,6 +166,7 @@ export default function ViajeActivoConductor() {
       } else {
         const resultado = await conductorService.cambiarEstadoViaje(viaje.id, accion.siguiente);
         await cambiarEtapa(viaje.id, resultado.estado_nuevo as ViajeConductor["estado"]);
+        void recargar(); // trae la hora que puso el servidor (la usa el tiempo de espera)
       }
     } catch (error) {
       console.error("Error al avanzar la etapa del viaje:", error);
@@ -194,7 +197,7 @@ export default function ViajeActivoConductor() {
   };
 
   // 4. Cancelación con motivo
-  const puedeCancelar = Boolean(viaje) && ESTADOS_CANCELABLES.includes(viaje?.estado ?? "");
+  const puedeCancelar = puedeCancelarViaje(viaje?.estado);
 
   const confirmarCancelacionConductor = async (motivo: string) => {
     if (!viaje || cancelando) return;
@@ -241,8 +244,6 @@ export default function ViajeActivoConductor() {
   // ESTADO: viaje en curso
   const accion = ACCION_POR_ESTADO[viaje.estado ?? ""];
   const encabezado = TITULO_POR_ESTADO[viaje.estado ?? ""] ?? TITULO_POR_ESTADO.aceptado;
-  const origen = { latitude: viaje.origen_lat, longitude: viaje.origen_lng };
-  const destino = { latitude: viaje.destino_lat, longitude: viaje.destino_lng };
   const distancia = viaje.distancia_km != null ? `${Number(viaje.distancia_km).toFixed(1)} km` : "—";
   const metodoPago = viaje.metodo_pago === "yape" ? "Yape" : viaje.metodo_pago === "plin" ? "Plin" : "Efectivo";
 
@@ -302,6 +303,17 @@ export default function ViajeActivoConductor() {
     <View style={styles.pantalla}>
       <CabeceraConductor titulo="Viaje activo" mostrarAtras compacta />
 
+      {viaje.estado !== "finalizado" && (
+        <BarraCarreraConductor
+          styles={styles}
+          estadoViaje={viaje.estado ?? ""}
+          viajeId={viaje.id}
+          recogida={puntoValido(viaje.origen_lat, viaje.origen_lng)}
+          destino={puntoValido(viaje.destino_lat, viaje.destino_lng)}
+          esperandoDesde={viaje.actualizado_en}
+        />
+      )}
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
@@ -318,8 +330,10 @@ export default function ViajeActivoConductor() {
           encabezado={encabezado}
           estadoViaje={viaje.estado ?? ""}
           viajeId={viaje.id}
-          origen={origen}
-          destino={destino}
+          origenLat={viaje.origen_lat}
+          origenLng={viaje.origen_lng}
+          destinoLat={viaje.destino_lat}
+          destinoLng={viaje.destino_lng}
         />
 
         {falloPasajero && (

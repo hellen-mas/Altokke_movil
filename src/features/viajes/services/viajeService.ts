@@ -85,7 +85,7 @@ export const viajeService = {
     return data;
   },
 
-  async finalizarViaje(viajeId: string, _tarifaFinal?: number) {
+  async finalizarViaje(viajeId: string) {
     if (!viajeId) throw new Error("Se requiere el identificador del viaje.");
     try {
       const { error } = await supabase.rpc("finalizar_viaje", { p_viaje_id: viajeId });

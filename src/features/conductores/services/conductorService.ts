@@ -157,7 +157,7 @@ export const conductorService = {
     return data || [];
   },
 
-  async aceptarSolicitud(viajeId: string, _conductorId?: string): Promise<void> {
+  async aceptarSolicitud(viajeId: string): Promise<void> {
     const { error } = await supabase.rpc("aceptar_viaje", { p_viaje_id: viajeId });
     if (error) throw error;
   },
@@ -227,11 +227,6 @@ export const conductorService = {
       .maybeSingle();
     if (error) throw error;
     return data;
-  },
-
-  async finalizarViaje(viajeId: string, _tarifaFinal?: number, _conductorId?: string): Promise<void> {
-    const { error } = await supabase.rpc("finalizar_viaje", { p_viaje_id: viajeId });
-    if (error) throw error;
   },
 
   async actualizarUbicacion(conductorId: string, lat: number, lng: number): Promise<void> {

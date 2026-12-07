@@ -179,18 +179,4 @@ const styles = StyleSheet.create({
     paddingTop: 28,
     gap: 12,
   },
-
-  botonVolver: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    minHeight: 44,
-  },
-
-  textoVolver: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: paletaColores.textoSecundarioClaro,
-  },
 });
