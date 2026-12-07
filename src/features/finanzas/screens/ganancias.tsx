@@ -201,7 +201,7 @@ export default function GananciasConductor() {
             <View style={styles.tarjeta}>
               <View style={styles.filaResumen}>
                 <Text style={styles.tituloSeccion}>Últimos viajes</Text>
-                <Pressable accessibilityRole="button" onPress={() => router.push("/conductor/cuenta/historial")}>
+                <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/conductor/cuenta/historial", params: { origen: "ganancias" } }, { withAnchor: true })}>
                   <Text style={styles.variacionTexto}>Historial</Text>
                 </Pressable>
               </View>

@@ -1,6 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useMemo, useState } from "react";
-import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { BackHandler, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { TabActions } from "@react-navigation/native";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { useUserId } from "@/features/autenticacion/hooks/useAuth";
@@ -147,6 +149,21 @@ export default function HistorialConductor() {
 
   const viajes = lista.data;
 
+  // Si se abrió desde Ganancias, "Volver" regresa allí y no al menú de Cuenta
+  const { origen } = useLocalSearchParams<{ origen?: string }>();
+  const navigation = useNavigation();
+  const volverAGanancias = useCallback(() => {
+    const tabs = navigation.getParent();
+    if (origen !== "ganancias" || !tabs) return false;
+    tabs.dispatch(TabActions.jumpTo("ganancias"));
+    return true;
+  }, [navigation, origen]);
+
+  useFocusEffect(useCallback(() => {
+    const suscripcion = BackHandler.addEventListener("hardwareBackPress", volverAGanancias);
+    return () => suscripcion.remove();
+  }, [volverAGanancias]));
+
   const filtrados = useMemo(() => {
     return (viajes ?? []).filter((v) => filtro === "todos" || v.estado === filtro);
   }, [viajes, filtro]);
@@ -186,6 +203,7 @@ export default function HistorialConductor() {
         titulo="Historial"
         mostrarAtras
         compacta
+        onAtras={() => { if (!volverAGanancias()) router.back(); }}
       />
 
       <View
