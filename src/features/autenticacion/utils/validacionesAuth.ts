@@ -1,8 +1,8 @@
-import { reglaCorreo } from "@/shared/utils/validacionesEsquemas";
+import { reglaCorreo, reglaPasswordSegura } from "@/shared/utils/validacionesEsquemas";
 import * as yup from "yup";
 
 export const esquemaNuevaContrasena = yup.object({
-  password: yup.string().required("Requerido").min(8, "Mínimo 8 caracteres"),
+  password: reglaPasswordSegura,
   confirmPassword: yup
     .string()
     .required("Requerido")

@@ -1,4 +1,6 @@
+import { validarFortalezaPassword } from "../utils/fortalezaPassword";
 import { useState, useCallback } from "react";
+import { useAuthStore } from "../store/authStore";
 import { Alert } from "react-native";
 import { authService } from "@/features/autenticacion/services/authService";
 import { traducirErrorAuth } from "@/features/autenticacion/utils/erroresAuth";
@@ -7,25 +9,14 @@ import { useAsyncLock } from "@/shared/hooks/useAsyncLock";
 export interface OpcionesCambiarPassword {
   onExito?: () => void;
   cerrarSesionAlTerminar?: boolean;
+  enRecuperacion?: boolean;
+  requierePasswordActual?: boolean;
 }
 
-// Regla de fortaleza estándar (8+ carácteres, mayúscula, minúscula, número y símbolo)
-export const REGEX_PASSWORD_SEGURA = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&._\-#^()+=~`{}[\]:;"'<>,/|\\])[A-Za-z\d@$!%*?&._\-#^()+=~`{}[\]:;"'<>,/|\\]{8,}$/;
-
-export function validarFortalezaPassword(password: string): { valida: boolean; mensaje?: string } {
-  if (!password || password.length < 8) {
-    return { valida: false, mensaje: "La contraseña debe tener al menos 8 caracteres." };
-  }
-  if (!REGEX_PASSWORD_SEGURA.test(password)) {
-    return {
-      valida: false,
-      mensaje: "La contraseña debe incluir al menos una mayúscula, una minúscula, un número y un símbolo.",
-    };
-  }
-  return { valida: true };
-}
+export { validarFortalezaPassword } from "../utils/fortalezaPassword";
 
 export function useCambiarPassword(opciones: OpcionesCambiarPassword = {}) {
+  const logout = useAuthStore((s) => s.logout);
   const [cargando, setCargando] = useState(false);
   const { ejecutarSeguro } = useAsyncLock();
 
@@ -38,6 +29,11 @@ export function useCambiarPassword(opciones: OpcionesCambiarPassword = {}) {
 
       if (nuevaPassword !== confirmarPassword) {
         Alert.alert("Las contraseñas no coinciden", "Verifica que ambas contraseñas escritas sean iguales.");
+        return false;
+      }
+
+      if (opciones.requierePasswordActual && !passwordActual) {
+        Alert.alert("Ingresa tu contraseña actual");
         return false;
       }
 
@@ -54,8 +50,13 @@ export function useCambiarPassword(opciones: OpcionesCambiarPassword = {}) {
 
       const resultado = await ejecutarSeguro(async () => {
         setCargando(true);
+        const cuenta = useAuthStore.getState().userId;
         try {
-          await authService.actualizarPassword(nuevaPassword);
+          const sesion = await authService.obtenerSesionActiva();
+          if (!sesion || sesion.user.id !== cuenta) throw new Error("No hay una sesión activa.");
+          await authService.actualizarPassword(sesion, nuevaPassword, passwordActual, opciones.enRecuperacion);
+          if (!await authService.sigueActiva(sesion)) return false;
+          if (opciones.cerrarSesionAlTerminar || opciones.enRecuperacion) await logout();
 
           if (opciones.onExito) {
             opciones.onExito();
@@ -67,7 +68,7 @@ export function useCambiarPassword(opciones: OpcionesCambiarPassword = {}) {
           }
           return true;
         } catch (error: unknown) {
-          Alert.alert("Error al actualizar", traducirErrorAuth(error));
+          if (useAuthStore.getState().userId === cuenta) Alert.alert("Error al actualizar", traducirErrorAuth(error));
           return false;
         } finally {
           setCargando(false);
@@ -76,7 +77,7 @@ export function useCambiarPassword(opciones: OpcionesCambiarPassword = {}) {
 
       return resultado ?? false;
     },
-    [ejecutarSeguro, opciones]
+    [ejecutarSeguro, opciones, logout]
   );
 
   return {

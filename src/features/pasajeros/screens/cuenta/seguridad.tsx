@@ -1,3 +1,5 @@
+import { router } from "expo-router";
+import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import {
@@ -23,13 +25,18 @@ import { useCambiarPassword } from "@/features/autenticacion/hooks/useCambiarPas
 
 export default function Seguridad() {
   const { colores } = useAltokkeTheme();
+  const { user } = useAuth();
+  const social = Boolean(user?.identities?.length) && !user?.identities?.some((identidad) => identidad.provider === "email");
+  const [passwordActual, setPasswordActual] = useState("");
   const [modalVisible, setModalVisible] = useState(false);
   const [nuevaPassword, setNuevaPassword] = useState("");
   const [confirmarPassword, setConfirmarPassword] = useState("");
 
   const { cargando: actualizando, cambiarPassword } = useCambiarPassword({
+    requierePasswordActual: true,
     onExito: () => {
       setModalVisible(false);
+      setPasswordActual("");
       setNuevaPassword("");
       setConfirmarPassword("");
       Alert.alert(
@@ -42,12 +49,13 @@ export default function Seguridad() {
   const cerrarModal = () => {
     if (actualizando) return;
     setModalVisible(false);
+    setPasswordActual("");
     setNuevaPassword("");
     setConfirmarPassword("");
   };
 
   const ejecutarCambioPassword = async () => {
-    await cambiarPassword(nuevaPassword, confirmarPassword);
+    await cambiarPassword(nuevaPassword, confirmarPassword, passwordActual);
   };
 
   return (
@@ -92,7 +100,7 @@ export default function Seguridad() {
             icono="lock-closed-outline"
             titulo="Contraseña"
             descripcion="Cambia tu clave de inicio de sesión"
-            onPress={() => setModalVisible(true)}
+            onPress={() => social ? router.push("/recuperar-cuenta") : setModalVisible(true)}
             ultimo
           />
         </ContenedorGrupoAjustes>
@@ -154,6 +162,8 @@ export default function Seguridad() {
               caracteres, una mayúscula, un número y un símbolo.
             </Text>
 
+            <CampoTexto etiqueta="Contraseña actual" value={passwordActual} onChangeText={setPasswordActual} esPassword />
+
             <CampoTexto
               etiqueta="Nueva contraseña"
               placeholder="Mínimo 8 caracteres"
@@ -174,7 +184,7 @@ export default function Seguridad() {
               onPress={ejecutarCambioPassword}
               disabled={
                 actualizando ||
-                !nuevaPassword ||
+                !passwordActual || !nuevaPassword ||
                 !confirmarPassword
               }
               accessibilityRole="button"
@@ -242,10 +252,6 @@ const styles = StyleSheet.create({
   introDescripcion: {
     fontSize: 13,
     lineHeight: 20,
-  },
-  proximamente: {
-    fontSize: 12,
-    fontWeight: "500",
   },
   modalFondo: {
     flex: 1,

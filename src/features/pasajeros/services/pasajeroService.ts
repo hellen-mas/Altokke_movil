@@ -1,3 +1,6 @@
+import { ErrorCuenta, normalizarTelefonoPeruano } from "@/features/autenticacion/utils/estadoPerfil";
+import { esTelefonoValido } from "@/shared/utils/validaciones";
+import { crearColaPorCuenta } from "../utils/colaPreferencias";
 import { supabase } from "@/shared/api/supabase";
 
 export interface DireccionGuardada {
@@ -47,8 +50,8 @@ export interface PerfilPasajero {
   correo: string;
   telefono: string;
   fotoUrl: string | null;
-  calificacion: number;
-  viajesCount: number;
+  calificacion: number | null;
+  viajesCount: number | null;
   dni: string;
   fechaNacimiento: string;
   genero: string;
@@ -78,14 +81,34 @@ async function obtenerPreferenciasActuales(userId: string): Promise<Preferencias
   return (data?.preferencias as PreferenciasPasajero) || {};
 }
 
+const encolarPreferencias = crearColaPorCuenta();
+
+async function verificarCuenta(userId: string) {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || data.session?.user.id !== userId) throw new ErrorCuenta("Tu sesión cambió. Inténtalo de nuevo.");
+}
+
+function actualizarPreferencias(userId: string, combinar: (actuales: PreferenciasPasajero) => PreferenciasPasajero) {
+  return encolarPreferencias(userId, async () => {
+    await verificarCuenta(userId);
+    const preferencias = combinar(await obtenerPreferenciasActuales(userId));
+    await verificarCuenta(userId);
+    const { data, error } = await supabase.from("pasajeros_perfil")
+      .update({ preferencias }).eq("usuario_id", userId).select("usuario_id").maybeSingle();
+    if (error) throw error;
+    if (!data) throw new ErrorCuenta("No se encontró el perfil para guardar tus preferencias.");
+    return preferencias;
+  });
+}
+
 export const pasajeroService = {
-  async obtenerPerfil(userId: string, metadataUsuario?: any): Promise<PerfilPasajero> {
+  async obtenerPerfil(userId: string, correo = ""): Promise<PerfilPasajero | null> {
     if (!userId) throw new Error("Se requiere el ID de usuario para obtener su perfil");
 
     const [usuarioRes, perfilRes, viajesCountRes] = await Promise.all([
       supabase
         .from("usuarios")
-        .select("id, nombre, apellidos, telefono, avatar_url, foto_url")
+        .select("id, nombre, apellidos, telefono, dni, fecha_nacimiento, avatar_url, foto_url")
         .eq("id", userId)
         .maybeSingle(),
       supabase
@@ -100,18 +123,16 @@ export const pasajeroService = {
         .eq("estado", "finalizado"),
     ]);
 
+    if (usuarioRes.error) throw usuarioRes.error;
+    if (perfilRes.error) throw perfilRes.error;
+    if (viajesCountRes.error) throw viajesCountRes.error;
     const dataUsuario = usuarioRes.data;
     const dataPerfil = perfilRes.data;
+    if (!dataUsuario || !dataPerfil) return null;
 
-    const nombre = (
-      dataUsuario?.nombre ||
-      metadataUsuario?.nombre ||
-      metadataUsuario?.full_name?.split(" ")[0] ||
-      "Pasajero"
-    ).trim();
-
-    const apellidos = (dataUsuario?.apellidos || metadataUsuario?.apellidos || "").trim();
-    const preferencias: PreferenciasPasajero = (dataPerfil?.preferencias as PreferenciasPasajero) || {};
+    const nombre = dataUsuario.nombre.trim();
+    const apellidos = dataUsuario.apellidos.trim();
+    const preferencias = (dataPerfil.preferencias as PreferenciasPasajero) || {};
 
     return {
       id: userId,
@@ -119,14 +140,14 @@ export const pasajeroService = {
       apellidos,
       nombreCompleto: apellidos ? `${nombre} ${apellidos}` : nombre,
       primerNombre: formatearPrimerNombre(nombre),
-      correo: metadataUsuario?.email || "",
-      telefono: dataUsuario?.telefono || metadataUsuario?.telefono || "",
-      fotoUrl: dataUsuario?.avatar_url || dataUsuario?.foto_url || metadataUsuario?.avatar_url || null,
-      calificacion: Number(dataPerfil?.calificacion_promedio ?? 5.0),
-      viajesCount: viajesCountRes.count ?? 0,
-      dni: metadataUsuario?.dni || preferencias.dni || "Sin registrar",
-      fechaNacimiento: metadataUsuario?.fecha_nacimiento || preferencias.fechaNacimiento || "Sin registrar",
-      genero: preferencias.genero || "Sin registrar",
+      correo,
+      telefono: dataUsuario.telefono ?? "",
+      fotoUrl: dataUsuario.avatar_url || dataUsuario.foto_url || null,
+      calificacion: dataPerfil.calificacion_promedio ?? null,
+      viajesCount: viajesCountRes.count ?? null,
+      dni: dataUsuario.dni ?? "",
+      fechaNacimiento: preferencias.fechaNacimiento || dataUsuario.fecha_nacimiento || "",
+      genero: preferencias.genero || "",
       contactoEmergencia: preferencias.contactoEmergencia,
       preferencias,
     };
@@ -147,13 +168,19 @@ export const pasajeroService = {
     const camposUsuario: { nombre?: string; apellidos?: string; telefono?: string } = {};
     if (datos.nombre !== undefined) camposUsuario.nombre = datos.nombre.trim();
     if (datos.apellidos !== undefined) camposUsuario.apellidos = datos.apellidos.trim();
-    if (datos.telefono !== undefined) camposUsuario.telefono = datos.telefono.trim();
+    if (datos.telefono !== undefined) {
+      const telefono = normalizarTelefonoPeruano(datos.telefono);
+      if (!esTelefonoValido(telefono)) throw new ErrorCuenta("Ingresa un teléfono peruano de 9 dígitos que empiece en 9.");
+      camposUsuario.telefono = telefono;
+    }
 
     if (Object.keys(camposUsuario).length > 0) {
+      await verificarCuenta(userId);
       const { error } = await supabase
         .from("usuarios")
         .update(camposUsuario)
         .eq("id", userId);
+      if (error?.code === "23505" && camposUsuario.telefono) throw new ErrorCuenta("Este teléfono ya está asociado a otra cuenta.");
       if (error) throw error;
     }
 
@@ -167,15 +194,14 @@ export const pasajeroService = {
       await this.guardarPreferencias(userId, nuevasPreferencias);
     }
 
-    // Solo viajan los campos que cambiaron; los que quedan en undefined no se tocan.
-    supabase.auth.updateUser({
-      data: {
-        nombre: datos.nombre,
-        apellidos: datos.apellidos,
-        telefono: datos.telefono,
-        dni: datos.dni,
-      },
-    }).catch((err) => console.warn("Aviso al sincronizar auth metadata:", err));
+    if (Object.keys(camposUsuario).length > 0) {
+      try {
+        await verificarCuenta(userId);
+        await supabase.auth.updateUser({ data: camposUsuario });
+      } catch {
+        // El cambio ya quedó guardado en el perfil del pasajero.
+      }
+    }
   },
 
   /**
@@ -187,54 +213,24 @@ export const pasajeroService = {
     userId: string,
     nuevasPreferencias: Partial<PreferenciasPasajero>
   ): Promise<PreferenciasPasajero> {
-    const actuales = await obtenerPreferenciasActuales(userId);
-    const preferenciasCombinadas: PreferenciasPasajero = {
-      ...actuales,
-      ...nuevasPreferencias,
-    };
-
-    const { data, error } = await supabase
-      .from("pasajeros_perfil")
-      .update({
-        preferencias: preferenciasCombinadas,
-      })
-      .eq("usuario_id", userId)
-      .select("usuario_id")
-      .maybeSingle();
-
-    if (error) {
-      console.error("Error al actualizar preferencias:", error);
-      throw error;
-    }
-
-    if (!data) {
-      throw new Error(
-        "No se encontró un perfil de pasajero que puedas actualizar."
-      );
-    }
-
-    return preferenciasCombinadas;
+    return actualizarPreferencias(userId, (actuales) => ({ ...actuales, ...nuevasPreferencias }));
   },
 
   async guardarDireccion(userId: string, direccion: DireccionGuardada): Promise<DireccionGuardada[]> {
-    const actuales = await obtenerPreferenciasActuales(userId);
-    const direcciones = [...(actuales.direcciones || [])];
-    const index = direcciones.findIndex((d) => d.id === direccion.id);
-
-    if (index >= 0) {
-      direcciones[index] = direccion;
-    } else {
-      direcciones.push(direccion);
-    }
-
-    await this.guardarPreferencias(userId, { direcciones });
-    return direcciones;
+    const preferencias = await actualizarPreferencias(userId, (actuales) => {
+      const direcciones = [...(actuales.direcciones || [])];
+      const index = direcciones.findIndex((d) => d.id === direccion.id);
+      if (index >= 0) direcciones[index] = direccion;
+      else direcciones.push(direccion);
+      return { ...actuales, direcciones };
+    });
+    return preferencias.direcciones ?? [];
   },
 
   async eliminarDireccion(userId: string, direccionId: string): Promise<DireccionGuardada[]> {
-    const actuales = await obtenerPreferenciasActuales(userId);
-    const direcciones = (actuales.direcciones || []).filter((d) => d.id !== direccionId);
-    await this.guardarPreferencias(userId, { direcciones });
-    return direcciones;
+    const preferencias = await actualizarPreferencias(userId, (actuales) => ({
+      ...actuales, direcciones: (actuales.direcciones || []).filter((d) => d.id !== direccionId),
+    }));
+    return preferencias.direcciones ?? [];
   },
 };

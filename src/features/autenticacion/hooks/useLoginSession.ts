@@ -1,8 +1,11 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { Alert, Keyboard } from "react-native";
 import { router } from "expo-router";
 import { supabase } from "@/shared/api/supabase";
-import { useAuth, type RolUsuario } from "@/features/autenticacion/hooks/useAuth";
+import { useAuthStore } from "../store/authStore";
+import { esSesionRecuperacion } from "../services/recuperacionSesion";
+import { resolverPerfilAcceso } from "../utils/estadoPerfil";
+import type { User } from "@supabase/supabase-js";
 import { authService } from "@/features/autenticacion/services/authService";
 import { obtenerDestinoInicialConductor } from "@/features/conductores/services/estadoSolicitudService";
 import { traducirErrorAuth } from "@/features/autenticacion/utils/erroresAuth";
@@ -10,39 +13,63 @@ import { TipoDatosLogin } from "@/features/autenticacion/utils/validacionesAuth"
 
 export function useLoginSession() {
   const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+  const setSession = useAuthStore((s) => s.setSession);
   const bloqueoEnvioRef = useRef(false);
+  const recuperacion = useAuthStore((s) => s.recuperacionPendiente);
+  useEffect(() => {
+    if (recuperacion) router.replace("/recuperar-cuenta/nueva-contrasena");
+  }, [recuperacion]);
 
-  const procesarSesionUsuario = useCallback(async (user: { id: string; user_metadata?: Record<string, unknown> }) => {
-    // Si el usuario ya tiene fila en public.usuarios, priorizar su rol y dni registrados
-    const { data: perfil } = await supabase
-      .from("usuarios")
-      .select("rol, dni")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    const rol = (perfil?.rol || user.user_metadata?.rol) as RolUsuario | undefined;
-    const dni = (perfil?.dni || user.user_metadata?.dni) as string | undefined;
-
-    if (!rol || !dni) {
-      Alert.alert("¡Bienvenido!", "Completa tu registro seleccionando tu rol.", [
-        { text: "Continuar", onPress: () => router.replace("/crear-cuenta") },
+  const procesarSesionUsuario = useCallback(async function procesarSesionUsuario(user: User): Promise<void> {
+    const sesion = await authService.obtenerSesionActiva();
+    if (!sesion || sesion.user.id !== user.id || await esSesionRecuperacion(sesion)) return;
+    const { data: perfil, error } = await supabase.from("usuarios").select("rol, dni, estado_cuenta").eq("id", user.id).maybeSingle();
+    if (!await authService.sigueActiva(sesion)) return;
+    const verificacion = resolverPerfilAcceso(perfil, error);
+    if (verificacion.tipo === "error") {
+      Alert.alert("No pudimos verificar tu perfil", "Revisa tu conexión e inténtalo de nuevo.", [
+        { text: "Cancelar", style: "cancel" },
+        { text: "Reintentar", onPress: async () => {
+          if (bloqueoEnvioRef.current) return;
+          bloqueoEnvioRef.current = true;
+          setLoading(true);
+          try {
+            if (await authService.sigueActiva(sesion)) await procesarSesionUsuario(user);
+          } catch (error) {
+            Alert.alert("Inicio de sesión", traducirErrorAuth(error));
+          } finally {
+            bloqueoEnvioRef.current = false;
+            setLoading(false);
+          }
+        } },
       ]);
       return;
     }
-
-    login(rol);
+    if (perfil && perfil.estado_cuenta !== "activo") {
+      await authService.tieneSesionActiva();
+      return;
+    }
+    if (verificacion.tipo === "incompleto") {
+      Alert.alert("Completa tu registro", "Selecciona el tipo de cuenta para continuar.", [
+        { text: "Continuar", onPress: () => void authService.obtenerSesionActiva().then((sesion) => {
+          if (sesion?.user.id === user.id && !useAuthStore.getState().recuperacionPendiente) router.replace("/crear-cuenta");
+        }).catch(() => Alert.alert("No pudimos verificar tu sesión", "Inténtalo de nuevo.")) },
+      ]);
+      return;
+    }
+    const { rol } = verificacion;
+    setSession(sesion, rol);
 
     if (rol === "conductor") {
       const destino = await obtenerDestinoInicialConductor(user.id);
-      router.replace(destino);
+      if (await authService.sigueActiva(sesion)) router.replace(destino);
       return;
     }
 
     router.replace("/mapa");
-  }, [login]);
+  }, [setSession]);
 
-  const ejecutarAutenticacion = useCallback(async (accion: () => Promise<any>) => {
+  const ejecutarAutenticacion = useCallback(async (accion: () => Promise<User | null>) => {
     // Cerrojo contra toques repetidos o envíos en paralelo
     if (bloqueoEnvioRef.current || loading) return;
 
@@ -51,6 +78,11 @@ export function useLoginSession() {
     setLoading(true);
 
     try {
+      const sesion = await authService.obtenerSesionActiva();
+      if (sesion && await esSesionRecuperacion(sesion)) {
+        router.replace("/recuperar-cuenta/nueva-contrasena");
+        return;
+      }
       const user = await accion();
       if (user) {
         await procesarSesionUsuario(user);
