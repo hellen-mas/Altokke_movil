@@ -6,9 +6,11 @@ import { router } from "expo-router";
 import { DatosConductorPasajero } from "./DatosConductorPasajero";
 import { EstadoRecuperacionViaje } from "./EstadoRecuperacionViaje";
 import type { ConsultaConductorViaje } from "../hooks/use-conductor-viaje";
+import type { EstadoConexionViaje } from "../hooks/use-viaje-en-vivo";
 
 export interface ContenidoViajeActivoProps {
-  conectado: boolean;
+  conexionViaje: EstadoConexionViaje;
+  onConsultarViaje: () => void;
   terminado: boolean;
   ubicacionReal: boolean;
   consultaConductor: ConsultaConductorViaje;
@@ -42,7 +44,8 @@ export interface ContenidoViajeActivoProps {
 }
 
 export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
-  conectado,
+  conexionViaje,
+  onConsultarViaje,
   terminado,
   ubicacionReal,
   consultaConductor,
@@ -70,11 +73,14 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
       contentContainerStyle={[styles.contenido, { paddingBottom: espacioFinal }]}
     >
       <EstadoRecuperacionViaje enContenido />
-      {!conectado && (
+      {conexionViaje !== "conectado" && (
         <View style={[styles.avisoSinConexion, { backgroundColor: colores.errorFondo }]}>
           <Ionicons name="cloud-offline-outline" size={18} color={colores.error} />
-          <Text style={[styles.avisoSinConexionTexto, { color: colores.error }]}>
-            Sin conexión. Reintentando...
+          <Text style={[styles.avisoSinConexionTexto, { color: colores.error }]}
+            accessibilityRole={conexionViaje === "interrumpido" ? "button" : undefined}
+            onPress={conexionViaje === "interrumpido" ? onConsultarViaje : undefined}>
+            {conexionViaje === "conectando" ? "Conectando con el viaje…"
+              : "Mostramos el último estado del viaje. Consultar de nuevo"}
           </Text>
         </View>
       )}

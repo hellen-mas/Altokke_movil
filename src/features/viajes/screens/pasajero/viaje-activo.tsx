@@ -20,8 +20,8 @@ import {
 } from "@/features/viajes/constants/pasajero";
 import { useResumenViajeActivo } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useClaveViaje, useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { useCancelarViaje } from "@/features/viajes/hooks/use-cancelar-viaje";
-import { useCancelacionConductor } from "@/features/viajes/hooks/useCancelacionConductor";
 import { usePuntoConLimite } from "@/features/viajes/hooks/use-punto-con-limite";
 import { useRutaReal } from "@/features/viajes/hooks/use-ruta-real";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
@@ -69,8 +69,8 @@ function SeguimientoActivo() {
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { userId } = useAuth();
-  const { viajeActivo: viaje, viajeActivoId, recuperacion } = useViaje();
-  const { conectado, abrirViaje } = useSeguimientoViaje();
+  const { viajeActivo: viaje, viajeActivoId, recuperacion, versionCuenta } = useViaje();
+  const { conectado, conexionViaje, abrirViaje } = useSeguimientoViaje();
   const resumen = useResumenViajeActivo(viaje);
   const [horaSalida] = useState(() => new Date());
   const [asignacionChat, setAsignacionChat] = useState<string | null>(null);
@@ -90,15 +90,8 @@ function SeguimientoActivo() {
     esCancelable,
     modalVisible,
     cerrarModal,
-    confirmarCancelación,
-  } = useCancelarViaje(estadoViaje);
-
-  useCancelacionConductor(viajeActivoId, ({ motivo }) => {
-    Alert.alert(
-      "Conductor canceló la carrera",
-      `El conductor no pudo continuar: "${motivo}". Se ha reabierto la búsqueda de otro mototaxi.`,
-    );
-  });
+    confirmarCancelacion,
+  } = useCancelarViaje();
 
   // Posición real del conductor (si la está enviando).
   const ubicacionReal =
@@ -234,7 +227,10 @@ function SeguimientoActivo() {
         >
           <ContenidoViajeActivo
             espacioFinal={ALTO_PIE_PANEL + espacioOculto}
-            conectado={conectado}
+            conexionViaje={conexionViaje}
+            onConsultarViaje={() => {
+              if (viajeActivoId) void useViajeStore.getState().conciliarViajeActivo(viajeActivoId, versionCuenta);
+            }}
             terminado={terminado}
             ubicacionReal={Boolean(ubicacionReal)}
             consultaConductor={consultaConductor}
@@ -278,12 +274,12 @@ function SeguimientoActivo() {
 
       {/* MODAL DE CANCELACIÓN */}
       <ModalCancelarViaje
-        visible={modalVisible}
+        visible={modalVisible && (esCancelable || cancelando)}
         rol="pasajero"
         advertenciaLlegada={
           estadoViaje === "esperando_pasajero"
         }
-        onConfirmar={confirmarCancelación}
+        onConfirmar={confirmarCancelacion}
         onCerrar={cerrarModal}
         cargando={cancelando}
       />
