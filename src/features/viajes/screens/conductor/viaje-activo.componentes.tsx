@@ -142,6 +142,8 @@ interface TarjetaCobroViajeProps {
   metodoPago: string;
   pagaCon?: number | null;
   vuelto?: number | null;
+  confirmando: boolean;
+  bloqueado: boolean;
   onConfirmarCobro: () => void;
 }
 
@@ -153,6 +155,8 @@ function TarjetaCobroViajeConductor({
   metodoPago,
   pagaCon,
   vuelto,
+  confirmando,
+  bloqueado,
   onConfirmarCobro,
 }: TarjetaCobroViajeProps) {
   return (
@@ -190,9 +194,20 @@ function TarjetaCobroViajeConductor({
         )}
       </View>
 
-      <Pressable style={[styles.botonEtapa, styles.cobroBoton]} onPress={onConfirmarCobro}>
-        <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
-        <Text style={styles.botonEtapaTexto}>Pago recibido</Text>
+      <Pressable
+        style={[styles.botonEtapa, styles.cobroBoton, (confirmando || bloqueado) && { opacity: 0.7 }]}
+        onPress={onConfirmarCobro}
+        disabled={confirmando || bloqueado}
+        accessibilityRole="button"
+      >
+        {confirmando ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <>
+            <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
+            <Text style={styles.botonEtapaTexto}>Pago recibido</Text>
+          </>
+        )}
       </Pressable>
     </View>
   );
@@ -213,6 +228,46 @@ export function VistaCargaViajeConductor({
         <Text style={styles.centroTexto}>Verificando tu viaje...</Text>
       </View>
     </View>
+  );
+}
+
+export function VistaErrorViajeConductor({
+  styles,
+  colores,
+  onReintentar,
+}: {
+  styles: EstilosViaje;
+  colores: ColoresConductor;
+  onReintentar: () => void;
+}) {
+  return (
+    <View style={styles.pantalla}>
+      <CabeceraConductor titulo="Viaje activo" mostrarAtras compacta />
+      <View style={styles.centro}>
+        <Ionicons name="cloud-offline-outline" size={52} color={colores.textoSec} />
+        <Text style={styles.centroTitulo}>No pudimos verificar tu viaje</Text>
+        <Text style={styles.centroTexto}>Revisa tu conexión a internet e inténtalo de nuevo.</Text>
+        <Pressable style={styles.botonEtapa} onPress={onReintentar} accessibilityRole="button">
+          <Text style={styles.botonEtapaTexto}>Reintentar</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+export function AvisoViajeDesactualizado({
+  styles,
+  texto = "Sin conexión: estos datos pueden estar desactualizados. Toca para reintentar.",
+  onReintentar,
+}: {
+  styles: EstilosViaje;
+  texto?: string;
+  onReintentar: () => void;
+}) {
+  return (
+    <Pressable style={styles.avisoDesactualizado} onPress={onReintentar} accessibilityRole="button">
+      <Text style={styles.avisoDesactualizadoTexto}>{texto}</Text>
+    </Pressable>
   );
 }
 
@@ -293,6 +348,8 @@ export function AccionesViajeConductor({
   colores,
   accion,
   avanzando,
+  confirmandoCobro,
+  bloqueado,
   cancelando,
   puedeCancelar,
   estadoViaje,
@@ -309,6 +366,9 @@ export function AccionesViajeConductor({
   colores: ColoresConductor;
   accion?: { texto: string; icono: keyof typeof Ionicons.glyphMap; siguiente: EstadoIntermedio | "finalizado" };
   avanzando: boolean;
+  confirmandoCobro: boolean;
+  /** Hay una acción sin verificar: no se permite repetirla */
+  bloqueado: boolean;
   cancelando: boolean;
   puedeCancelar: boolean;
   estadoViaje: string | null;
@@ -325,9 +385,9 @@ export function AccionesViajeConductor({
     <View style={styles.acciones}>
       {accion && (
         <Pressable
-          style={[styles.botonEtapa, avanzando && { opacity: 0.7 }]}
+          style={[styles.botonEtapa, (avanzando || bloqueado) && { opacity: 0.7 }]}
           onPress={onAvanzarEtapa}
-          disabled={avanzando}
+          disabled={avanzando || bloqueado}
         >
           {avanzando ? (
             <ActivityIndicator color="#FFFFFF" />
@@ -349,6 +409,8 @@ export function AccionesViajeConductor({
           metodoPago={metodoPago}
           pagaCon={pagaCon}
           vuelto={vuelto}
+          confirmando={confirmandoCobro}
+          bloqueado={bloqueado}
           onConfirmarCobro={onConfirmarCobro}
         />
       )}
@@ -356,7 +418,7 @@ export function AccionesViajeConductor({
       {puedeCancelar && (
         <Pressable
           style={[styles.botonCancelar, cancelando && { opacity: 0.5 }]}
-          disabled={cancelando || avanzando}
+          disabled={cancelando || avanzando || bloqueado}
           onPress={onAbrirCancelar}
         >
           <Ionicons name="close-circle-outline" size={19} color={colores.error} />

@@ -1,10 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import { StackActions, type NavigationState } from "@react-navigation/native";
 import { Tabs, Redirect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "@/shared/api/supabase";
+import { useRastreoConductor } from "@/features/conductores/hooks/use-rastreo-conductor";
+import { useSeguirViajeAsignado } from "@/features/conductores/hooks/use-viaje-conductor";
 import { obtenerEstadoConductor } from "@/features/conductores/services/conductorService";
 import { useColoresConductor } from "@/features/conductores/theme/temaConductor";
 import { useAlertaConductor } from "@/features/notificaciones/hooks/useAlertaConductor";
@@ -20,11 +22,15 @@ export default function ConductorLayout() {
   const [autorizado, setAutorizado] = useState(false);
   const [errorRed, setErrorRed] = useState<string | null>(null);
   const userId = useUserId();
+  // Cuenta que ya pasó la verificación: un corte de red posterior no la saca de su viaje
+  const usuarioVerificado = useRef<string | null>(null);
 
   useAlertaConductor({
     habilitado: autorizado && !verificando,
     radioKm: 3,
   });
+  useSeguirViajeAsignado(autorizado && esConductor && !verificando && !errorRed);
+  useRastreoConductor(autorizado && esConductor && !verificando && !errorRed);
 
   const verificarAcceso = useCallback(async () => {
     setErrorRed(null);
@@ -52,7 +58,10 @@ export default function ConductorLayout() {
 
       const estado = await obtenerEstadoConductor(user.id);
       setAutorizado(estado === "aprobado");
+      usuarioVerificado.current = estado === "aprobado" ? user.id : null;
     } catch (error) {
+      const { data: sesion } = await supabase.auth.getSession();
+      if (usuarioVerificado.current && sesion.session?.user.id === usuarioVerificado.current) return;
       setAutorizado(false);
       console.warn("Aviso verificando rol/estado de conductor:", error);
       setErrorRed("No se pudo conectar con el servidor para verificar tu cuenta. Comprueba tu red.");

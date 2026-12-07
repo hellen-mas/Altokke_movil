@@ -1,11 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import type { SolicitudViajeItem } from "../hooks/use-solicitudes-conductor";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { type ColoresConductor, useTemaConductor } from "@/features/conductores/theme/temaConductor";
 import { formatearSoles } from "@/shared/utils/formato";
 import { contraofertaService } from "@/features/viajes/services/contraofertaService";
 import { notificarEventoPush } from "@/features/viajes/services/pushNotificacionHelper";
+import { crearCerrojo } from "@/features/viajes/utils/solicitudesConductor";
 
 //Se reexporta para que quien use la tarjeta pueda usar el tipo de dato de la solicitud de viaje desde aqui
 export type { SolicitudViajeItem }
@@ -15,6 +16,8 @@ export interface TarjetaSolicitudViajeProps {
   onAceptar: (viajeId: string) => Promise<void> | void;
   onRechazar: (viajeId: string) => void;
   aceptando?: boolean;
+  /** Hay otra aceptación en curso: no se permite tocar nada en esta tarjeta */
+  bloqueada?: boolean;
 }
 
 //Hace cuanto se creó la solicitud de viaje "ahora", "hace ... minutos", etc.
@@ -38,6 +41,7 @@ export function TarjetaSolicitudViaje({
   onAceptar,
   onRechazar,
   aceptando = false,
+  bloqueada = false,
 }: TarjetaSolicitudViajeProps) {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
 
@@ -46,6 +50,15 @@ export function TarjetaSolicitudViaje({
     Math.round(solicitud.tarifaEstimada + 1)
   );
   const [enviandoOferta, setEnviandoOferta] = useState(false);
+  const [ofertaEnviada, setOfertaEnviada] = useState<number | null>(null);
+  const [cerrojoOferta] = useState(crearCerrojo);
+
+  // Vuelve a dibujar la tarjeta cada 30 s para actualizar el "Hace X min"
+  const [, setReloj] = useState(0);
+  useEffect(() => {
+    const intervalo = setInterval(() => setReloj((n) => n + 1), 30000);
+    return () => clearInterval(intervalo);
+  }, []);
 
   const enviarContraoferta = async () => {
     const validacion = contraofertaService.validarLimitesContraoferta(
@@ -58,6 +71,7 @@ export function TarjetaSolicitudViaje({
       return;
     }
 
+    if (!cerrojoOferta.tomar()) return;
     try {
       setEnviandoOferta(true);
       const res = await contraofertaService.crearContraoferta({
@@ -76,6 +90,7 @@ export function TarjetaSolicitudViaje({
           `Ofreciste S/ ${tarifaOfertada.toFixed(2)}. El pasajero decidirá si acepta.`
         );
         setMostrarContraoferta(false);
+        setOfertaEnviada(tarifaOfertada);
       } else {
         Alert.alert("Aviso", res.mensaje || "No se pudo registrar la contraoferta.");
       }
@@ -83,6 +98,7 @@ export function TarjetaSolicitudViaje({
       const msg = err instanceof Error ? err.message : "No se pudo enviar la contraoferta.";
       Alert.alert("Error", msg);
     } finally {
+      cerrojoOferta.soltar();
       setEnviandoOferta(false);
     }
   };
@@ -174,6 +190,12 @@ export function TarjetaSolicitudViaje({
         </View>
       )}
 
+      {ofertaEnviada != null && (
+        <Text style={styles.avisoOferta}>
+          Contraoferta enviada: {formatearSoles(ofertaEnviada)}. Esperando al pasajero.
+        </Text>
+      )}
+
       {/* BOTONES */}
       <View style={styles.botones}>
         <Pressable
@@ -182,7 +204,7 @@ export function TarjetaSolicitudViaje({
             pressed && { backgroundColor: c.superficieSuave },
           ]}
           onPress={() => onRechazar(solicitud.id)}
-          disabled={aceptando || enviandoOferta}
+          disabled={aceptando || bloqueada || enviandoOferta}
         >
           <Ionicons name="close" size={18} color={c.texto} />
           <Text style={styles.botonRechazarTexto}>Rechazar</Text>
@@ -195,7 +217,7 @@ export function TarjetaSolicitudViaje({
             pressed && { opacity: 0.8 },
           ]}
           onPress={() => setMostrarContraoferta((v) => !v)}
-          disabled={aceptando || enviandoOferta}
+          disabled={aceptando || bloqueada || enviandoOferta}
         >
           <Ionicons
             name="pricetag-outline"
@@ -219,7 +241,7 @@ export function TarjetaSolicitudViaje({
             aceptando && { opacity: 0.7 },
           ]}
           onPress={() => onAceptar(solicitud.id)}
-          disabled={aceptando || enviandoOferta}
+          disabled={aceptando || bloqueada || enviandoOferta}
         >
           {aceptando ? (
             <ActivityIndicator color="#FFFFFF" />
@@ -269,6 +291,7 @@ const crearEstilos = (c: ColoresConductor) =>
       paddingVertical: 4,
     },
     datoTexto: { fontSize: 12, fontWeight: "700", color: c.texto },
+    avisoOferta: { marginTop: 10, fontSize: 12, fontWeight: "700", color: c.primario },
     botones: { flexDirection: "row", gap: 8, marginTop: 12 },
     botonRechazar: {
       flex: 1,

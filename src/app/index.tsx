@@ -45,8 +45,10 @@ export default function Index() {
           error
         );
 
+        // Sin red no se manda a revisión: el módulo del conductor
+        // vuelve a verificar y ofrece "Reintentar conexión"
         if (activo) {
-          setDestinoConductor("/(auth)/estado-solicitud");
+          setDestinoConductor("/conductor/inicio");
         }
       }
     };

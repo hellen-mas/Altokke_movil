@@ -315,6 +315,17 @@ export const crearEstilos = (c: ColoresConductor) =>
       color: c.textoSec,
       marginBottom: 8,
     },
+    avisoDesactualizado: {
+      padding: 12,
+      borderRadius: 12,
+      backgroundColor: c.ambarSuave,
+      marginBottom: 12,
+    },
+    avisoDesactualizadoTexto: {
+      fontSize: 12,
+      fontWeight: "700",
+      color: c.ambar,
+    },
     cobroTarjeta: {
       alignItems: "center",
     },

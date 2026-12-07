@@ -274,7 +274,7 @@ export const conductorService = {
   async obtenerSolicitudesPendientes() {
     const { data, error } = await supabase
       .from("viajes")
-      .select("id, pasajero_id, origen_texto, destino_texto, distancia_km, tarifa_estimada, metodo_pago, tipo_servicio, paga_con, vuelto_estimado, creado_en")
+      .select("id, pasajero_id, origen_texto, destino_texto, origen_lat, origen_lng, distancia_km, tarifa_estimada, metodo_pago, tipo_servicio, paga_con, vuelto_estimado, creado_en")
       .eq("estado", "buscando")
       .is("conductor_id", null)
       .order("creado_en", { ascending: false })
@@ -331,6 +331,13 @@ export const conductorService = {
       );
     }
     
+    return data;
+  },
+
+  /** Cómo quedó realmente un viaje; se usa cuando una acción falla y no se sabe si se aplicó. */
+  async obtenerViaje(viajeId: string) {
+    const { data, error } = await supabase.from("viajes").select("*").eq("id", viajeId).maybeSingle();
+    if (error) throw error;
     return data;
   },
 
