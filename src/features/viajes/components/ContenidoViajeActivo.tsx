@@ -3,19 +3,21 @@ import { View, Text, Pressable, StyleSheet } from "react-native";
 import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { TarjetaConductor } from "./TarjetaConductor";
-import type { ConductorViaje } from "../hooks/use-conductor-viaje";
+import { DatosConductorPasajero } from "./DatosConductorPasajero";
+import { EstadoRecuperacionViaje } from "./EstadoRecuperacionViaje";
+import type { ConsultaConductorViaje } from "../hooks/use-conductor-viaje";
 
 export interface ContenidoViajeActivoProps {
   conectado: boolean;
   terminado: boolean;
   ubicacionReal: boolean;
-  conductor: ConductorViaje | null;
+  consultaConductor: ConsultaConductorViaje;
   origenLugar: { nombre: string };
   destino: { nombre: string };
   horaSalida: Date;
-  horaLlegada: Date;
+  horaLlegada: Date | null;
   tarifa: number;
+  tarifaAcordada: boolean;
   esCancelable: boolean;
   cancelando: boolean;
   colores: {
@@ -43,12 +45,13 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
   conectado,
   terminado,
   ubicacionReal,
-  conductor,
+  consultaConductor,
   origenLugar,
   destino,
   horaSalida,
   horaLlegada,
   tarifa,
+  tarifaAcordada,
   esCancelable,
   cancelando,
   colores,
@@ -66,6 +69,7 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
       showsVerticalScrollIndicator={false}
       contentContainerStyle={[styles.contenido, { paddingBottom: espacioFinal }]}
     >
+      <EstadoRecuperacionViaje enContenido />
       {!conectado && (
         <View style={[styles.avisoSinConexion, { backgroundColor: colores.errorFondo }]}>
           <Ionicons name="cloud-offline-outline" size={18} color={colores.error} />
@@ -94,7 +98,7 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
       )}
 
       <Text style={[styles.seccion, { color: colores.texto }]}>Tu conductor</Text>
-      <TarjetaConductor conductor={conductor} />
+      <DatosConductorPasajero consulta={consultaConductor} />
 
       <View style={styles.acciones}>
         <Pressable
@@ -156,7 +160,7 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
           </View>
           <View style={styles.llegada}>
             <Text style={[styles.etiqueta, { color: colores.secundario }]}>Llegada estimada</Text>
-            <Text style={[styles.hora, { color: colores.texto }]}>{formatearHora(horaLlegada)}</Text>
+            <Text style={[styles.hora, { color: colores.texto }]}>{horaLlegada ? formatearHora(horaLlegada) : "Por confirmar"}</Text>
           </View>
         </View>
       </View>
@@ -165,7 +169,9 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
         <View style={styles.tarifaMonto}>
           <Ionicons name="ticket-outline" size={24} color={colores.exitoTexto} />
           <View>
-            <Text style={[styles.etiqueta, { color: colores.secundario }]}>Tarifa estimada</Text>
+            <Text style={[styles.etiqueta, { color: colores.secundario }]}>
+              {tarifaAcordada ? "Tarifa acordada" : "Tarifa estimada"}
+            </Text>
             <Text style={[styles.tarifaValor, { color: colores.texto }]}>{formatearSoles(tarifa)}</Text>
           </View>
         </View>

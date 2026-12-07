@@ -43,6 +43,9 @@ export interface EstadoAutenticacion {
   init: () => () => void;
 }
 
+let usuarioCerrandoSesion: string | null = null;
+let versionCierreSesion = 0;
+
 export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
   session: null,
   user: null,
@@ -54,13 +57,16 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
 
   setSession: (session, rolConfirmado) => {
     const user = session?.user ?? null;
+    if (user && user.id === usuarioCerrandoSesion) return;
     const roleFromMeta = (user?.user_metadata?.rol as RolUsuario) ?? (user ? "pasajero" : null);
     const override = user && get().userId === user.id ? get().overrideRole : null;
+    const userRole = rolConfirmado === undefined ? override || roleFromMeta : rolConfirmado;
+    useViajeStore.getState().cambiarCuenta(userRole === "pasajero" ? user?.id ?? null : null);
     set({
       session,
       user,
       userId: user?.id ?? null,
-      userRole: rolConfirmado === undefined ? override || roleFromMeta : rolConfirmado,
+      userRole,
       overrideRole: override,
       isAuthenticated: Boolean(user),
       isLoading: false,
@@ -68,28 +74,40 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
   },
 
   login: (rol) => {
-    set((state) => ({
-      overrideRole: rol,
-      userRole: rol || state.userRole,
-    }));
+    const { userId, userRole } = get();
+    const nuevoRol = rol || userRole;
+    if (userId !== usuarioCerrandoSesion) {
+      useViajeStore.getState().cambiarCuenta(nuevoRol === "pasajero" ? userId : null);
+    }
+    set({ overrideRole: rol, userRole: nuevoRol });
   },
 
   logout: async () => {
     // Conservamos el ID antes de limpiar el estado
     const usuarioId = get().userId;
-
-    // 1. Retirar únicamente el token de este dispositivo
-    await retirarTokenAntesDeCerrarSesion(usuarioId);
-
-    // 2. Detener cualquier rastreo GPS activo en segundo plano
-    try {
-      await detenerRastreoSegundoPlano();
-    } catch (e) {
-      console.warn("Aviso al detener rastreo GPS en logout:", e);
-    }
+    if (usuarioId && usuarioCerrandoSesion === usuarioId) return;
+    const cierre = ++versionCierreSesion;
+    usuarioCerrandoSesion = usuarioId;
+    useViajeStore.getState().cambiarCuenta(null);
+    const sigueCerrando = () => {
+      const cuentaActual = get().userId;
+      return cierre === versionCierreSesion && (cuentaActual === null || cuentaActual === usuarioId);
+    };
 
     try {
+      // 1. Retirar únicamente el token de este dispositivo
+      await retirarTokenAntesDeCerrarSesion(usuarioId);
+      if (!sigueCerrando()) return;
+
+      // 2. Detener cualquier rastreo GPS activo en segundo plano
+      try {
+        await detenerRastreoSegundoPlano();
+      } catch (e) {
+        console.warn("Aviso al detener rastreo GPS en logout:", e);
+      }
+
       // 3. Cerrar solamente la sesión de este dispositivo
+      if (!sigueCerrando()) return;
       const { error } = await supabase.auth.signOut({ scope: "local" });
 
       if (error) {
@@ -98,33 +116,23 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
     } catch (error: unknown) {
       console.warn("Error al cerrar sesión en Supabase", error);
     } finally {
-      // 4. Limpiar stores Zustand de viajes, notificaciones, conductor y pasajero
-      try {
-        useViajeStore.getState().limpiarViaje();
-        useNotificacionesStore.getState().limpiarNotificaciones();
-        useRegistroConductor.getState().limpiarFormulario();
-        useRegistroPasajero.getState().clearRegistro();
-      } catch (e) {
-        console.warn("Aviso limpiando stores en logout:", e);
-      }
+      if (cierre === versionCierreSesion) usuarioCerrandoSesion = null;
+      if (sigueCerrando()) {
+        try {
+          useNotificacionesStore.getState().limpiarNotificaciones();
+          useRegistroConductor.getState().limpiarFormulario();
+          useRegistroPasajero.getState().clearRegistro();
+        } catch (e) {
+          console.warn("Aviso limpiando stores en logout:", e);
+        }
 
-      // 5. Limpiar la caché de React Query
-      try {
-        queryClient.clear();
-      } catch (e) {
-        console.warn("Aviso limpiando queryClient en logout:", e);
+        try {
+          queryClient.clear();
+        } catch (e) {
+          console.warn("Aviso limpiando queryClient en logout:", e);
+        }
+        get().setSession(null);
       }
-
-      // 6. Limpiar el estado local de auth independientemente del resultado
-      set({
-        session: null,
-        user: null,
-        userId: null,
-        userRole: null,
-        overrideRole: null,
-        isAuthenticated: false,
-        isLoading: false,
-      });
     }
   },
 
@@ -135,12 +143,19 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, ses) => {
+      if (ses?.user && usuarioCerrandoSesion && ses.user.id !== usuarioCerrandoSesion) {
+        usuarioCerrandoSesion = null;
+        versionCierreSesion++;
+      }
       const revisionActual = ++revision;
+      const cierre = versionCierreSesion;
+      const verificacionVigente = () => activo && revisionActual === revision && cierre === versionCierreSesion;
 
       if (!ses?.user) {
         get().setSession(null);
         return;
       }
+      if (ses.user.id === usuarioCerrandoSesion) return;
 
       const mismaSesionActiva =
         get().isAuthenticated && get().userId === ses.user.id;
@@ -148,6 +163,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
       if (mismaSesionActiva) {
         get().setSession(ses, get().userRole);
       } else {
+        if (get().userId !== ses.user.id) useViajeStore.getState().cambiarCuenta(null);
         set({
           isLoading: true,
           isAuthenticated: false,
@@ -158,6 +174,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
       // para evitar bloqueos con operaciones asíncronas.
       setTimeout(() => {
         const verificarCuenta = async () => {
+          if (!verificacionVigente()) return;
           try {
             const { data: usuario, error } = await supabase
               .from("usuarios")
@@ -165,7 +182,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
               .eq("id", ses.user.id)
               .single();
 
-            if (!activo || revisionActual !== revision) return;
+            if (!verificacionVigente()) return;
 
             if (error || !usuario) {
               console.warn(
@@ -193,7 +210,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
             if (usuario.estado_cuenta !== "activo") {
               // Retirar el token antes de cerrar la sesión
               await retirarTokenAntesDeCerrarSesion(ses.user.id);
-              if (!activo || revisionActual !== revision) return;
+              if (!verificacionVigente()) return;
               
               get().setSession(null);
 
@@ -207,7 +224,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
             // Solo una cuenta activa obtiene acceso a la app.
             get().setSession(ses, usuario.rol === "conductor" || usuario.rol === "pasajero" ? usuario.rol : null);
           } catch (error) {
-            if (!activo || revisionActual !== revision) return;
+            if (!verificacionVigente()) return;
 
             console.warn(
               "Error verificando la cuenta (preservando sesion local ante caida de red):",
