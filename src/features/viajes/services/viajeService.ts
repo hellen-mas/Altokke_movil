@@ -1,5 +1,7 @@
 import { supabase } from "@/shared/api/supabase";
 import type { ViajeHistorial } from "@/features/viajes/constants/pasajero";
+import { CAMPOS_VIAJE_PASAJERO, ESTADOS_VIAJE_EN_CURSO, crearLugarViaje } from "../utils/viajePasajero";
+import { enviarUnaVez, interpretarCancelacion, interpretarSolicitud } from "../utils/operacionesViajePasajero";
 
 export interface DestinoFrecuente {
   id: string; usuarioId: string; nombre: string; direccion: string;
@@ -42,63 +44,44 @@ export const viajeService = {
   },
 
   async crearViaje(input: CrearViajeInput) {
-    try {
-      // 1. Intento soberano mediante RPC seguro de solicitud con validación en servidor
-      const { data: rpcData, error: rpcError } = await supabase.rpc("solicitar_viaje_con_servicio", {
-        p_origen_texto: input.origenTexto,
-        p_destino_texto: input.destinoTexto,
-        p_origen_lat: input.origenLat,
-        p_origen_lng: input.origenLng,
-        p_destino_lat: input.destinoLat,
-        p_destino_lng: input.destinoLng,
-        p_metodo_pago: input.metodoPago,
-        p_tipo_servicio: input.tipoServicio,
-        p_paga_con: input.pagaCon ?? null,
-      });
-
-      if (rpcError) {
-        console.warn("Aviso al solicitar viaje vía RPC:", rpcError.message);
-        throw new Error(rpcError.message);
-      }
-
-      // El RPC devuelve { viaje_id, ... } (no la fila completa): se lee el viaje recién creado
-      const respuesta = rpcData as { id?: string; viaje_id?: string } | null;
-      const viajeId = respuesta?.viaje_id ?? respuesta?.id;
-      if (!viajeId) return null;
-
-      const { data: viaje, error: errorLectura } = await supabase
-        .from("viajes")
-        .select("*")
-        .eq("id", viajeId)
-        .single();
-      if (errorLectura) throw new Error(errorLectura.message);
-
-      return viaje;
-    } catch (err: unknown) {
-      console.warn("Excepción al crear viaje en Supabase:", err);
-      throw err;
-    }
+    const respuesta = await enviarUnaVez((signal) => supabase.rpc("solicitar_viaje_con_servicio", {
+      p_origen_texto: input.origenTexto,
+      p_destino_texto: input.destinoTexto,
+      p_origen_lat: input.origenLat,
+      p_origen_lng: input.origenLng,
+      p_destino_lat: input.destinoLat,
+      p_destino_lng: input.destinoLng,
+      p_metodo_pago: input.metodoPago,
+      p_tipo_servicio: input.tipoServicio,
+      p_paga_con: input.pagaCon ?? null,
+    }).retry(false).abortSignal(signal));
+    return interpretarSolicitud(respuesta);
   },
 
-  async obtenerViajeActivoPasajero(pasajeroId: string) {
-    if (!pasajeroId) throw new Error("Se requiere el ID del pasajero.");
-
-    const estadosActivos = ["buscando", "aceptado", "en_camino_origen", "esperando_pasajero", "en_viaje"] as const;
-
+  async obtenerViajeActivoPasajero(pasajeroId: string, signal: AbortSignal) {
     const { data, error } = await supabase
       .from("viajes")
-      .select("id, estado, origen_texto, destino_texto, origen_lat, origen_lng, destino_lat, destino_lng, distancia_km, tarifa_estimada, metodo_pago")
+      .select(CAMPOS_VIAJE_PASAJERO)
       .eq("pasajero_id", pasajeroId)
-      .in("estado", estadosActivos)
+      .in("estado", ESTADOS_VIAJE_EN_CURSO)
       .order("creado_en", { ascending: false })
       .limit(1)
+      .abortSignal(signal)
       .maybeSingle();
 
-    if (error) {
-      console.error("Error al consultar viaje activo:", error);
-      throw new Error("No se pudo verificar si tienes un viaje activo.");
-    }
+    if (error) throw error;
+    return data;
+  },
 
+  async obtenerViajePasajero(pasajeroId: string, viajeId: string, signal: AbortSignal) {
+    const { data, error } = await supabase
+      .from("viajes")
+      .select(CAMPOS_VIAJE_PASAJERO)
+      .eq("pasajero_id", pasajeroId)
+      .eq("id", viajeId)
+      .abortSignal(signal)
+      .maybeSingle();
+    if (error) throw error;
     return data;
   },
 
@@ -117,26 +100,12 @@ export const viajeService = {
   },
 
   /** Cancela el viaje mediante una transición validada en PostgreSQL con soporte para motivo. */
-  async cancelarViaje(viajeId: string, motivo?: string): Promise<boolean> {
-    if (!viajeId) return false;
-
-    const { error } = await supabase.rpc("cancelar_viaje_pasajero", {
+  async cancelarViaje(viajeId: string, motivo: string) {
+    const respuesta = await enviarUnaVez((signal) => supabase.rpc("cancelar_viaje_pasajero", {
       p_viaje_id: viajeId,
-      p_motivo: motivo?.trim() || null,
-    });
-    
-    if (error) {
-      console.error("Error RPC cancelar_viaje_pasajero:", {
-        code: error.code,
-        message: error.message,
-        details: error.details,
-        hint: error.hint,
-      });
-
-      throw error;
-    }
-
-    return true;
+      p_motivo: motivo.trim(),
+    }).retry(false).abortSignal(signal));
+    return interpretarCancelacion(respuesta);
   },
 
   /**
@@ -262,7 +231,7 @@ export const viajeService = {
     const { data, error } = await supabase
       .from("viajes")
       .select(
-        "id, origen_texto, destino_texto, tarifa_estimada, tarifa_final, estado, creado_en"
+        "id, origen_texto, destino_texto, destino_lat, destino_lng, tarifa_estimada, tarifa_final, estado, creado_en"
       )
       .eq("pasajero_id", userId)
       .in("estado", estadosHistorial)
@@ -285,6 +254,9 @@ export const viajeService = {
       fecha: new Date(viaje.creado_en),
       origen: viaje.origen_texto,
       destino: viaje.destino_texto,
+      lugarDestino: crearLugarViaje(
+        `destino-viaje-${viaje.id}`, viaje.destino_texto, viaje.destino_lat, viaje.destino_lng,
+      ),
       tarifa: Number(
         viaje.tarifa_final ?? viaje.tarifa_estimada ?? 0
       ),

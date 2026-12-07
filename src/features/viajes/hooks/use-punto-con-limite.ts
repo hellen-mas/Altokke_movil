@@ -9,24 +9,26 @@ import { distanciaKm } from "@/features/viajes/utils/viaje";
  */
 export function usePuntoConLimite(
   punto: PuntoMapa | null,
+  asignacion: string | null,
   metrosMinimos = 50,
   msMinimos = 15000
 ): PuntoMapa | null {
-  const [ancla, setAncla] = useState<PuntoMapa | null>(null);
-  // Se guardan en refs para compararlos sin provocar renders extra.
-  const anclaRef = useRef<PuntoMapa | null>(null);
-  const ultimoCambioRef = useRef(0);
+  const [ancla, setAncla] = useState<{ asignacion: string; punto: PuntoMapa; hora: number } | null>(null);
+  const anclaRef = useRef<typeof ancla>(null);
 
   const latitud = punto?.latitude;
   const longitud = punto?.longitude;
 
   useEffect(() => {
-    if (latitud === undefined || longitud === undefined) {
+    if (!asignacion || latitud === undefined || longitud === undefined) {
       anclaRef.current = null;
-      ultimoCambioRef.current = 0;
       let activo = true;
-      queueMicrotask(() => { if (activo) setAncla(null); });
-      return () => { activo = false; };
+      queueMicrotask(() => {
+        if (activo) setAncla(null);
+      });
+      return () => {
+        activo = false;
+      };
     }
 
     const nuevo = { latitude: latitud, longitude: longitud };
@@ -34,16 +36,16 @@ export function usePuntoConLimite(
     const ahora = Date.now();
 
     // El primer punto se acepta siempre; los siguientes solo si superan los dos límites.
-    if (anterior) {
-      const metrosMovidos = distanciaKm(anterior, nuevo) * 1000;
-      const msPasados = ahora - ultimoCambioRef.current;
+    if (anterior?.asignacion === asignacion) {
+      const metrosMovidos = distanciaKm(anterior.punto, nuevo) * 1000;
+      const msPasados = ahora - anterior.hora;
       if (metrosMovidos < metrosMinimos || msPasados < msMinimos) return;
     }
 
-    anclaRef.current = nuevo;
-    ultimoCambioRef.current = ahora;
-    setAncla(nuevo);
-  }, [latitud, longitud, metrosMinimos, msMinimos]);
+    const siguiente = { asignacion, punto: nuevo, hora: ahora };
+    anclaRef.current = siguiente;
+    setAncla(siguiente);
+  }, [asignacion, latitud, longitud, metrosMinimos, msMinimos]);
 
-  return punto ? ancla ?? punto : null;
+  return punto && ancla?.asignacion === asignacion ? ancla.punto : null;
 }

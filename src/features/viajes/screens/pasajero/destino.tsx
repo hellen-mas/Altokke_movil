@@ -1,5 +1,6 @@
 
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
+import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
 import { ModalDivulgacionUbicacion } from "@/shared/components/ui/ModalDivulgacionUbicacion";
@@ -38,6 +39,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 import { useOrigenActual } from "../../hooks/use-origen-actual";
 import { distanciaKm } from "@/features/viajes/utils/viaje";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
 
 function normalizar(texto: string) {
   return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -61,7 +63,7 @@ export default function PantallaDestino() {
   const [margenMapa, setMargenMapa] = useState(0);
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
-  const { origen, setOrigen, destino, setDestino } = useViaje();
+  const { origen, setOrigen, destino, setDestino, recuperacion, versionCuenta } = useViaje();
   const { perfil } = usePerfilPasajero();
   const [busqueda, setBusqueda] = useState(destino?.nombre ?? "");
   const { editar } = useLocalSearchParams<{ editar?: string }>();
@@ -115,7 +117,7 @@ export default function PantallaDestino() {
   // Búsqueda remota con debounce (Photon / OSM Nominatim)
   useEffect(() => {
     const termino = textoABuscar.trim();
-    if (termino.length < 2 || esTextoDestinoElegido) {
+    if (recuperacion !== "ausente" || termino.length < 2 || esTextoDestinoElegido) {
       return;
     }
 
@@ -143,7 +145,7 @@ export default function PantallaDestino() {
       activo = false;
       clearTimeout(temporizador);
     };
-  }, [textoABuscar, esTextoDestinoElegido, origen.coordenadas]);
+  }, [textoABuscar, esTextoDestinoElegido, origen.coordenadas, recuperacion]);
 
   // Si ya hay un destino elegido, se muestra la lista completa para poder cambiarlo.
   // Si hay término de búsqueda, combina coincidencias locales con resultados geocodificados.
@@ -192,6 +194,10 @@ export default function PantallaDestino() {
 
   const seleccionarPuntoMapa = (coordenadas: PuntoMapa) => {
     const seleccionarOrigen = editandoOrigen;
+    const borradorVigente = () => {
+      const actual = useViajeStore.getState();
+      return actual.versionCuenta === versionCuenta && actual.recuperacion === "ausente";
+    };
 
     Keyboard.dismiss();
 
@@ -210,6 +216,7 @@ export default function PantallaDestino() {
         {
           text: "Confirmar",
           onPress: () => {
+            if (!borradorVigente()) return;
             const lugarSeleccionado: Lugar = {
               id: `mapa-${Date.now()}`,
               nombre: "Punto seleccionado en el mapa",
@@ -258,6 +265,7 @@ export default function PantallaDestino() {
                     .filter(Boolean)
                     .join(", ") ||
                   coordenadasTexto;
+                if (!borradorVigente()) return;
 
                 const actualizarLugar = (anterior: Lugar): Lugar =>
                   anterior.id === lugarSeleccionado.id
@@ -322,6 +330,8 @@ export default function PantallaDestino() {
   const confirmarDestino = () => {
     router.push("/confirmar-viaje");
   };
+
+  if (recuperacion !== "ausente") return <EstadoRecuperacionViaje />;
 
   return (
     <GestureHandlerRootView

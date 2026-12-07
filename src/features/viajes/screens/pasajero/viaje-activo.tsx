@@ -1,7 +1,5 @@
-import { Redirect, router } from "expo-router";
 import { useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Share,
   StyleSheet,
@@ -13,17 +11,17 @@ import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/fe
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { ContenidoViajeActivo } from "@/features/viajes/components/ContenidoViajeActivo";
+import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
 import { BotonSosEmergencia } from "@/features/viajes/components/BotonSosEmergencia";
 import { ModalChatInApp } from "@/features/viajes/components/ModalChatInApp";
 import { BotonPrincipal } from "@/shared/components/ui";
 import {
   CENTRO_BAGUA,
 } from "@/features/viajes/constants/pasajero";
+import { useResumenViajeActivo } from "@/features/viajes/hooks/use-resumen-viaje";
+import { useClaveViaje, useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
-import { useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useCancelarViaje } from "@/features/viajes/hooks/use-cancelar-viaje";
-import { useCancelacionConductor } from "@/features/viajes/hooks/useCancelacionConductor";
-import { useViajeEnVivo } from "@/features/viajes/hooks/use-viaje-en-vivo";
 import { usePuntoConLimite } from "@/features/viajes/hooks/use-punto-con-limite";
 import { useRutaReal } from "@/features/viajes/hooks/use-ruta-real";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
@@ -61,27 +59,29 @@ const SUBTITULOS_ETAPA = [
 const REFRESCO_UBICACION_MS = 5000;
 
 export default function PantallaViajeActivo() {
+  return <SeguimientoActivo key={useClaveViaje()} />;
+}
+
+function SeguimientoActivo() {
   const { colores } = useAltokkeTheme();
   // Alto que tapa el panel; el mapa lo usa para centrarse en la parte visible.
   const [margenMapa, setMargenMapa] = useState(0);
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { userId } = useAuth();
-  const viajeActivoId = useViajeStore((s) => s.viajeActivoId);
-  const verificandoViajeActivo = useViajeStore((s) => s.verificandoViajeActivo);
-  const resumen = useResumenViaje();
+  const { viajeActivo: viaje, viajeActivoId, recuperacion, versionCuenta } = useViaje();
+  const { conectado, conexionViaje, abrirViaje } = useSeguimientoViaje();
+  const resumen = useResumenViajeActivo(viaje);
   const [horaSalida] = useState(() => new Date());
-  const [chatVisible, setChatVisible] = useState(false);
+  const [asignacionChat, setAsignacionChat] = useState<string | null>(null);
 
-  const { viaje, conectado, error, recargar } = useViajeEnVivo(viajeActivoId);
-  const conductor = useConductorViaje(
-    viajeActivoId,
-    viaje?.conductor_id,
-    REFRESCO_UBICACION_MS
+  const consultaConductor = useConductorViaje(
+    viaje, viaje?.estado === "finalizado" ? undefined : REFRESCO_UBICACION_MS,
   );
+  const { conductor, asignacion } = consultaConductor;
 
-  const estadoViaje = viaje?.estado ?? "aceptado";
-  const etapa = Math.max(0, ESTADOS_PROGRESO.indexOf(estadoViaje));
+  const estadoViaje = viaje?.estado ?? undefined;
+  const etapa = estadoViaje ? ESTADOS_PROGRESO.indexOf(estadoViaje) : -1;
   const terminado = estadoViaje === "finalizado";
 
   const {
@@ -90,25 +90,8 @@ export default function PantallaViajeActivo() {
     esCancelable,
     modalVisible,
     cerrarModal,
-    confirmarCancelación,
-  } = useCancelarViaje(estadoViaje);
-
-  // Si el conductor cancela, el viaje vuelve a 'buscando'. El hook de Juan lo detecta en
-  // vivo y también al abrir la app (si pasó con la app cerrada), y avisa una sola vez.
-  // IMPORTANTE: todos los hooks van ANTES del return temprano de abajo; si no, al cancelar
-  // (resumen = null) React lanzaría "Rendered fewer hooks".
-  useCancelacionConductor(viajeActivoId, ({ motivo }) => {
-    Alert.alert(
-      "Conductor canceló la carrera",
-      `El conductor no pudo continuar: "${motivo}". Se ha reabierto la búsqueda de otro mototaxi.`,
-      [
-        {
-          text: "Ver búsqueda",
-          onPress: () => router.replace("/buscando-conductor"),
-        },
-      ]
-    );
-  });
+    confirmarCancelacion,
+  } = useCancelarViaje();
 
   // Posición real del conductor (si la está enviando).
   const ubicacionReal =
@@ -119,8 +102,8 @@ export default function PantallaViajeActivo() {
   // Tramo restante (P-06): del conductor al punto de recojo mientras va a buscar al
   // pasajero, y del conductor al destino durante el viaje. La posición se limita
   // (50 m y 15 s) para no consultar OSRM con cada actualización del GPS.
-  const anclaConductor = usePuntoConLimite(terminado ? null : ubicacionReal);
-  const yendoAlRecojo = ETAPAS_HACIA_RECOJO.includes(estadoViaje);
+  const anclaConductor = usePuntoConLimite(terminado ? null : ubicacionReal, asignacion);
+  const yendoAlRecojo = estadoViaje !== undefined && ETAPAS_HACIA_RECOJO.includes(estadoViaje);
   const objetivoConductor = yendoAlRecojo
     ? resumen?.origen
     : resumen?.destino.coordenadas;
@@ -129,34 +112,9 @@ export default function PantallaViajeActivo() {
     terminado ? null : objetivoConductor
   );
 
-  if (error && !viaje) {
-    return (
-      <View style={[styles.pantalla, styles.centroCarga, { backgroundColor: colores.fondo }]}>
-        <Text style={[styles.textoCargando, { color: colores.secundario }]}>
-          No se pudo consultar tu viaje. Revisa tu conexión e inténtalo de nuevo.
-        </Text>
-        <BotonPrincipal titulo="Reintentar" onPress={recargar} />
-      </View>
-    );
-  }
+  if (!resumen || etapa < 0) return <EstadoRecuperacionViaje />;
 
-  // Si se está verificando o rehidratando el viaje activo, mostrar skeleton de carga
-  if (!resumen) {
-    if (verificandoViajeActivo || viajeActivoId) {
-      return (
-        <View style={[styles.pantalla, styles.centroCarga, { backgroundColor: colores.fondo }]}>
-          <ActivityIndicator size="large" color={colores.primario} />
-          <Text style={[styles.textoCargando, { color: colores.secundario }]}>
-            Verificando tu viaje activo...
-          </Text>
-        </View>
-      );
-    }
-    return <Redirect href="/mapa" />;
-  }
-
-  const { origen, origenLugar, destino, minutos, ruta } = resumen;
-  const tarifa = Number(viaje?.tarifa_final ?? viaje?.tarifa_estimada ?? resumen.tarifa);
+  const { origen, origenLugar, destino, minutos, ruta, tarifa, tarifaAcordada } = resumen;
 
   // Con posición real se dibuja solo lo que falta recorrer; si no, la ruta completa.
   const rutaMapa =
@@ -165,20 +123,15 @@ export default function PantallaViajeActivo() {
   const posicionMoto =
     conectado && ubicacionReal ? ubicacionReal : null;
 
-  const horaLlegada = new Date(horaSalida.getTime() + minutos * 60000);
+  const horaLlegada = minutos === null ? null : new Date(horaSalida.getTime() + minutos * 60000);
 
   const compartirViaje = () => {
     Share.share({
-      message: `Sigue mi viaje en Altokke: voy de ${origenLugar.nombre} a ${destino.nombre}. Llegada estimada: ${formatearHora(horaLlegada)}.`,
+      message: `Sigue mi viaje en Altokke: voy de ${origenLugar.nombre} a ${destino.nombre}.` +
+        (horaLlegada ? ` Llegada estimada: ${formatearHora(horaLlegada)}.` : ""),
     }).catch((err) => {
       console.warn("Aviso al compartir viaje:", err);
     });
-  };
-
-  const calificarViaje = () => {
-    // La finalización del viaje la realiza exclusivamente el conductor desde su app.
-    // El pasajero navega a la pantalla de calificación una vez concluida la carrera.
-    router.replace("/calificacion");
   };
 
   return (
@@ -265,7 +218,8 @@ export default function PantallaViajeActivo() {
               <View style={styles.pieFijo}>
                 <BotonPrincipal
                   titulo="Calificar viaje"
-                  onPress={calificarViaje}
+                  onPress={abrirViaje}
+                  disabled={recuperacion !== "existente"}
                 />
               </View>
             ) : undefined
@@ -273,15 +227,19 @@ export default function PantallaViajeActivo() {
         >
           <ContenidoViajeActivo
             espacioFinal={ALTO_PIE_PANEL + espacioOculto}
-            conectado={conectado}
+            conexionViaje={conexionViaje}
+            onConsultarViaje={() => {
+              if (viajeActivoId) void useViajeStore.getState().conciliarViajeActivo(viajeActivoId, versionCuenta);
+            }}
             terminado={terminado}
             ubicacionReal={Boolean(ubicacionReal)}
-            conductor={conductor}
+            consultaConductor={consultaConductor}
             origenLugar={origenLugar}
             destino={destino}
             horaSalida={horaSalida}
             horaLlegada={horaLlegada}
             tarifa={tarifa}
+            tarifaAcordada={tarifaAcordada}
             esCancelable={esCancelable}
             cancelando={cancelando}
             colores={colores}
@@ -290,12 +248,12 @@ export default function PantallaViajeActivo() {
                 "Comunicación segura",
                 "Por tu seguridad y privacidad (Ley 29733), comunícate con tu conductor a través del chat de la app.",
                 [
-                  { text: "Abrir chat", onPress: () => setChatVisible(true) },
+                  { text: "Abrir chat", onPress: () => setAsignacionChat(asignacion) },
                   { text: "Cancelar", style: "cancel" },
                 ]
               );
             }}
-            onEscribirConductor={() => setChatVisible(true)}
+            onEscribirConductor={() => setAsignacionChat(asignacion)}
             onCompartirViaje={compartirViaje}
             onSolicitarCancelacion={solicitarCancelacion}
             formatearHora={formatearHora}
@@ -306,8 +264,8 @@ export default function PantallaViajeActivo() {
 
       {/* MODAL DE CHAT IN-APP SEGURO */}
       <ModalChatInApp
-        visible={chatVisible}
-        onCerrar={() => setChatVisible(false)}
+        visible={asignacion !== null && asignacion === asignacionChat}
+        onCerrar={() => setAsignacionChat(null)}
         viajeId={viajeActivoId}
         usuarioActualId={userId}
         rolUsuario="pasajero"
@@ -316,12 +274,12 @@ export default function PantallaViajeActivo() {
 
       {/* MODAL DE CANCELACIÓN */}
       <ModalCancelarViaje
-        visible={modalVisible}
+        visible={modalVisible && (esCancelable || cancelando)}
         rol="pasajero"
         advertenciaLlegada={
           estadoViaje === "esperando_pasajero"
         }
-        onConfirmar={confirmarCancelación}
+        onConfirmar={confirmarCancelacion}
         onCerrar={cerrarModal}
         cargando={cancelando}
       />
@@ -347,17 +305,6 @@ const styles = StyleSheet.create({
     top: 14,
     right: 14,
     zIndex: 10,
-  },
-
-  centroCarga: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-  },
-
-  textoCargando: {
-    fontSize: 14,
-    fontWeight: "600",
   },
 
   mapaCompleto: {

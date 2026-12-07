@@ -2,7 +2,20 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as TaskManager from "expo-task-manager";
 import * as Location from "expo-location";
 import { Platform } from "react-native";
+import { useUbicacionConductor } from "@/features/conductores/store/ubicacionConductorStore";
 import { conductorService } from "./conductorService";
+
+export type ResultadoRastreo = "activo" | "sin_permiso_bg" | "no_disponible";
+
+/** Revisa GPS y permiso. Con "pedir" muestra el diálogo del sistema si hace falta. */
+export async function revisarImpedimentoGps(
+  pedir: boolean
+): Promise<"gps_apagado" | "sin_permiso" | null> {
+  if (!(await Location.hasServicesEnabledAsync())) return "gps_apagado";
+  let permiso = await Location.getForegroundPermissionsAsync();
+  if (!permiso.granted && pedir) permiso = await Location.requestForegroundPermissionsAsync();
+  return permiso.granted ? null : "sin_permiso";
+}
 
 export const TAREA_RASTREO_GPS_CONDUCTOR = "ALTOKKE_RASTREO_GPS_CONDUCTOR";
 const CLAVE_CONDUCTOR_RASTREO = "@altokke:rastreo_conductor_id";
@@ -36,6 +49,7 @@ if (!TaskManager.isTaskDefined(TAREA_RASTREO_GPS_CONDUCTOR)) {
   TaskManager.defineTask(TAREA_RASTREO_GPS_CONDUCTOR, async ({ data, error }) => {
     if (error) {
       console.warn("Aviso en tarea de rastreo GPS en segundo plano:", error.message);
+      useUbicacionConductor.getState().setProblema("sin_gps");
       return;
     }
 
@@ -51,8 +65,10 @@ if (!TaskManager.isTaskDefined(TAREA_RASTREO_GPS_CONDUCTOR)) {
             ultimaUbicacion.coords.latitude,
             ultimaUbicacion.coords.longitude
           );
+          useUbicacionConductor.getState().envioCorrecto();
         } catch (err) {
           console.warn("No se pudo transmitir ubicación GPS en segundo plano:", err);
+          useUbicacionConductor.getState().setProblema("sin_envio");
         }
       }
     }
@@ -62,24 +78,19 @@ if (!TaskManager.isTaskDefined(TAREA_RASTREO_GPS_CONDUCTOR)) {
 /**
  * Inicia el Foreground Service en Android / background updates en iOS durante un viaje activo.
  */
-export function iniciarRastreoSegundoPlano(conductorId: string): Promise<boolean> {
+export function iniciarRastreoSegundoPlano(conductorId: string): Promise<ResultadoRastreo> {
   const inicio = operacionRastreo.then(() => iniciarTarea(conductorId));
   operacionRastreo = inicio;
   return inicio;
 }
 
-async function iniciarTarea(conductorId: string): Promise<boolean> {
+async function iniciarTarea(conductorId: string): Promise<ResultadoRastreo> {
   try {
+    if (await revisarImpedimentoGps(true)) return "no_disponible";
 
-    const { status } = await Location.getForegroundPermissionsAsync();
-    if (status !== Location.PermissionStatus.GRANTED) {
-      const req = await Location.requestForegroundPermissionsAsync();
-      if (req.status !== Location.PermissionStatus.GRANTED) return false;
-    }
-
-    if (!(await TaskManager.isAvailableAsync())) return false;
+    if (!(await TaskManager.isAvailableAsync())) return "no_disponible";
     await configurarRastreoConductor(conductorId);
-    if (await Location.hasStartedLocationUpdatesAsync(TAREA_RASTREO_GPS_CONDUCTOR)) return true;
+    if (await Location.hasStartedLocationUpdatesAsync(TAREA_RASTREO_GPS_CONDUCTOR)) return "activo";
 
     const opciones: Location.LocationTaskOptions = {
       accuracy: Location.Accuracy.High,
@@ -95,10 +106,14 @@ async function iniciarTarea(conductorId: string): Promise<boolean> {
     };
 
     await Location.startLocationUpdatesAsync(TAREA_RASTREO_GPS_CONDUCTOR, opciones);
-    return true;
+    return "activo";
   } catch (error) {
     console.warn("No se pudo activar el servicio de ubicación en segundo plano:", error);
-    return false;
+    // Expo Go en iPhone no trae el modo de segundo plano: no es culpa del permiso
+    if (String(error).includes("has not been configured")) return "no_disponible";
+    // Solo se consulta el permiso para explicar la causa; no se pide
+    const permiso = await Location.getBackgroundPermissionsAsync().catch(() => null);
+    return permiso && !permiso.granted ? "sin_permiso_bg" : "no_disponible";
   }
 }
 

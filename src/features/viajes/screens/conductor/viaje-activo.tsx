@@ -1,90 +1,69 @@
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState, ScrollView, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import { supabase } from "@/shared/api/supabase";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
+import { AvisoGps } from "@/features/conductores/components/AvisoGps";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
+import { useViajeConductor } from "@/features/conductores/hooks/use-viaje-conductor";
 import { conductorService } from "@/features/conductores/services/conductorService";
-import {
-  iniciarRastreoSegundoPlano,
-  detenerRastreoSegundoPlano,
-} from "@/features/conductores/services/rastreoGpsConductor";
-import * as Location from "expo-location";
+import type { ViajeConductor } from "@/features/conductores/utils/recuperacionViaje";
 import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
 import { ModalCancelarViaje } from "@/features/viajes/components/ModalCancelarViaje";
 import { ModalChatInApp } from "@/features/viajes/components/ModalChatInApp";
 import { viajeService } from "@/features/viajes/services/viajeService";
+import { crearCerrojo, mensajeParaConductor } from "@/features/viajes/utils/solicitudesConductor";
 import { formatearSoles } from "@/shared/utils/formato";
 import { crearEstilos } from "./viaje-activo.styles";
 import {
   ACCION_POR_ESTADO,
   AccionesViajeConductor,
+  AvisoViajeDesactualizado,
   CabeceraYMapaViajeConductor,
   DetallesViajeConductor,
   ESTADOS_CANCELABLES,
   TITULO_POR_ESTADO,
   VistaCargaViajeConductor,
+  VistaErrorViajeConductor,
   VistaSinViajeConductor,
 } from "./viaje-activo.componentes";
-
-// El tipo del viaje sale directo de lo que devuelve el servicio 
-type ViajeConductor = NonNullable<
-  Awaited<ReturnType<typeof conductorService.obtenerViajeActivoConductor>>
->;
 
 // Columnas del "vuelto inteligente" (migración de Juan); aún no están en los tipos generados
 type DatosVuelto = { paga_con?: number | null; vuelto_estimado?: number | null };
 
-/** Saca el texto de un error, venga de JavaScript o de Supabase (que NO es instancia de Error) */
+/** Texto en español para un error de JavaScript o de Supabase (que NO es instancia de Error) */
 function mensajeDeError(error: unknown, porDefecto: string): string {
-  return (error as { message?: string } | null)?.message ?? porDefecto;
+  return mensajeParaConductor((error as { message?: string } | null)?.message, porDefecto);
 }
 
 export default function ViajeActivoConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const { userId } = useAuth();
-  const [viaje, setViaje] = useState<ViajeConductor | null>(null);
+  const { panel } = useLocalSearchParams<{ panel?: string }>();
+  const { estado, activo, cobroPendiente, desactualizado, consultando, recargar, aplicar, quitar, cambiarEtapa } =
+    useViajeConductor();
+  // La carrera vigente va primero; "panel=cobro" abre el cobro si además hay una carrera
+  const viaje = panel === "cobro" && cobroPendiente ? cobroPendiente : activo ?? cobroPendiente;
+  const activoId = activo?.id ?? null;
+  const viajeSeguido = useRef<string | null>(null);
   const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null; foto: string | null } | null>(null);
-  const [cargandoViaje, setCargandoViaje] = useState(true);
   const [avanzando, setAvanzando] = useState(false);
-  const confirmandoCobro = useRef(false);
+  const [confirmandoCobro, setConfirmandoCobro] = useState(false);
+  // Un solo cerrojo: avance y cobro no se ejecutan dos veces ni a la vez
+  const [cerrojo] = useState(crearCerrojo);
+  // Acción cuyo resultado no se pudo confirmar: se bloquea hasta verificarlo
+  const [sinVerificar, setSinVerificar] = useState<{ viajeId: string; estado: string | null } | null>(null);
+  const porVerificar = Boolean(viaje && sinVerificar?.viajeId === viaje.id && sinVerificar.estado === viaje.estado);
   const [modalCancelarVisible, setModalCancelarVisible] = useState(false);
   const [cancelando, setCancelando] = useState(false);
   const [chatVisible, setChatVisible] = useState(false);
 
-  // 1. Cargar el viaje activo CADA VEZ que se entra a la pantalla.
-  //    Es una pestaña: queda montada, así que un useEffect normal solo cargaría la primera vez
-  //    y al aceptar un segundo viaje se vería el anterior.
+  // 1. Volver a consultar CADA VEZ que se entra a la pantalla.
+  //    Es una pestaña: queda montada y al aceptar un segundo viaje se vería el anterior.
   useFocusEffect(
     useCallback(() => {
-      let componenteActivo = true;
-
-      const cargarViajeActivo = async () => {
-        if (!userId) {
-          setViaje(null);
-          setCargandoViaje(false);
-          return;
-        }
-        try {
-          const datos = await conductorService.obtenerViajeActivoConductor(userId)
-            ?? await conductorService.obtenerCobroPendiente(userId);
-          // Si ya se muestra la tarjeta de cobro, no se borra al volver a la pantalla
-          if (componenteActivo) {
-            setViaje((anterior) => (anterior?.estado === "finalizado" && !datos ? anterior : datos));
-          }
-        } catch (error) {
-          console.error("Error al recuperar el viaje del conductor:", error);
-          if (componenteActivo) setViaje(null);
-        } finally {
-          if (componenteActivo) setCargandoViaje(false);
-        }
-      };
-
-      void cargarViajeActivo();
-      return () => {
-        componenteActivo = false;
-      };
-    }, [userId])
+      void recargar();
+    }, [recargar])
   );
 
   // 2. Nombre del pasajero (RPC obtener_pasajero_viaje de Juan; si falla, se muestra "Pasajero")
@@ -103,149 +82,99 @@ export default function ViajeActivoConductor() {
   const nombrePasajero = pasajeroCargado?.viajeId === viajeId ? pasajeroCargado.nombre : null;
 
   // 2.3 Suscripción Supabase Realtime a cambios en el viaje activo (cancelación por pasajero, etc.)
+  //     Al volver a primer plano la consulta se repite sola (focusManager en app/_layout).
   useEffect(() => {
-    if (!viajeId) return;
+    if (!activoId) return;
 
     let canalActivo = true;
-    let revision = 0;
-    let cancelacionMostrada = false;
-    const aplicarCambio = (nuevo: ViajeConductor) => {
-      if (nuevo.estado === "cancelado_pasajero") {
-        if (cancelacionMostrada) return;
-        cancelacionMostrada = true;
-        void detenerRastreoSegundoPlano();
-        setViaje((prev) => prev?.id === viajeId ? null : prev);
-        Alert.alert("Viaje cancelado", "El pasajero ha cancelado la solicitud de viaje.", [
-          { text: "Entendido", onPress: () => router.replace("/conductor/solicitudes") },
-        ]);
-        return;
-      }
-      setViaje((prev) => prev?.id === viajeId ? nuevo : prev);
-    };
-
-    const recargar = async () => {
-      const turno = ++revision;
-      try {
-        const { data, error } = await supabase.from("viajes").select("*").eq("id", viajeId).maybeSingle();
-        if (!canalActivo || revision !== turno || error) return;
-        if (data) aplicarCambio(data);
-        else setViaje((prev) => prev?.id === viajeId ? null : prev);
-      } catch (error) {
-        console.warn("No se pudo consultar el estado del viaje:", error);
-      }
-    };
-
     const canalViaje = supabase
-      .channel(`viaje_activo_conductor_${viajeId}`)
+      .channel(`viaje_activo_conductor_${activoId}`)
       .on(
         "postgres_changes",
         {
           event: "UPDATE",
           schema: "public",
           table: "viajes",
-          filter: `id=eq.${viajeId}`,
+          filter: `id=eq.${activoId}`,
         },
         (payload) => {
-          if (!canalActivo) return;
-          revision++;
-          aplicarCambio(payload.new as ViajeConductor);
+          if (canalActivo) void aplicar(payload.new as ViajeConductor);
         }
       )
-      .subscribe((estado) => {
-        if (canalActivo && estado === "SUBSCRIBED") void recargar();
+      .subscribe((estadoCanal) => {
+        if (canalActivo && estadoCanal === "SUBSCRIBED") void recargar();
       });
-    const app = AppState.addEventListener("change", (estado) => {
-      if (estado === "active") void recargar();
-    });
 
     return () => {
       canalActivo = false;
-      app.remove();
       void supabase.removeChannel(canalViaje);
     };
-  }, [viajeId]);
+  }, [activoId, aplicar, recargar]);
 
-  // 2.5 Telemetría GPS en tiempo real (primer y segundo plano con Foreground Service)
-  const rastrearViaje = Boolean(viajeId && viaje?.estado !== "finalizado");
+  // 2.4 Si la carrera desaparece, se revisa si fue porque el pasajero la canceló
   useEffect(() => {
-    if (!userId || !viajeId || !rastrearViaje) return;
+    const anterior = viajeSeguido.current;
+    viajeSeguido.current = activoId;
+    if (!anterior || anterior === activoId) return;
 
-    let activo = true;
-    let subscripcionGps: Location.LocationSubscription | null = null;
-
-    const iniciarTelemetria = async () => {
-      try {
-        // Iniciar servicio en segundo plano persistente (Android Foreground Service)
-        const rastreoIniciado = await iniciarRastreoSegundoPlano(userId);
-        if (!activo || rastreoIniciado) return;
-
-        const { status } = await Location.getForegroundPermissionsAsync();
-        if (!activo || status !== Location.PermissionStatus.GRANTED) return;
-
-        // Watcher de alta precisión en primer plano (5s o 15m)
-        const sub = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.High,
-            timeInterval: 5000,
-            distanceInterval: 15,
-          },
-          (posicion) => {
-            if (!activo) return;
-            void conductorService.actualizarUbicacion(
-              userId,
-              posicion.coords.latitude,
-              posicion.coords.longitude
-            ).catch((error) => console.warn("No se pudo transmitir la ubicación del viaje:", error));
-          }
-        );
-
-        if (!activo) {
-          sub.remove();
-          return;
-        }
-
-        subscripcionGps = sub;
-      } catch (err) {
-        console.warn("Aviso al iniciar telemetría de viaje activo:", err);
-      }
+    const avisarSiCancelo = async () => {
+      const { data } = await supabase.from("viajes").select("estado").eq("id", anterior).maybeSingle();
+      if (data?.estado !== "cancelado_pasajero") return;
+      Alert.alert("Viaje cancelado", "El pasajero ha cancelado la solicitud de viaje.", [
+        { text: "Entendido", onPress: () => router.replace("/conductor/solicitudes") },
+      ]);
     };
-
-    void iniciarTelemetria();
-
-    return () => {
-      activo = false;
-      subscripcionGps?.remove();
-      void detenerRastreoSegundoPlano();
-    };
-  }, [userId, viajeId, rastrearViaje]);
+    void avisarSiCancelo();
+  }, [activoId]);
 
   // 3. Avanzar a la siguiente etapa con los RPC
+  // Consulta cómo quedó realmente el viaje. null = no se pudo saber.
+  const verificarViaje = async (id: string) => {
+    const real = await conductorService.obtenerViaje(id).catch(() => null);
+    if (real) {
+      setSinVerificar(null);
+      await aplicar(real);
+    }
+    return real;
+  };
+
+  const dejarPorVerificar = (id: string, estadoViaje: string | null) => {
+    setSinVerificar({ viajeId: id, estado: estadoViaje });
+    Alert.alert("No pudimos verificar el estado del viaje", "Revisa tu conexión y toca Reintentar.");
+  };
+
   const ejecutarAvance = async () => {
     if (!viaje) return;
     const accion = ACCION_POR_ESTADO[viaje.estado ?? ""];
-    if (!accion) return;
+    if (!accion || !cerrojo.tomar()) return;
 
     setAvanzando(true);
     try {
       if (accion.siguiente === "finalizado") {
         // La tarifa final la fija el servidor; aquí no se envía ningún monto
         const finalizado = await viajeService.finalizarViaje(viaje.id);
-        void detenerRastreoSegundoPlano();
-        setViaje(finalizado);
+        await aplicar(finalizado);
       } else {
         const resultado = await conductorService.cambiarEstadoViaje(viaje.id, accion.siguiente);
-        setViaje({ ...viaje, estado: resultado.estado_nuevo as ViajeConductor["estado"] });
+        await cambiarEtapa(viaje.id, resultado.estado_nuevo as ViajeConductor["estado"]);
       }
     } catch (error) {
       console.error("Error al avanzar la etapa del viaje:", error);
-      Alert.alert("No se pudo actualizar el viaje", mensajeDeError(error, "Inténtalo de nuevo."));
+      // Pudo fallar solo la respuesta: se consulta el estado real antes de permitir otro intento
+      const real = await verificarViaje(viaje.id);
+      if (!real) {
+        dejarPorVerificar(viaje.id, viaje.estado);
+      } else if (real.estado !== accion.siguiente) {
+        Alert.alert("No se pudo actualizar el viaje", mensajeDeError(error, "Inténtalo de nuevo."));
+      }
     } finally {
+      cerrojo.soltar();
       setAvanzando(false);
     }
   };
 
   const avanzarEtapa = () => {
-    if (!viaje || avanzando) return;
+    if (!viaje || avanzando || porVerificar) return;
     // Finalizar no tiene vuelta atrás: se pide confirmación
     if (viaje.estado === "en_viaje") {
       Alert.alert("Finalizar carrera", "¿Confirmas que llegaste al destino?", [
@@ -269,9 +198,8 @@ export default function ViajeActivoConductor() {
     setCancelando(true);
     try {
       const resultado = await conductorService.cancelarViajeConductor(viaje.id, motivo.trim());
-      void detenerRastreoSegundoPlano();
       setModalCancelarVisible(false);
-      setViaje(null);
+      await quitar(viaje.id);
       Alert.alert(
         "Viaje cancelado",
         resultado.reabierto
@@ -290,13 +218,16 @@ export default function ViajeActivoConductor() {
     }
   };
 
-  // ESTADO: cargando
-  if (cargandoViaje) {
-    return <VistaCargaViajeConductor styles={styles} colores={c} />;
-  }
-
-  // ESTADO: no hay viaje activo
   if (!viaje) {
+    // ESTADO: no se pudo consultar (no se afirma que no haya viaje)
+    if (estado === "error") {
+      return <VistaErrorViajeConductor styles={styles} colores={c} onReintentar={() => void recargar()} />;
+    }
+    // ESTADO: cargando
+    if (estado === "cargando" || consultando) {
+      return <VistaCargaViajeConductor styles={styles} colores={c} />;
+    }
+    // ESTADO: consulta válida sin viaje
     return <VistaSinViajeConductor styles={styles} colores={c} />;
   }
 
@@ -318,29 +249,44 @@ export default function ViajeActivoConductor() {
         ? Math.max(Number(pagaCon) - montoCobro, 0)
         : null;
 
+  // Solo se llega aquí cuando el servidor confirmó que el pago quedó recibido
+  const cerrarCobro = async (id: string) => {
+    await quitar(id);
+    void recargar();
+    // Si además hay una carrera vigente, se queda aquí para continuarla
+    if (!activoId) router.replace("/conductor/solicitudes");
+    Alert.alert("Cobro registrado", "El pago quedó confirmado.");
+  };
+
+  const registrarCobro = async () => {
+    if (!cerrojo.tomar()) return;
+    setConfirmandoCobro(true);
+    try {
+      await viajeService.confirmarPagoViaje(viaje.id);
+      await cerrarCobro(viaje.id);
+    } catch (error) {
+      const real = await verificarViaje(viaje.id);
+      if (!real) {
+        dejarPorVerificar(viaje.id, viaje.estado);
+      } else if (real.pago_estado === "recibido") {
+        await cerrarCobro(viaje.id);
+      } else {
+        Alert.alert("Cobro pendiente", mensajeDeError(error, "Inténtalo nuevamente."));
+      }
+    } finally {
+      cerrojo.soltar();
+      setConfirmandoCobro(false);
+    }
+  };
+
   const confirmarCobro = () => {
+    if (confirmandoCobro || porVerificar) return;
     Alert.alert(
       "Confirmar cobro",
       `¿Recibiste ${formatearSoles(montoCobro)} por el medio indicado (${metodoPago})?`,
       [
         { text: "Todavía no", style: "cancel" },
-        {
-          text: "Sí, recibido",
-          onPress: async () => {
-            if (confirmandoCobro.current) return;
-            confirmandoCobro.current = true;
-            try {
-              await viajeService.confirmarPagoViaje(viaje.id);
-              void detenerRastreoSegundoPlano();
-              setViaje(null);
-              router.replace("/conductor/solicitudes");
-            } catch (error) {
-              Alert.alert("Cobro pendiente", mensajeDeError(error, "Inténtalo nuevamente."));
-            } finally {
-              confirmandoCobro.current = false;
-            }
-          },
-        },
+        { text: "Sí, recibido", onPress: () => void registrarCobro() },
       ]
     );
   };
@@ -354,6 +300,12 @@ export default function ViajeActivoConductor() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {activoId && <AvisoGps />}
+
+        {desactualizado && (
+          <AvisoViajeDesactualizado styles={styles} onReintentar={() => void recargar()} />
+        )}
+
         <CabeceraYMapaViajeConductor
           styles={styles}
           encabezado={encabezado}
@@ -375,11 +327,24 @@ export default function ViajeActivoConductor() {
           onAbrirChat={() => setChatVisible(true)}
         />
 
+        {porVerificar && (
+          <AvisoViajeDesactualizado
+            styles={styles}
+            texto="No pudimos verificar el estado del viaje. Toca para reintentar."
+            onReintentar={async () => {
+              // Si sigue sin poder consultar, vuelve a avisar: el toque nunca queda sin respuesta
+              if (!(await verificarViaje(viaje.id))) dejarPorVerificar(viaje.id, viaje.estado);
+            }}
+          />
+        )}
+
         <AccionesViajeConductor
           styles={styles}
           colores={c}
           accion={accion}
           avanzando={avanzando}
+          confirmandoCobro={confirmandoCobro}
+          bloqueado={porVerificar}
           cancelando={cancelando}
           puedeCancelar={puedeCancelar}
           estadoViaje={viaje.estado}

@@ -32,6 +32,7 @@ export function useNotificacionesPush() {
     }
 
     let activo = true;
+    const consulta = new AbortController();
 
     void registrarTokenPush(userId).catch(() => {
       console.warn("No se pudo registrar el dispositivo para notificaciones.");
@@ -48,7 +49,7 @@ export function useNotificacionesPush() {
           try {
             const viaje = userRole === "conductor"
               ? await conductorService.obtenerViajeActivoConductor(userId)
-              : await viajeService.obtenerViajeActivoPasajero(userId);
+              : await viajeService.obtenerViajeActivoPasajero(userId, consulta.signal);
             viajeActivoId = viaje?.id;
           } catch {
             // La resolución cae en una pantalla segura cuando no se confirma el viaje.
@@ -95,6 +96,7 @@ export function useNotificacionesPush() {
 
     return () => {
       activo = false;
+      consulta.abort();
       respuestaSub.remove();
     };
   }, [isAuthenticated, isLoading, navegacionLista, userRole, userId]);

@@ -1,19 +1,22 @@
 import { AvatarPerfil } from "@/shared/components/ui/AvatarPerfil";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
+import { AvisoGps } from "@/features/conductores/components/AvisoGps";
 import { AccesosRapidosConductor } from "@/features/conductores/components/AccesosRapidosConductor";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { useViajeConductor } from "@/features/conductores/hooks/use-viaje-conductor";
 import { conductorService } from "@/features/conductores/services/conductorService";
-import { detenerRastreoSegundoPlano } from "@/features/conductores/services/rastreoGpsConductor";
+import { revisarImpedimentoGps } from "@/features/conductores/services/rastreoGpsConductor";
 import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
+import { MENSAJES_GPS } from "@/features/conductores/utils/modoGps";
 import { crearEstilos } from "./inicio.styles";
-import { supabase } from "@/shared/api/supabase";
-import * as Location from "expo-location";
+import { formatearSoles } from "@/shared/utils/formato";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Pressable,
   ScrollView,
   Text,
@@ -29,30 +32,16 @@ export default function InicioConductorScreen() {
     totalHoy: number;
   } | null>(null);
   const [actualizandoEstado, setActualizandoEstado] = useState(false);
-  const [tieneViajeActivo, setTieneViajeActivo] = useState(false);
-  const [verificandoViaje, setVerificandoViaje] = useState(true);
-  const [errorVerificandoViaje, setErrorVerificandoViaje] = useState(false);
+  const { estado: estadoViaje, cobroPendiente, recargar: recargarViaje } = useViajeConductor();
+  const tieneViajeActivo = estadoViaje === "activo";
+  const verificandoViaje = estadoViaje === "cargando";
+  const errorVerificandoViaje = estadoViaje === "error";
 
-  const verificarViajeActivo = useCallback(async () => {
-    if (!perfil.id || perfil.id === "conductor-local") {
-      setTieneViajeActivo(false);
-      setVerificandoViaje(false);
-      return;
-    }
-    setVerificandoViaje(true);
-    try {
-      const viaje = await conductorService.obtenerViajeActivoConductor(
-        perfil.id,
-      );
-      setTieneViajeActivo(Boolean(viaje));
-      setErrorVerificandoViaje(false);
-    } catch (error) {
-      console.error("Error verificando viaje activo:", error);
-      setErrorVerificandoViaje(true);
-    } finally {
-      setVerificandoViaje(false);
-    }
-  }, [perfil.id]);
+  useFocusEffect(
+    useCallback(() => {
+      void recargarViaje();
+    }, [recargarViaje]),
+  );
 
   useEffect(() => {
     let activo = true;
@@ -75,82 +64,6 @@ export default function InicioConductorScreen() {
       activo = false;
     };
   }, [perfil.id]);
-
-  useEffect(() => {
-    let activo = true;
-    queueMicrotask(() => {
-      if (activo) void verificarViajeActivo();
-    });
-    if (!perfil.id || perfil.id === "conductor-local") {
-      return () => {
-        activo = false;
-      };
-    }
-    const canal = supabase
-      .channel(`disponibilidad_conductor_${perfil.id}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "viajes" },
-        () => {
-          void verificarViajeActivo();
-        },
-      )
-      .subscribe();
-    return () => {
-      activo = false;
-      void supabase.removeChannel(canal);
-    };
-  }, [perfil.id, verificarViajeActivo]);
-
-  // Telemetría GPS continua mientras el conductor está en línea (para que los pasajeros vean mototaxis reales en el mapa)
-  useEffect(() => {
-    if (!perfil.id || perfil.id === "conductor-local" || !perfil.enLinea || tieneViajeActivo) {
-      return;
-    }
-
-    let activo = true;
-    let subscripcion: Location.LocationSubscription | null = null;
-
-    const iniciarTransmisionGps = async () => {
-      try {
-        const { status } = await Location.getForegroundPermissionsAsync();
-        if (!activo || status !== Location.PermissionStatus.GRANTED) return;
-
-        const sub = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.Balanced,
-            timeInterval: 8000,
-            distanceInterval: 10,
-          },
-          (loc) => {
-            if (!activo) return;
-            void conductorService.actualizarUbicacion(
-              perfil.id,
-              loc.coords.latitude,
-              loc.coords.longitude
-            );
-          }
-        );
-
-        if (activo) {
-          subscripcion = sub;
-        } else {
-          sub.remove();
-        }
-      } catch (err) {
-        console.warn("Aviso en el GPS del conductor:", err);
-      }
-    };
-
-    void iniciarTransmisionGps();
-
-    return () => {
-      activo = false;
-      if (subscripcion) {
-        subscripcion.remove();
-      }
-    };
-  }, [perfil.id, perfil.enLinea, tieneViajeActivo]);
 
   const cambiarDisponibilidad = async () => {
     if (actualizandoEstado) return;
@@ -178,10 +91,18 @@ export default function InicioConductorScreen() {
     const nuevoEstado = !perfil.enLinea;
     setActualizandoEstado(true);
     try {
-      await actualizarPerfil({ enLinea: nuevoEstado });
-      if (!nuevoEstado) {
-        await detenerRastreoSegundoPlano();
+      // Para conectarse se exige GPS; para desconectarse no se bloquea nada
+      if (nuevoEstado) {
+        const impedimento = await revisarImpedimentoGps(true);
+        if (impedimento) {
+          Alert.alert("No puedes conectarte", MENSAJES_GPS[impedimento], [
+            { text: "Cancelar", style: "cancel" },
+            { text: "Abrir ajustes", onPress: () => void Linking.openSettings() },
+          ]);
+          return;
+        }
       }
+      await actualizarPerfil({ enLinea: nuevoEstado });
     } catch (error) {
       console.error("Error actualizando disponibilidad:", error);
       Alert.alert(
@@ -291,7 +212,7 @@ export default function InicioConductorScreen() {
           {estadoDisponibilidad === "en_viaje" ? (
             <Pressable
               style={[styles.disponibilidadBoton, styles.botonConectarse]}
-              onPress={() => router.push("/conductor/viaje-activo")}
+              onPress={() => router.push({ pathname: "/conductor/viaje-activo", params: { panel: "viaje" } })}
             >
               <Ionicons name="navigate-outline" size={19} color="#FFFFFF" />
               <Text
@@ -306,7 +227,7 @@ export default function InicioConductorScreen() {
           ) : estadoDisponibilidad === "error" ? (
             <Pressable
               style={[styles.disponibilidadBoton, styles.botonConectarse]}
-              onPress={() => void verificarViajeActivo()}
+              onPress={() => void recargarViaje()}
             >
               <Ionicons name="refresh-outline" size={19} color="#FFFFFF" />
               <Text
@@ -357,6 +278,25 @@ export default function InicioConductorScreen() {
             </Pressable>
           ) : null}
         </View>
+
+        <AvisoGps />
+
+        {cobroPendiente ? (
+          <Pressable
+            style={styles.filaVehiculo}
+            accessibilityRole="button"
+            onPress={() => router.push({ pathname: "/conductor/viaje-activo", params: { panel: "cobro" } })}
+          >
+            <Ionicons name="cash-outline" size={22} color={c.primario} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.seccionTitulo}>Cobro pendiente</Text>
+              <Text style={styles.disponibilidadDescripcion}>
+                {formatearSoles(Number(cobroPendiente.tarifa_final ?? cobroPendiente.tarifa_estimada))} · Toca para confirmarlo
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
+          </Pressable>
+        ) : null}
 
         <View style={styles.seccionEncabezado}>
           <Text style={styles.seccionTitulo}>Actividad de hoy</Text>

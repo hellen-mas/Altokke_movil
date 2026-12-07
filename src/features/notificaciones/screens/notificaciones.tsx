@@ -8,7 +8,7 @@ import { viajeService } from "@/features/viajes/services/viajeService";
 import { obtenerIdViajeNotificacion } from "@/features/notificaciones/services/navegacionNotificaciones";
 import { formatearFechaHora, formatearHora } from "@/shared/utils/formato";
 import { Ionicons } from "@expo/vector-icons";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -185,17 +185,23 @@ export default function PantallaNotificaciones() {
     );
   }, [notificaciones, filtro]);
 
+  const consultaViaje = useRef<AbortController | null>(null);
+  useEffect(() => () => consultaViaje.current?.abort(), []);
+
   const abrirNotificacion = useCallback((id: string) => {
+    consultaViaje.current?.abort();
     const cuenta = useAuthStore.getState().userId;
     const item = notificaciones.find((notificacion) => notificacion.id === id);
     marcarComoLeida(id);
     const viajeId = obtenerIdViajeNotificacion({ viaje_id: item?.viajeId });
     if (!cuenta || !viajeId) return;
-    void viajeService.obtenerViajeActivoPasajero(cuenta).then((viaje) => {
-      if (viaje?.id !== viajeId || useAuthStore.getState().userId !== cuenta) return;
+    const consulta = new AbortController();
+    consultaViaje.current = consulta;
+    void viajeService.obtenerViajeActivoPasajero(cuenta, consulta.signal).then((viaje) => {
+      if (consulta.signal.aborted || viaje?.id !== viajeId || useAuthStore.getState().userId !== cuenta) return;
       router.push(viaje.estado === "buscando" ? "/buscando-conductor" : "/viaje-activo");
     }).catch(() => {
-      if (useAuthStore.getState().userId === cuenta) {
+      if (!consulta.signal.aborted && useAuthStore.getState().userId === cuenta) {
         Alert.alert("No se pudo abrir el viaje", "Vuelve a intentarlo cuando tengas conexión.");
       }
     });

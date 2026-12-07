@@ -1,116 +1,64 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { Alert } from "react-native";
-import { router } from "expo-router";
-import { useViaje } from "@/features/viajes/context/ViajeContext";
-import { viajeService } from "@/features/viajes/services/viajeService";
-import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
+import { useViajeStore } from "../store/viajeStore";
+import { viajeService } from "../services/viajeService";
+import { puedeCancelarViaje } from "../utils/operacionesViajePasajero";
 
-export const ESTADOS_CANCELABLES = [
-  "buscando",
-  "aceptado",
-  "en_camino_origen",
-  "esperando_pasajero",
-] as const;
+export function useCancelarViaje() {
+  const viaje = useViajeStore((s) => s.viajeActivo);
+  const versionCuenta = useViajeStore((s) => s.versionCuenta);
+  const recuperacion = useViajeStore((s) => s.recuperacion);
+  const operacion = useViajeStore((s) => s.operacion);
+  const pendiente = useViajeStore((s) => s.cancelacionPorVerificar);
+  const [modalVisible, setModalVisible] = useState(false);
 
-export type EstadoCancelable = (typeof ESTADOS_CANCELABLES)[number];
+  const cancelando = operacion?.tipo === "cancelacion";
+  const esCancelable = recuperacion === "existente" && !pendiente && puedeCancelarViaje(viaje?.estado);
 
-export function puedeCancelarViaje(estado: string | null | undefined): boolean {
-  if (!estado) return false;
-  return (ESTADOS_CANCELABLES as readonly string[]).includes(estado);
-}
+  const solicitarCancelacion = () => {
+    if (esCancelable && !operacion) setModalVisible(true);
+  };
 
-export function useCancelarViaje(estadoActual?: string) {
-  const { viajeActivoId, setViajeActivoId, setDestino } = useViaje();
-  const { procesarEstadoViaje } = useNotificaciones();
-  const [cancelando, setCancelando] = useState(false);
-  const [modalVisible, setModalVisible] = useState(false)
+  const cerrarModal = () => {
+    if (!cancelando) setModalVisible(false);
+  };
 
-  // Abrir el modal de cancelación
-  const solicitarCancelacion = useCallback(() => {
-    if (cancelando) return;
-
-    setModalVisible(true);
-  }, [cancelando]);
-
-  // Cerrar el modal
-  const cerrarModal = useCallback(() => {
-    if (cancelando) return;
-    setModalVisible(false);
-  }, [cancelando]);
-
-  // Ejecutar la cancelación enviando el motivo a Supabase
-  const ejecutarCancelacion = useCallback(async (motivo: string): Promise<boolean> => {
-    const motivoValidado = motivo.trim();
-
-    if (!motivoValidado) {
-      Alert.alert(
-        "Motivo requerido",
-        "Debes seleccionar un motivo para cancelar el viaje."
-      );
-      return false;
-    }
-
-    if (!viajeActivoId) {
-      Alert.alert(
-        "Viaje no encontrado",
-        "No se pudo identificar el viaje que deseas cancelar."
-      );
-      return false;
-    }
-
-    if (cancelando) return false;
-    setCancelando(true);
-
+  const confirmarCancelacion = async (motivo: string) => {
+    if (!viaje || !motivo.trim()) return;
+    const liberar = useViajeStore.getState().bloquearOperacion({ tipo: "cancelacion", viajeId: viaje.id }, versionCuenta);
+    if (!liberar) return;
     try {
-      const resultado = await viajeService.cancelarViaje(viajeActivoId, motivoValidado);
+      const resultado = await viajeService.cancelarViaje(viaje.id, motivo);
+      const actual = useViajeStore.getState();
+      if (actual.versionCuenta !== versionCuenta) return;
 
-      if (!resultado) {
-        Alert.alert(
-          "No se pudo cancelar",
-          "El viaje ya pudo haber cambiado de estado o no tienes permisos para cancelarlo."
-        );
-        return false;
+      if (resultado.tipo === "confirmada") {
+        setModalVisible(false);
+        actual.confirmarCancelacion(viaje.id, versionCuenta);
+        return;
       }
 
-      // Registrar el cambio en el sistema de notificaciones
-      await procesarEstadoViaje(viajeActivoId, "cancelado_pasajero");
+      if (resultado.tipo === "rechazada") liberar();
+      else {
+        actual.verificarCancelacion(viaje.id, versionCuenta);
+        setModalVisible(false);
+      }
 
-      // Cerrar el modal y limpiar el viaje local
-      setModalVisible(false);
-      setViajeActivoId(null);
-      setDestino(null);
-
-      Alert.alert(
-        "Viaje cancelado",
-        "Tu solicitud de viaje ha sido cancelada exitosamente.",
-        [{ text: "Aceptar", onPress: () => router.replace("/mapa") }]
-      );
-      return true;
-    } catch (error) {
-      console.error("Error al ejecutar la cancelación del viaje.", error);
-      Alert.alert(
-        "Error inesperado",
-        "Ocurrió un problema al cancelar el viaje. Inténtalo nuevamente."
-      );
-      return false;
+      if (actual.viajeActivo?.id !== viaje.id) return;
+      const leido = await actual.recuperarViajeActivo({ silenciosa: true });
+      const verificado = useViajeStore.getState();
+      if (verificado.versionCuenta !== versionCuenta || verificado.viajeActivo?.id !== viaje.id) return;
+      if (resultado.tipo === "rechazada") {
+        Alert.alert("No se pudo cancelar", resultado.mensaje);
+      } else if (leido && verificado.recuperacion === "existente") {
+        Alert.alert("El viaje sigue activo", "Si aún quieres cancelarlo, vuelve a intentarlo.");
+      } else if (verificado.recuperacion === "error") {
+        Alert.alert("Cancelación sin confirmar", "Verifica el viaje antes de volver a cancelar.");
+      }
     } finally {
-      setCancelando(false);
+      liberar();
     }
-  }, [viajeActivoId, cancelando, setViajeActivoId, setDestino, procesarEstadoViaje]);
-
-  const confirmarCancelación = useCallback(async(motivo: string): Promise<void> => {
-    await ejecutarCancelacion(motivo);
-  }, [ejecutarCancelacion]);
-
-  const esCancelable = puedeCancelarViaje(estadoActual || "buscando");
-
-  return {
-    cancelando,
-    esCancelable,
-    modalVisible,
-    solicitarCancelacion,
-    cerrarModal,
-    ejecutarCancelacion,
-    confirmarCancelación,
   };
+
+  return { cancelando, esCancelable, modalVisible, solicitarCancelacion, cerrarModal, confirmarCancelacion };
 }
