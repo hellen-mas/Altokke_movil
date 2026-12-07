@@ -20,10 +20,13 @@ export function useBilletera() {
 
         enabled: Boolean(userId) && userRole === "conductor",
         staleTime: 30_000,
+        retry: 1,
+        networkMode: "always",
     });
 
     return {
-        saldo: consulta.data?.saldo ?? 0,
+        saldo: consulta.data?.saldo ?? null,
+        hayDatos: Boolean(consulta.data),
         movimientos: consulta.data?.movimientos ?? [],
         cargando: consulta.isLoading,
         actualizando: consulta.isFetching,

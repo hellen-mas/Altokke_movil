@@ -7,6 +7,7 @@ import {
 } from "./registroConductorService";
 import { consultarEstadoConductor } from "./estadoSolicitudService";
 import { construirPerfil, type PerfilConductor } from "../utils/perfilConductor";
+import { inicioDePeriodos, resumirViajes, type ViajeGanancia } from "../utils/resumenGanancias";
 
 export type { PerfilConductor } from "../utils/perfilConductor";
 
@@ -39,6 +40,8 @@ export const conductorService = {
       .from("viajes")
       .select("id, creado_en, origen_texto, destino_texto, tarifa_final, tarifa_estimada, estado")
       .eq("conductor_id", conductorId)
+      // Solo carreras terminadas: una en curso no debe verse como "Cancelado"
+      .in("estado", ["finalizado", "cancelado_pasajero", "cancelado_conductor"])
       .order("creado_en", { ascending: false })
       .limit(50);
 
@@ -116,50 +119,30 @@ export const conductorService = {
     }
   },
 
+  /** Resumen de hoy, semana y mes. Un fallo se lanza: no se muestra como S/ 0.00. */
   async obtenerResumenGanancias(conductorId: string) {
-    const DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"] as const;
-    const nombresDia = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+    const ahora = new Date();
+    const periodos = inicioDePeriodos(ahora);
+    const desde = periodos.semana < periodos.mes ? periodos.semana : periodos.mes;
+    const viajes: ViajeGanancia[] = [];
+    const pagina = 250;
 
-    try {
-      const { data: viajes, error } = await supabase
+    for (let inicio = 0; ; inicio += pagina) {
+      const { data, error } = await supabase
         .from("viajes")
         .select("tarifa_final, tarifa_estimada, finalizado_en, creado_en")
         .eq("conductor_id", conductorId)
         .eq("estado", "finalizado")
-        .order("creado_en", { ascending: false });
-
+        .gte("finalizado_en", desde.toISOString())
+        .order("finalizado_en", { ascending: false })
+        .order("id", { ascending: false })
+        .range(inicio, inicio + pagina - 1);
       if (error) throw error;
-
-      const hoyStr = new Date().toDateString();
-      let totalSemana = 0;
-      let totalHoy = 0;
-      let viajesHoy = 0;
-      const mapaDias: Record<string, number> = Object.fromEntries(DIAS.map((d) => [d, 0]));
-
-      for (const v of viajes || []) {
-        const monto = Number(v.tarifa_final ?? v.tarifa_estimada ?? 0);
-        totalSemana += monto;
-        const f = new Date(v.finalizado_en || v.creado_en);
-        if (f.toDateString() === hoyStr) {
-          totalHoy += monto;
-          viajesHoy += 1;
-        }
-        const diaSemana = nombresDia[f.getDay()];
-        if (diaSemana in mapaDias) mapaDias[diaSemana] += monto;
-      }
-
-      return {
-        totalSemana, variacionSemana: totalSemana > 0 ? 10 : 0, totalHoy,
-        viajesCompletadosHoy: viajesHoy, promedioPorViaje: viajesHoy > 0 ? totalHoy / viajesHoy : 0,
-        saldoDisponible: totalSemana, porDia: DIAS.map((dia) => ({ dia, monto: mapaDias[dia] || 0 })),
-      };
-    } catch (err: unknown) {
-      console.warn("Aviso al calcular resumen de ganancias:", err);
-      return {
-        totalSemana: 0, variacionSemana: 0, totalHoy: 0, viajesCompletadosHoy: 0,
-        promedioPorViaje: 0, saldoDisponible: 0, porDia: DIAS.map((dia) => ({ dia, monto: 0 })),
-      };
+      viajes.push(...data);
+      if (data.length < pagina) break;
     }
+
+    return resumirViajes(viajes, ahora);
   },
 
   async obtenerSolicitudesPendientes() {

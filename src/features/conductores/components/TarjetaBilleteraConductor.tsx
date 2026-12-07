@@ -13,7 +13,9 @@ export function TarjetaBilleteraConductor() {
     ? "Saldo no disponible"
     : cargando
       ? "Consultando..."
-      : `S/ ${saldo.toFixed(2)}`;
+      : saldo === null
+        ? "Saldo no disponible"
+        : `S/ ${saldo.toFixed(2)}`;
 
   return (
     <Pressable

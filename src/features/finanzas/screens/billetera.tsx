@@ -1,3 +1,4 @@
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import { useBilletera } from "../hooks/use-billetera";
 import { MovimientoBilletera } from "@/features/finanzas/types/billetera";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
@@ -13,10 +14,10 @@ import {
   View,
   Platform,
 } from "react-native";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { crearEstilos } from "./billetera.styles";
 import RecargaOpenpay from "./recarga-openpay";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 
 const formatearMonto = (monto: number) => `S/ ${monto.toFixed(2)}`;
 
@@ -92,8 +93,12 @@ export default function BilleteraScreen() {
     cargando,
     actualizando,
     error,
+    hayDatos,
     refrescar,
   } = useBilletera();
+
+  // Al volver a la pantalla se consulta de nuevo (tras un viaje o una recarga)
+  useFocusEffect(useCallback(() => { void refrescar(); }, [refrescar]));
 
   const solicitarRecarga = () => {
     setMostrarRecarga(true);
@@ -143,7 +148,7 @@ export default function BilleteraScreen() {
           </View>
 
           <Text style={styles.montoSaldo}>
-            {formatearMonto(saldo)}
+            {saldo === null ? "No disponible" : formatearMonto(saldo)}
           </Text>
 
           {Platform.OS === "android" ? (
@@ -179,6 +184,14 @@ export default function BilleteraScreen() {
           </Text>
         </View>
 
+        {error && hayDatos && (
+          <Pressable onPress={() => void refrescar()}>
+            <Text style={styles.textoSecundario}>
+              No se pudo actualizar: ves los últimos datos consultados. Toca para reintentar.
+            </Text>
+          </Pressable>
+        )}
+
         {cargando ? (
           <View style={styles.estado}>
             <ActivityIndicator size="large" color={c.primario} />
@@ -186,7 +199,7 @@ export default function BilleteraScreen() {
               Consultando tu billetera...
             </Text>
           </View>
-        ) : error ? (
+        ) : error && !hayDatos ? (
           <View style={styles.estado}>
             <Ionicons
               name="alert-circle-outline"
@@ -195,9 +208,7 @@ export default function BilleteraScreen() {
             />
 
             <Text style={styles.textoSecundario}>
-              {error instanceof Error
-                ? error.message
-                : "No se pudo consultar la billetera."}
+              {mapearErrorDatabase(error, "No se pudo consultar la billetera.")}
             </Text>
 
             <Pressable onPress={() => void refrescar()}>
@@ -229,19 +240,13 @@ export default function BilleteraScreen() {
               movimiento.tipo === "comision_viaje" ||
               movimiento.tipo === "retiro";
 
-            const signo =
-              movimiento.tipo === "recarga"
-                ? "+"
-                : esDebito
-                  ? "−"
-                  : "";
+            const monto = Number(movimiento.monto);
+            const signo = esDebito || monto < 0 ? "−" : movimiento.tipo === "recarga" ? "+" : "";
 
-            const colorMonto =
-              movimiento.estado === "fallido"
-                ? c.error
-                : esDebito
-                  ? c.texto
-                  : c.primario;
+            // Solo un movimiento completado se ve como éxito
+            const colorEstado =
+              movimiento.estado === "fallido" ? c.error : movimiento.estado === "pendiente" ? c.ambar : c.primario;
+            const colorMonto = movimiento.estado === "completado" && esDebito ? c.texto : colorEstado;
 
             return (
               <View
@@ -269,7 +274,7 @@ export default function BilleteraScreen() {
                     {formatearFecha(movimiento.creado_en)}
                   </Text>
 
-                  <Text style={styles.estadoMovimiento}>
+                  <Text style={[styles.estadoMovimiento, { color: colorEstado }]}>
                     {obtenerEstado(movimiento.estado)}
                   </Text>
                 </View>
@@ -280,7 +285,7 @@ export default function BilleteraScreen() {
                     { color: colorMonto },
                   ]}
                 >
-                  {signo}{formatearMonto(Number(movimiento.monto))}
+                  {signo}{formatearMonto(Math.abs(monto))}
                 </Text>
               </View>
             );

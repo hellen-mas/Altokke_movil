@@ -13,7 +13,7 @@ import { crearEstilos } from "./inicio.styles";
 import { formatearSoles } from "@/shared/utils/formato";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -45,27 +45,24 @@ export default function InicioConductorScreen() {
     }, [recargarViaje]),
   );
 
-  useEffect(() => {
-    let activo = true;
-    if (!perfil.id || perfil.id === "conductor-local") {
+  // Se vuelve a consultar cada vez que se regresa a Inicio, por ejemplo tras un viaje
+  useFocusEffect(
+    useCallback(() => {
+      let activo = true;
+      if (perfil.id) {
+        conductorService
+          .obtenerResumenGanancias(perfil.id)
+          .then((resultado) => {
+            if (activo) setResumen(resultado);
+          })
+          // Si falla se conserva lo anterior (o "—"); nunca se muestra un cero falso
+          .catch((error) => console.warn("Aviso obteniendo resumen:", error));
+      }
       return () => {
         activo = false;
       };
-    }
-    conductorService
-      .obtenerResumenGanancias(perfil.id)
-      .then((resultado) => {
-        if (!activo) return;
-        setResumen({
-          viajesCompletadosHoy: resultado.viajesCompletadosHoy,
-          totalHoy: resultado.totalHoy,
-        });
-      })
-      .catch((error) => console.error("Error obteniendo resumen:", error));
-    return () => {
-      activo = false;
-    };
-  }, [perfil.id]);
+    }, [perfil.id]),
+  );
 
   const cambiarDisponibilidad = async () => {
     if (actualizandoEstado) return;
