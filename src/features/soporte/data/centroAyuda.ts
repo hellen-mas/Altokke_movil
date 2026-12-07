@@ -1,6 +1,6 @@
 
 import type { ComponentProps } from "react";
-import { Ionicons } from "@expo/vector-icons";
+import type { Ionicons } from "@expo/vector-icons";
 
 type Icono = ComponentProps<typeof Ionicons>["name"];
 
@@ -392,4 +392,15 @@ export function obtenerCategoria(id: string) {
 
 export function obtenerArticulo(id: string) {
   return ARTICULOS_AYUDA.find((articulo) => articulo.id === id);
+}
+
+export function buscarArticulosAyuda(consulta: string) {
+  const normalizar = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const terminos = normalizar(consulta).trim().split(/\s+/).filter(Boolean);
+  return terminos.length ? ARTICULOS_AYUDA.filter((articulo) => {
+    const categoria = CATEGORIAS_AYUDA.find((tema) => tema.id === articulo.categoriaId);
+    const contenido = normalizar([articulo.titulo, articulo.introduccion, ...(articulo.pasos ?? []),
+      articulo.recomendacion, categoria?.titulo, categoria?.descripcion].filter(Boolean).join(" "));
+    return terminos.every((termino) => contenido.includes(termino));
+  }) : [];
 }

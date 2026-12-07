@@ -1,3 +1,5 @@
+import { ErrorCuenta } from "./estadoPerfil";
+
 /**
  * Traduce los mensajes de error devueltos por Supabase Auth, APIs y conexiones
  * a un español claro, profesional y amigable para el usuario.
@@ -8,7 +10,7 @@ const REGLAS_ERRORES: [string[], string][] = [
     "Este correo electrónico ya se encuentra registrado. Por favor inicia sesión o recupera tu contraseña.",
   ],
   [
-    ["usuarios_telefono_key", "phone number already exists", "duplicate key", "telefono"],
+    ["usuarios_telefono_key", "phone number already exists", "teléfono ya"],
     "Este número de teléfono ya está asociado a otra cuenta registrada. Por favor ingresa otro número.",
   ],
   [
@@ -66,6 +68,7 @@ export function traducirErrorAuth(
   mensajePorDefecto = "Ocurrió un error. Por favor, inténtalo nuevamente más tarde."
 ): string {
   if (!error) return mensajePorDefecto;
+  if (error instanceof ErrorCuenta) return error.message;
   let rawMsg = "";
   if (typeof error === "string") {
     rawMsg = error;

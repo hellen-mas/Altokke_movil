@@ -1,22 +1,26 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { Alert } from "react-native";
 import * as Location from "expo-location";
+import { buscarLugares, ErrorBusqueda, obtenerDireccionInversa } from "@/features/viajes/services/geocodingService";
 import type { PuntoMapa } from "@/features/viajes/types/tiposMapa";
 
 export function useReverseGeocode() {
   const [buscandoDireccion, setBuscandoDireccion] = useState(false);
   const [buscandoUbicacion, setBuscandoUbicacion] = useState(false);
   const consultaRef = useRef(0);
+  const peticion = useRef<AbortController | null>(null);
   const editadaRef = useRef(false);
 
   useEffect(() => {
     return () => {
       consultaRef.current += 1;
+      peticion.current?.abort();
     };
   }, []);
 
   const invalidarConsultas = useCallback(() => {
     consultaRef.current += 1;
+    peticion.current?.abort();
     setBuscandoDireccion(false);
     setBuscandoUbicacion(false);
   }, []);
@@ -24,18 +28,25 @@ export function useReverseGeocode() {
   const geocodificarInversa = useCallback(
     async (punto: PuntoMapa, onDireccionObtenida: (direccion: string) => void) => {
       const numeroConsulta = ++consultaRef.current;
+      peticion.current?.abort();
+      const control = new AbortController();
+      peticion.current = control;
       editadaRef.current = false;
       setBuscandoDireccion(true);
 
       try {
-        const resultados = await Location.reverseGeocodeAsync(punto);
+        const resultados = await Location.reverseGeocodeAsync(punto).catch(() => []);
 
         if (numeroConsulta !== consultaRef.current || editadaRef.current) {
           return;
         }
 
         const lugar = resultados[0];
-        if (!lugar) return;
+        if (!lugar) {
+          const direccion = await obtenerDireccionInversa(punto.latitude, punto.longitude, control.signal);
+          if (numeroConsulta === consultaRef.current && !editadaRef.current) onDireccionObtenida(direccion.nombreLegible);
+          return;
+        }
 
         const calle = [lugar.street, lugar.streetNumber].filter(Boolean).join(" ");
         const localidad = lugar.district || lugar.city || lugar.subregion;
@@ -70,10 +81,13 @@ export function useReverseGeocode() {
 
       setBuscandoUbicacion(true);
       const numeroConsulta = ++consultaRef.current;
+      peticion.current?.abort();
+      const control = new AbortController();
+      peticion.current = control;
       setBuscandoDireccion(false);
 
       try {
-        const resultados = await Location.geocodeAsync(`${texto}, Bagua, Amazonas, Perú`);
+        const resultados = await buscarLugares(texto, undefined, control.signal);
         if (numeroConsulta !== consultaRef.current) return;
 
         if (resultados.length === 0) {
@@ -84,7 +98,7 @@ export function useReverseGeocode() {
           return;
         }
 
-        const punto = resultados[0];
+        const punto = resultados[0].coordenadas;
         if (
           !Number.isFinite(punto.latitude) ||
           !Number.isFinite(punto.longitude) ||
@@ -103,6 +117,7 @@ export function useReverseGeocode() {
             {
               text: "Mostrar en el mapa",
               onPress: () => {
+                if (numeroConsulta !== consultaRef.current) return;
                 consultaRef.current += 1;
                 editadaRef.current = true;
                 onPuntoEncontrado({
@@ -114,10 +129,10 @@ export function useReverseGeocode() {
           ]
         );
       } catch (error) {
-        console.warn("Error al buscar dirección:", error);
-        Alert.alert("No se pudo buscar", "Comprueba tu conexión o selecciona el lugar manualmente en el mapa.");
+        if (numeroConsulta !== consultaRef.current) return;
+        Alert.alert("No se pudo buscar", error instanceof ErrorBusqueda ? error.message : "Selecciona el lugar manualmente en el mapa.");
       } finally {
-        setBuscandoUbicacion(false);
+        if (numeroConsulta === consultaRef.current) setBuscandoUbicacion(false);
       }
     },
     []
@@ -131,6 +146,7 @@ export function useReverseGeocode() {
     invalidarConsultas,
     marcarEditada: () => {
       editadaRef.current = true;
+      invalidarConsultas();
     },
   };
 }

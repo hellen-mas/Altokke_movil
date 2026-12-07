@@ -1,3 +1,5 @@
+import { Linking } from "react-native";
+import { useSeguimientoViaje } from "../context/ViajeContext";
 import * as Location from "expo-location";
 import { useIsFocused } from "@react-navigation/native";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -13,6 +15,11 @@ import { obtenerDireccionInversa } from "../services/geocodingService";
  */
 export function useOrigenActual() {
     const enfocada = useIsFocused();
+    const { appActiva } = useSeguimientoViaje();
+    const [intento, setIntento] = useState(0);
+    const [fallo, setFallo] = useState<{ cuenta: number; mensaje: string } | null>(null);
+    const [ajustes, setAjustes] = useState(false);
+    const [rechazo, setRechazo] = useState<{ cuenta: number; intento: number } | null>(null);
     const setOrigen = useViajeStore((s) => s.setOrigen);
     const versionCuenta = useViajeStore((s) => s.versionCuenta);
     const puedeBuscarOrigen = useViajeStore((s) => s.recuperacion === "ausente" && Boolean(s.usuarioId));
@@ -27,6 +34,13 @@ export function useOrigenActual() {
 
     const obtenerUbicacion = useCallback(async (turno: number) => {
         try {
+            setFallo(null);
+            setAjustes(false);
+            if (!await Location.hasServicesEnabledAsync()) {
+                if (vigente(turno)) setFallo({ cuenta: versionCuenta, mensaje: "Activa la ubicación o elige el punto en el mapa." });
+                return;
+            }
+            if (!vigente(turno)) return;
             const ubicacion = await Location.getCurrentPositionAsync({
                 accuracy: Location.Accuracy.Balanced,
             });
@@ -71,29 +85,32 @@ export function useOrigenActual() {
                     : anterior
                 );
             }
-        } catch (error) {
-            console.warn("No se pudo obtener la ubicación GPS:", error);
+        } catch {
+            if (vigente(turno)) setFallo({ cuenta: versionCuenta, mensaje: "No pudimos obtener tu ubicación. También puedes elegir el punto en el mapa." });
         }
-    }, [setOrigen, vigente]);
+    }, [setOrigen, vigente, versionCuenta]);
 
     useEffect(() => {
-        if (!enfocada || !puedeBuscarOrigen) return;
+        if (!enfocada || !appActiva || !puedeBuscarOrigen) return;
         // Solo se calcula si todavía no hay un origen real elegido.
         if (useViajeStore.getState().origen.id !== ORIGEN_EJEMPLO.id) return;
         const turno = ++revision.current;
 
         const verificarPermiso = async () => {
             try {
-                const { status } = await Location.getForegroundPermissionsAsync();
+                const { status, canAskAgain } = await Location.getForegroundPermissionsAsync();
                 if (!vigente(turno)) return;
 
                 if (status === "granted") {
                     await obtenerUbicacion(turno);
+                } else if (canAskAgain) {
+                    if (rechazo?.cuenta !== versionCuenta || rechazo.intento !== intento) setAvisoCuenta(versionCuenta);
                 } else {
-                    setAvisoCuenta(versionCuenta);
+                    setAjustes(true);
+                    setFallo({ cuenta: versionCuenta, mensaje: "Permite la ubicación en Ajustes o selecciona el punto manualmente." });
                 }
-            } catch (error) {
-                console.warn("Error al comprobar permisos de ubicación:", error);
+            } catch {
+                if (vigente(turno)) setFallo({ cuenta: versionCuenta, mensaje: "No pudimos comprobar el permiso de ubicación." });
             }
         };
 
@@ -102,7 +119,7 @@ export function useOrigenActual() {
         return () => {
             revision.current = turno + 1;
         };
-    }, [enfocada, puedeBuscarOrigen, obtenerUbicacion, vigente, versionCuenta]);
+    }, [enfocada, appActiva, puedeBuscarOrigen, obtenerUbicacion, vigente, versionCuenta, intento, rechazo]);
 
     // El pasajero aceptó el aviso: ahora sí se pide el permiso del sistema
     const aceptarDivulgacion = async () => {
@@ -110,17 +127,30 @@ export function useOrigenActual() {
         if (!enfocada || !vigente(turno)) return;
         setAvisoCuenta(null);
         try {
-            const { status } = await Location.requestForegroundPermissionsAsync();
+            const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
+            if (!vigente(turno)) return;
+            setAjustes(!canAskAgain && status !== "granted");
             if (status === "granted") {
-                if (vigente(turno)) await obtenerUbicacion(turno);
+                await obtenerUbicacion(turno);
+            } else {
+                setFallo({ cuenta: versionCuenta, mensaje: "Elige el punto en el mapa o vuelve a autorizar la ubicación." });
             }
-        } catch (error) {
-            console.warn("Error tras divulgación de ubicación:", error);
+        } catch {
+            if (vigente(turno)) setFallo({ cuenta: versionCuenta, mensaje: "No pudimos solicitar el permiso de ubicación." });
         }
     };
 
-    const rechazarDivulgacion = () => setAvisoCuenta(null);
+    const rechazarDivulgacion = () => {
+        setAvisoCuenta(null);
+        setRechazo({ cuenta: versionCuenta, intento });
+        setFallo({ cuenta: versionCuenta, mensaje: "Puedes seleccionar el punto de recojo en el mapa." });
+    };
 
     const mostrarDivulgacion = enfocada && puedeBuscarOrigen && avisoCuenta === versionCuenta;
-    return { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion };
+    const errorGps = puedeBuscarOrigen && fallo?.cuenta === versionCuenta ? fallo.mensaje : null;
+    const reintentarGps = () => {
+        if (ajustes) void Linking.openSettings().catch(() => setIntento((n) => n + 1));
+        else setIntento((n) => n + 1);
+    };
+    return { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion, errorGps, reintentarGps };
 }

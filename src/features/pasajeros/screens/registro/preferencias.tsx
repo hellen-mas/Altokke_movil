@@ -109,7 +109,7 @@ export default function PasajeroPreferenciasScreen() {
 
     try {
       if (correo && contrasena) {
-        await authService.registrarPasajero({
+        const resultado = await authService.registrarPasajero({
           correo,
           contrasena,
           nombres,
@@ -127,12 +127,20 @@ export default function PasajeroPreferenciasScreen() {
         clearRegistro();
 
         Alert.alert(
-          "¡Cuenta creada!",
-          "Tu registro se completó correctamente. Ya puedes iniciar sesión.",
+          resultado.session ? "Cuenta creada" : "Revisa tu correo",
+          resultado.session
+            ? resultado.avatarExitoso ? "Ya puedes continuar." : "La cuenta se creó. Puedes cargar tu foto desde Información personal."
+            : "Si tu correo admite el registro, recibirás un enlace de confirmación. Después podrás iniciar sesión y cargar tu foto.",
           [
             {
-              text: "Ir a iniciar sesión",
-              onPress: () => router.replace("/login"),
+              text: resultado.session ? "Continuar" : "Ir a iniciar sesión",
+              onPress: async () => {
+                if (!resultado.session || !await authService.sigueActiva(resultado.session).catch(() => false)) {
+                  router.replace("/login");
+                  return;
+                }
+                router.replace("/mapa");
+              },
             },
           ],
           { cancelable: false }
@@ -144,7 +152,7 @@ export default function PasajeroPreferenciasScreen() {
           throw new Error("No hay una sesión activa para completar el registro.");
         }
 
-        await authService.actualizarPerfilOAuth(sesion.user.id, {
+        const resultado = await authService.actualizarPerfilOAuth(sesion.user.id, {
           nombres,
           apellidos,
           telefono,
@@ -157,8 +165,14 @@ export default function PasajeroPreferenciasScreen() {
           fotoBase64,
         });
 
+        if (!await authService.sigueActiva(sesion)) return;
         login("pasajero");
         clearRegistro();
+        if (!resultado.avatarExitoso || !resultado.perfilSincronizado) {
+          Alert.alert("Cuenta registrada", resultado.avatarExitoso
+            ? "Puedes revisar tus datos desde Información personal."
+            : "Puedes volver a cargar la foto desde Información personal.");
+        }
         router.replace("/mapa");
       }
     } catch (error: unknown) {

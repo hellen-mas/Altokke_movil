@@ -31,6 +31,8 @@ import {
   formatearHora,
 } from "@/features/viajes/utils/viaje";
 import { obtenerResumenPago } from "@/features/viajes/utils/pagoViajePasajero";
+import { router } from "expo-router";
+import { horasRegistradasViaje } from "@/features/viajes/utils/viajePasajero";
 import { ModalCancelarViaje } from "../../components/ModalCancelarViaje";
 
 // Estados reales del viaje, en el orden en que avanza la barra de progreso
@@ -71,7 +73,6 @@ function SeguimientoActivo() {
   const { viajeActivo: viaje, viajeActivoId, recuperacion, versionCuenta } = useViaje();
   const { conectado, conexionViaje, abrirViaje } = useSeguimientoViaje();
   const resumen = useResumenViajeActivo(viaje);
-  const [horaSalida] = useState(() => new Date());
 
   const consultaConductor = useConductorViaje(
     viaje, viaje?.estado === "finalizado" ? undefined : REFRESCO_UBICACION_MS,
@@ -122,14 +123,15 @@ function SeguimientoActivo() {
   const posicionMoto =
     conectado && ubicacionReal ? ubicacionReal : null;
 
-  const horaLlegada = minutos === null ? null : new Date(horaSalida.getTime() + minutos * 60000);
+  const { inicio: horaSalida, fin } = horasRegistradasViaje(viaje);
+  const horaLlegada = terminado ? fin : horaSalida && minutos !== null ? new Date(horaSalida.getTime() + minutos * 60000) : null;
 
   const compartirViaje = () => {
     Share.share({
       message: `Sigue mi viaje en Altokke: voy de ${origenLugar.nombre} a ${destino.nombre}.` +
-        (horaLlegada ? ` Llegada estimada: ${formatearHora(horaLlegada)}.` : ""),
-    }).catch((err) => {
-      console.warn("Aviso al compartir viaje:", err);
+        (horaLlegada ? ` ${terminado ? "Llegada registrada" : "Llegada estimada"}: ${formatearHora(horaLlegada)}.` : ""),
+    }).catch(() => {
+      Alert.alert("No se pudo compartir el viaje", "Inténtalo de nuevo.");
     });
   };
 
@@ -253,6 +255,7 @@ function SeguimientoActivo() {
             }}
             onEscribirConductor={abrirChat}
             onCompartirViaje={compartirViaje}
+            onReportarProblema={() => router.push({ pathname: "/reportar-viaje", params: { viajeId: viaje.id } })}
             onSolicitarCancelacion={solicitarCancelacion}
             formatearHora={formatearHora}
           />

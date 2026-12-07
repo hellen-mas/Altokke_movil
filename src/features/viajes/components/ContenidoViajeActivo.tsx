@@ -19,7 +19,7 @@ export interface ContenidoViajeActivoProps {
   consultaConductor: ConsultaConductorViaje;
   origenLugar: { nombre: string };
   destino: { nombre: string };
-  horaSalida: Date;
+  horaSalida: Date | null;
   horaLlegada: Date | null;
   pago: ResumenPagoViaje;
   esCancelable: boolean;
@@ -97,7 +97,7 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
         <View style={styles.avisoAproximado}>
           <Ionicons name="information-circle-outline" size={16} color={colores.secundario} />
           <Text style={[styles.avisoAproximadoTexto, { color: colores.secundario }]}>
-            Ubicación aproximada del conductor
+            Ubicación del conductor sin actualizar
           </Text>
         </View>
       )}
@@ -150,7 +150,7 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
               {origenLugar.nombre}
             </Text>
           </View>
-          <Text style={[styles.hora, { color: colores.texto }]}>{formatearHora(horaSalida)}</Text>
+          <Text style={[styles.hora, { color: colores.texto }]}>{horaSalida ? formatearHora(horaSalida) : "Sin hora de salida"}</Text>
         </View>
 
         <View style={[styles.separador, { backgroundColor: colores.linea }]} />
@@ -164,8 +164,8 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
             </Text>
           </View>
           <View style={styles.llegada}>
-            <Text style={[styles.etiqueta, { color: colores.secundario }]}>Llegada estimada</Text>
-            <Text style={[styles.hora, { color: colores.texto }]}>{horaLlegada ? formatearHora(horaLlegada) : "Por confirmar"}</Text>
+            <Text style={[styles.etiqueta, { color: colores.secundario }]}>{terminado ? "Llegada registrada" : "Llegada estimada"}</Text>
+            <Text style={[styles.hora, { color: colores.texto }]}>{horaLlegada ? formatearHora(horaLlegada) : "Sin información"}</Text>
           </View>
         </View>
       </View>
@@ -183,7 +183,7 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
 
         <DetallePagoViaje pago={pago} />
 
-        <View style={styles.seguridad}>
+        <Pressable accessibilityRole="button" onPress={() => router.push("/ayuda")} style={styles.seguridad}>
           <Ionicons name="shield-checkmark" size={22} color={colores.exitoTexto} />
           <View style={styles.seguridadTextos}>
             <Text style={[styles.seguridadTitulo, { color: colores.texto }]}>
@@ -191,7 +191,7 @@ export const ContenidoViajeActivo: React.FC<ContenidoViajeActivoProps> = ({
             </Text>
             <Text style={[styles.etiqueta, { color: colores.secundario }]}>¿Necesitas ayuda?</Text>
           </View>
-        </View>
+        </Pressable>
       </View>
 
       {esCancelable && (

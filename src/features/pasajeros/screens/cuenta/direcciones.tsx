@@ -31,6 +31,7 @@ export default function DireccionesGuardadas() {
 
   const {
     direccionesGuardadas,
+    errorDirecciones, cargandoDirecciones, recargarDirecciones,
     modalVisible,
     nombre,
     setNombre,
@@ -78,7 +79,13 @@ export default function DireccionesGuardadas() {
           Guarda tus lugares frecuentes para llegar más rápido.
         </Text>
 
-        {direccionesGuardadas.length === 0 ? (
+        {errorDirecciones && (
+          <Text accessibilityRole="button" onPress={() => void recargarDirecciones()} style={{ color: colores.error }}>
+            No se pudieron consultar tus direcciones. Reintentar
+          </Text>
+        )}
+        {cargandoDirecciones && <Text style={{ color: colores.secundario }}>Cargando direcciones…</Text>}
+        {direccionesGuardadas.length === 0 && !errorDirecciones && !cargandoDirecciones ? (
           <View style={styles.estadoVacio}>
             <View
               style={[

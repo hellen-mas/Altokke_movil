@@ -4,38 +4,14 @@ import {
   type PerfilPasajero,
   type PreferenciasPasajero,
 } from "@/features/pasajeros/services/pasajeroService";
-import { extraerDatosUsuario } from "@/shared/utils/usuario";
-import type { User } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback } from "react";
 
 type DatosPersonales = Parameters<typeof pasajeroService.actualizarDatosPersonales>[1];
 
 // La clave incluye el userId: cada cuenta tiene su propia entrada en la caché.
 export const clavePerfilPasajero = (userId: string | null) =>
   ["perfil-pasajero", userId] as const;
-
-// Perfil provisional con los datos de la sesión, mientras llega el de Supabase.
-function crearPerfilInicial(userId: string, user: User | null): PerfilPasajero {
-  const datos = extraerDatosUsuario(user, "Pasajero");
-
-  return {
-    id: userId,
-    nombre: datos.nombre,
-    apellidos: datos.apellidos,
-    nombreCompleto: datos.nombreCompleto,
-    primerNombre: datos.primerNombre,
-    correo: datos.correo,
-    telefono: datos.telefono,
-    fotoUrl: datos.fotoUrl,
-    calificacion: 5.0,
-    viajesCount: 0,
-    dni: datos.dni || "Sin registrar",
-    fechaNacimiento: datos.fechaNacimiento || "Sin registrar",
-    genero: "Sin registrar",
-    preferencias: {},
-  };
-}
 
 export function usePerfilPasajero() {
   const { userId, user } = useAuth();
@@ -44,18 +20,14 @@ export function usePerfilPasajero() {
 
   const { data, error, isPending, isFetching, refetch } = useQuery({
     queryKey,
-    queryFn: () => pasajeroService.obtenerPerfil(userId!, user?.user_metadata),
+    queryFn: () => pasajeroService.obtenerPerfil(userId!, user?.email),
     enabled: !!userId,
     staleTime: 1000 * 60 * 5,
     retry: 1,
   });
 
-  const perfilInicial = useMemo(() => {
-    if (!userId) return null;
-    return crearPerfilInicial(userId, user);
-  }, [userId, user]);
-
-  const perfil: PerfilPasajero | null = data ?? perfilInicial;
+  const perfil = data ?? null;
+  const estadoPerfil = error ? "error" : data === null ? "ausente" : data ? "valido" : "cargando";
 
   const cargando = !!userId && isPending && isFetching;
 
@@ -94,6 +66,7 @@ export function usePerfilPasajero() {
 
   return {
     perfil,
+    estadoPerfil,
     cargando,
     error,
     guardando: mutacionDatos.isPending || mutacionPreferencias.isPending,

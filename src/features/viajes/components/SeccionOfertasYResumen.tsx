@@ -65,7 +65,7 @@ export function SeccionOfertasYResumen({
             >
               <View style={styles.ofertaInfo}>
                 <Text style={[styles.ofertaMonto, { color: colores.primario }]}>
-                  S/ {of.tarifa_ofertada.toFixed(2)}
+                  {formatearSoles(of.tarifa_ofertada)}
                 </Text>
                 <Text style={[styles.ofertaTiempo, { color: colores.secundario }]}>
                   Llega en ~{of.tiempo_llegada_min} min

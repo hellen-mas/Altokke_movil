@@ -18,26 +18,8 @@ export function llamarEmergencia(numero: string = NUMEROS_EMERGENCIA.POLICIA) {
   abrirEnlace(`tel:${numero}`, "Tu celular no permite realizar llamadas de emergencia.");
 }
 
-/**
- * Por privacidad y cumplimiento de la Ley 29733 (LPDP) y CP Art. 151-A,
- * no se exponen ni llaman números telefónicos personales directamente.
- * Toda la comunicación entre pasajero y conductor se canaliza por el chat in-app.
- */
-export function llamarConductor(_telefono?: string | undefined, onAbrirChat?: () => void) {
-  if (onAbrirChat) {
-    onAbrirChat();
-    return;
-  }
-  Alert.alert(
-    "Llamadas protegidas",
-    "Por seguridad y privacidad (Ley 29733), comunícate con tu conductor exclusivamente a través del chat dentro de la app.",
-    [{ text: "Entendido" }]
-  );
-}
-
 /** Abre el chat in-app seguro protegiendo la privacidad según LPDP Ley 29733 */
 export function escribirConductor(
-  _telefono?: string | undefined,
   onAbrirChat?: () => void,
   motivo = "Podrás usar el chat cuando se asigne un conductor a tu viaje.",
 ) {

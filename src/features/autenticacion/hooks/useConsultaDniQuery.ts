@@ -9,8 +9,6 @@ import { esDNIValido } from "@/shared/utils/validaciones";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-const UN_DIA = 1000 * 60 * 60 * 24;
-
 export const claveIdentidadDni = (dni: string) => ["identidad-dni", dni] as const;
 
 function mensajeDeError(error: unknown): string {
@@ -34,9 +32,7 @@ export function useConsultaDniQuery(
     queryFn: () => identidadService.validarIdentidadDNI(limpio),
     // solo consulta cuando hay 8 digitos
     enabled: dniCompleto,
-    // guarda en cache 24 horas para no repetir la consulta
-    staleTime: UN_DIA,
-    gcTime: UN_DIA,
+    gcTime: 0,
     retry: false,
   });
 

@@ -1,3 +1,7 @@
+import { ActivityIndicator, Text, View } from "react-native";
+import { router } from "expo-router";
+import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
+import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
 import { PantallaCuenta, type GrupoOpcionesCuenta } from "@/shared/components/cuenta";
 
@@ -22,20 +26,40 @@ const GRUPOS_PASAJERO: GrupoOpcionesCuenta[] = [
 ];
 
 export default function CuentaPasajero() {
-  const { perfil } = usePerfilPasajero();
+  const { perfil, estadoPerfil, recargar } = usePerfilPasajero();
+  const { colores } = useAltokkeTheme();
+  if (!perfil || perfil.calificacion === null || perfil.viajesCount === null) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", gap: 12, padding: 24, backgroundColor: colores.fondo }}>
+        {estadoPerfil === "cargando" ? <ActivityIndicator color={colores.primario} /> : (
+          <>
+            <Text style={{ color: colores.texto }}>{estadoPerfil === "error" ? "No pudimos cargar tu perfil."
+              : estadoPerfil === "ausente" ? "Tu perfil de pasajero todavía no está disponible." : "Faltan datos del resumen de tu cuenta."}</Text>
+            <BotonPrincipal titulo="Reintentar" onPress={() => void recargar()} />
+            <BotonPrincipal titulo="Configuración" onPress={() => router.push("/cuenta/configuracion")} />
+          </>
+        )}
+      </View>
+    );
+  }
 
   return (
     <PantallaCuenta
       rol="pasajero"
       perfil={{
-        nombre: perfil?.nombreCompleto || perfil?.primerNombre || "Pasajero",
+        nombre: perfil.nombreCompleto,
         foto: perfil?.fotoUrl || null,
-        calificacion: perfil?.calificacion ?? 5,
-        viajes: perfil?.viajesCount ?? 0,
+        calificacion: perfil.calificacion,
+        viajes: perfil.viajesCount,
       }}
       rutaEditarPerfil="/cuenta/informacion-personal"
       rutaConfiguracion="/cuenta/configuracion"
       grupos={GRUPOS_PASAJERO}
+      extra={estadoPerfil === "error" ? (
+        <Text accessibilityRole="button" style={{ color: colores.error }} onPress={() => void recargar()}>
+          Mostramos tus últimos datos. Reintentar consulta
+        </Text>
+      ) : undefined}
     />
   );
 }

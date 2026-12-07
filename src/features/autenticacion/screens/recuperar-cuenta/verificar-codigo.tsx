@@ -14,9 +14,13 @@ import React, { useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export default function VerificacionCodigoScreen() {
-  const { colores, esOscuro } = useAltokkeTheme();
-  const { email, origen } = useLocalSearchParams<{ email: string; origen?:string; }>();
+  const params = useLocalSearchParams<{ email?: string | string[]; origen?: string }>();
+  const email = typeof params.email === "string" ? params.email : undefined;
+  return <FormularioCodigo key={email ?? "sin-correo"} email={email} origen={params.origen} />;
+}
 
+function FormularioCodigo({ email, origen }: { email?: string; origen?: string }) {
+  const { colores, esOscuro } = useAltokkeTheme();
   const esRecuperacionConductor = origen === "conductor";
   const continuarNuevaContrasena = useCallback(() => {
     if (esRecuperacionConductor) {
@@ -91,7 +95,7 @@ export default function VerificacionCodigoScreen() {
               titulo="Verificar código"
               cargando={loading}
               onPress={verificarCodigo}
-              disabled={loading || codigo.length < 6 || bloqueado}
+              disabled={!email || loading || reenviando || codigo.length < 6 || bloqueado}
             />
 
             <View style={styles.resendContainer}>
@@ -105,7 +109,7 @@ export default function VerificacionCodigoScreen() {
               </Text>
               <Pressable
                 onPress={reenviarCodigo}
-                disabled={activo || reenviando || bloqueado}
+                disabled={!email || activo || loading || reenviando || bloqueado}
                 hitSlop={12}
               >
                 <Text

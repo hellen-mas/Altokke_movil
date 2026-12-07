@@ -1,7 +1,10 @@
-import { identidadService } from "@/features/autenticacion/services/identidadService";
 import { supabase } from "@/shared/api/supabase";
 import { subirFotoAvatar } from "@/shared/utils/avatar";
-import { esTelefonoValido, sanitizarTelefono } from "@/shared/utils/validaciones";
+import type { Session } from "@supabase/supabase-js";
+import { correoRecuperacion, identidadSesion, limitesOtp } from "../utils/recuperacion";
+import { esSesionRecuperacion, marcarSesionRecuperacion } from "./recuperacionSesion";
+import { ErrorCuenta, normalizarTelefonoPeruano } from "../utils/estadoPerfil";
+import { esTelefonoValido, esDNIValido } from "@/shared/utils/validaciones";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { loginConGoogleOAuth } from "@/features/autenticacion/services/googleAuthService";
 
@@ -21,6 +24,8 @@ export interface RegistroPasajeroInput {
 }
 
 export type PerfilOAuthInput = Omit<RegistroPasajeroInput, "correo" | "contrasena">;
+
+const peticionesOtp = new Set<string>();
 
 const cleanEmail = (correo: string) => (correo || "").trim().toLowerCase();
 
@@ -47,7 +52,7 @@ const comprobarEstadoCuenta = async (usuarioId: string): Promise<EstadoCuentaRes
     .maybeSingle();
 
   if (error) {
-    console.warn("Aviso al consultar estado de cuenta en BD:", error.message);
+    throw new ErrorCuenta("No pudimos comprobar tu cuenta. Inténtalo de nuevo.");
   }
 
   // Si el usuario autenticado por OAuth todavía no tiene fila en public.usuarios,
@@ -57,29 +62,37 @@ const comprobarEstadoCuenta = async (usuarioId: string): Promise<EstadoCuentaRes
   }
 
   if (perfil.estado_cuenta !== "activo") {
-    await supabase.auth.signOut({ scope: "local" });
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.user.id === usuarioId) await supabase.auth.signOut({ scope: "local" });
 
     switch (perfil.estado_cuenta) {
       case "eliminada":
-        throw new Error("Esta cuenta ya no está disponible.");
+        throw new ErrorCuenta("Esta cuenta ya no está disponible.");
 
       case "suspendido":
-        throw new Error(
+        throw new ErrorCuenta(
           "Tu cuenta ha sido suspendida. Contacta con soporte de Altokke."
         );
 
       case "desactivado":
-        throw new Error(
+        throw new ErrorCuenta(
           "Tu cuenta está desactivada. Contacta con soporte para solicitar su reactivación."
         );
 
       default:
-        throw new Error("Tu cuenta no está disponible.");
+        throw new ErrorCuenta("Tu cuenta no está disponible.");
     }
   }
 
   return "activo";
 };
+
+function validarIdentidadPasajero<T extends PerfilOAuthInput>(datos: T): T {
+  const telefono = normalizarTelefonoPeruano(datos.telefono);
+  if (!esTelefonoValido(telefono)) throw new ErrorCuenta("Ingresa un teléfono peruano de 9 dígitos que empiece en 9.");
+  if (!esDNIValido(datos.dni)) throw new ErrorCuenta("El DNI debe tener 8 dígitos.");
+  return { ...datos, telefono };
+}
 
 export const authService = {
   async obtenerSesionActiva() {
@@ -138,6 +151,7 @@ export const authService = {
   },
 
   async registrarPasajero(datos: RegistroPasajeroInput) {
+    datos = validarIdentidadPasajero(datos);
     const { data, error } = await supabase.auth.signUp({
       email: cleanEmail(datos.correo),
       password: datos.contrasena,
@@ -147,12 +161,12 @@ export const authService = {
     let avatarExitoso = !datos.fotoPerfil;
     let errorAvatar: string | undefined;
 
-    if (data.user?.id && datos.fotoPerfil) {
+    if (data.session?.user.id && datos.fotoPerfil) {
       const resultado = await subirFotoAvatar(
         datos.fotoPerfil,
-        data.user.id,
+        data.session.user.id,
         datos.fotoBase64 || undefined
-      );
+      ).catch(() => ({ ok: false, error: "No se pudo guardar la fotografía." }));
 
       avatarExitoso = resultado.ok;
 
@@ -163,7 +177,7 @@ export const authService = {
       }
     } else if (datos.fotoPerfil) {
       avatarExitoso = false;
-      errorAvatar = "No se obtuvo el usuario para guardar la fotografía.";
+      errorAvatar = "Podrás agregar la fotografía al iniciar sesión.";
     }
     return {
       ...data,
@@ -174,6 +188,11 @@ export const authService = {
   },
 
   async actualizarPerfilOAuth(userId: string, datos: PerfilOAuthInput) {
+    datos = validarIdentidadPasajero(datos);
+    const sesion = await this.obtenerSesionActiva();
+    if (!sesion || sesion.user.id !== userId || await esSesionRecuperacion(sesion) || !await this.sigueActiva(sesion)) {
+      throw new ErrorCuenta("Verifica tu sesión antes de completar el perfil.");
+    }
     const { error: errorPerfil } = await supabase.rpc("completar_perfil_oauth", {
       p_rol: "pasajero",
       p_nombre: datos.nombres,
@@ -183,19 +202,18 @@ export const authService = {
       p_fecha_nacimiento: datos.fechaNacimiento,
     });
     if (errorPerfil) throw errorPerfil;
+    if (!await this.sigueActiva(sesion)) return { perfilSincronizado: false, avatarExitoso: false };
 
     const { error } = await supabase.auth.updateUser({ data: extraerMetadata(datos) });
-    if (error) throw error;
-
     let avatarExitoso = !datos.fotoPerfil;
     let errorAvatar: string | undefined;
 
-    if (datos.fotoPerfil) {
+    if (datos.fotoPerfil && await this.sigueActiva(sesion)) {
       const resultado = await subirFotoAvatar(
         datos.fotoPerfil,
         userId,
         datos.fotoBase64 || undefined
-      );
+      ).catch(() => ({ ok: false, error: "No se pudo guardar la fotografía." }));
 
       avatarExitoso = resultado.ok;
 
@@ -207,38 +225,68 @@ export const authService = {
     }
 
     return {
+      perfilSincronizado: !error,
       avatarExitoso,
       errorAvatar,
     };
   },
 
   async solicitarRecuperacionPassword(email: string) {
-    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail(email));
-    if (error) throw error;
+    const correo = correoRecuperacion(email);
+    const estado = limitesOtp.estado(correo);
+    if (!correo || estado.bloqueo || estado.segundos || peticionesOtp.has(correo)) {
+      throw new ErrorCuenta("Espera antes de solicitar un nuevo código.");
+    }
+    peticionesOtp.add(correo);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(correo);
+      if (error) throw error;
+      limitesOtp.registrarEnvio(correo);
+    } finally {
+      peticionesOtp.delete(correo);
+    }
   },
 
   async verificarCodigoRecuperacion(email: string, codigo: string) {
-    const { error } = await supabase.auth.verifyOtp({
+    const { data, error } = await supabase.auth.verifyOtp({
       email: cleanEmail(email),
       token: codigo.trim(),
       type: "recovery",
     });
     if (error) throw error;
+    if (!data.session || cleanEmail(data.session.user.email || "") !== cleanEmail(email)) {
+      throw new ErrorCuenta("El código no inició una sesión para esta cuenta.");
+    }
+    await marcarSesionRecuperacion(data.session);
+    limitesOtp.completar(email);
   },
 
-  async actualizarPassword(nuevaPassword: string) {
-    const { error } = await supabase.auth.updateUser({ password: nuevaPassword });
+  async actualizarPassword(sesion: Session, nuevaPassword: string, passwordActual?: string, enRecuperacion = false) {
+    if ((await esSesionRecuperacion(sesion)) !== enRecuperacion || !await this.sigueActiva(sesion)) {
+      throw new ErrorCuenta("Verifica tu sesión antes de cambiar la contraseña.");
+    }
+    const { error } = await supabase.auth.updateUser({
+      password: nuevaPassword,
+      ...(passwordActual ? { current_password: passwordActual } : {}),
+    });
     if (error) throw error;
-    await supabase.auth.signOut();
+  },
+
+  async sigueActiva(esperada: Session): Promise<boolean> {
+    const actual = await this.obtenerSesionActiva();
+    const identidad = identidadSesion(esperada);
+    return Boolean(actual && identidad && identidadSesion(actual) === identidad);
   },
 
   async tieneSesionActiva(): Promise<boolean> {
     const { data, error } = await supabase.auth.getSession();
 
-    if (error || !data.session?.user) {
+    if (error) throw new ErrorCuenta("No pudimos verificar tu sesión. Inténtalo de nuevo.");
+    if (!data.session?.user) {
       return false;
     }
 
+    if (await esSesionRecuperacion(data.session)) throw new ErrorCuenta("Completa o cancela la recuperación primero.");
     await comprobarEstadoCuenta(data.session.user.id);
 
     return true;
@@ -249,7 +297,7 @@ export const authService = {
     return user;
   },
   
-  async eliminarMiCuenta(): Promise<void> {
+  async eliminarMiCuenta(cerrarSesion = true): Promise<void> {
     const { data, error } = await supabase.functions.invoke(
       "finalizar-eliminacion-cuenta",
       { body: {} }
@@ -278,77 +326,12 @@ export const authService = {
       );
     }
 
-    await supabase.auth.signOut({ scope: "local" });
+    if (cerrarSesion) await supabase.auth.signOut({ scope: "local" });
   },
 
   async cerrarSesion() {
     await supabase.auth.signOut();
   },
 
-  /**
-   * Valida si un número telefónico cumple con el estándar móvil de Perú (9 dígitos, inicia en 9).
-   * Soporta tanto formato local (9XXXXXXXX) como internacional E.164 (+51 9XXXXXXXX).
-   */
-  validarTelefonoPeruano(telefono: string): boolean {
-    return esTelefonoValido(sanitizarTelefono(telefono));
-  },
 
-  /**
-   * Verifica en el servidor si el correo o el teléfono ya están registrados (L-02).
-   */
-  async verificarDisponibilidadCuenta(
-    email?: string | null,
-    telefono?: string | null
-  ): Promise<{ emailDisponible: boolean; telefonoDisponible: boolean }> {
-    try {
-      const emailLimpio = email ? cleanEmail(email) : null;
-      const telefonoLimpio = telefono ? sanitizarTelefono(telefono) : null;
-
-      const { data, error } = await supabase.rpc("verificar_disponibilidad_cuenta", {
-        p_email: emailLimpio,
-        p_telefono: telefonoLimpio,
-      });
-
-      if (error || !data) {
-        console.warn("Aviso al verificar disponibilidad de cuenta en RPC:", error?.message);
-        return { emailDisponible: true, telefonoDisponible: true };
-      }
-
-      const res = data as { ok?: boolean; email_disponible?: boolean; telefono_disponible?: boolean };
-      return {
-        emailDisponible: res.email_disponible ?? true,
-        telefonoDisponible: res.telefono_disponible ?? true,
-      };
-    } catch (err: unknown) {
-      console.warn("Excepción al verificar disponibilidad de cuenta:", err);
-      return { emailDisponible: true, telefonoDisponible: true };
-    }
-  },
-
-  /**
-   * Reenvía el código de confirmación de registro por correo (L-02).
-   */
-  async reenviarCodigoConfirmacion(email: string): Promise<void> {
-    const { error } = await supabase.auth.resend({
-      type: "signup",
-      email: cleanEmail(email),
-    });
-    if (error) throw error;
-  },
-
-  /**
-   * Verifica el código de 6 dígitos para confirmar la cuenta nueva de registro (L-02).
-   */
-  async verificarCodigoSignup(email: string, codigo: string): Promise<void> {
-    const { error } = await supabase.auth.verifyOtp({
-      email: cleanEmail(email),
-      token: codigo.trim(),
-      type: "signup",
-    });
-    if (error) throw error;
-  },
-
-  // Delegaciones para compatibilidad con módulos dependientes
-  existeDni: (dni: string) => identidadService.existeDni(dni),
-  validarIdentidadDNI: (dni: string) => identidadService.validarIdentidadDNI(dni),
 };

@@ -1,5 +1,6 @@
 
 import { Ionicons } from "@expo/vector-icons";
+import { normalizarParametro } from "../../utils/canalesPasajero";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   Pressable,
@@ -19,12 +20,12 @@ import { TituloAltokke } from "@/shared/components/ui/TituloAltokke";
 
 export default function CategoriaAyuda() {
   const { categoria: categoriaParam } =
-    useLocalSearchParams<{ categoria: string }>();
+    useLocalSearchParams<{ categoria: string | string[] }>();
 
   const { colores } = useAltokkeTheme();
   const insets = useSafeAreaInsets();
 
-  const categoria = obtenerCategoria(categoriaParam);
+  const categoria = obtenerCategoria(normalizarParametro(categoriaParam) ?? "");
 
   if (!categoria) {
     return (

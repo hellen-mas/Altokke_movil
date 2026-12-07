@@ -8,20 +8,32 @@ import { PiePaginaAutenticacion } from "@/features/autenticacion/components";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { authService } from "@/features/autenticacion/services/authService";
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, StyleSheet, View } from "react-native";
 
 export default function CrearCuentaScreen() {
   const { colores } = useAltokkeTheme();
   const [selectedRole, setSelectedRole] = useState<"pasajero" | "conductor">("pasajero");
   const router = useRouter();
+  const pendiente = useRef(false);
+  const [consultando, setConsultando] = useState(false);
 
   const handleContinue = async () => {
-    const sesionActiva = await authService.tieneSesionActiva();
-    const ruta = selectedRole === "pasajero"
-      ? (sesionActiva ? "/registro-pasajero/verificacion" : "/registro-pasajero")
-      : "/registro-conductor";
-    router.push(ruta);
+    if (pendiente.current) return;
+    pendiente.current = true;
+    setConsultando(true);
+    try {
+      const sesionActiva = await authService.tieneSesionActiva();
+      const ruta = selectedRole === "pasajero"
+        ? (sesionActiva ? "/registro-pasajero/verificacion" : "/registro-pasajero")
+        : "/registro-conductor";
+      router.push(ruta);
+    } catch {
+      Alert.alert("No se pudo verificar la sesión", "Inténtalo nuevamente.");
+    } finally {
+      pendiente.current = false;
+      setConsultando(false);
+    }
   };
 
 
@@ -60,7 +72,9 @@ export default function CrearCuentaScreen() {
             titulo="Continuar" 
             mostrarIcono
             icono="arrow-forward"
-            onPress={handleContinue} 
+            onPress={handleContinue}
+            cargando={consultando}
+            disabled={consultando}
           />
           <PiePaginaAutenticacion
             textoPregunta="¿Ya tienes cuenta?"

@@ -4,8 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { styles } from "./reclamaciones.styles";
 
-type TipoDocumento = "DNI" | "CE" | "OTRO";
-type TipoReclamacion = "reclamo" | "queja";
+import { PLAZO_RECLAMACIONES, type TipoDocumento, type TipoReclamacion } from "../../utils/reclamacionPasajero";
 
 interface FormularioReclamacionProps {
   tipo: TipoReclamacion;
@@ -136,8 +135,12 @@ export function FormularioReclamacion({
           </Pressable>
         </View>
 
+        <Text style={{ color: colores.secundario }}>{tipo === "reclamo"
+          ? "Usa un reclamo para informar un problema con el servicio."
+          : "Usa una queja para expresar disconformidad con la atención."}</Text>
+        <Text style={{ color: colores.secundario }}>{PLAZO_RECLAMACIONES}</Text>
         <Text style={[styles.seccionTitulo, { color: colores.texto }]}>
-          1. Datos del Consumidor
+          1. Datos del consumidor
         </Text>
         <Text style={[styles.etiquetaCampo, { color: colores.secundario }]}>
           Nombre completo *
@@ -249,8 +252,9 @@ export function FormularioReclamacion({
             <TextInput
               value={numeroDocumento}
               onChangeText={setNumeroDocumento}
-              keyboardType="number-pad"
-              maxLength={12}
+              keyboardType={tipoDocumento === "DNI" ? "number-pad" : "default"}
+              autoCapitalize="characters"
+              maxLength={tipoDocumento === "DNI" ? 8 : 30}
               placeholder="Número"
               placeholderTextColor={colores.secundario}
               style={[
@@ -266,13 +270,13 @@ export function FormularioReclamacion({
         </View>
 
         <Text style={[styles.etiquetaCampo, { color: colores.secundario }]}>
-          Teléfono / Celular *
+          Teléfono o celular (opcional)
         </Text>
         <TextInput
           value={telefono}
           onChangeText={setTelefono}
           keyboardType="phone-pad"
-          maxLength={9}
+          maxLength={30}
           placeholder="Ej: 913714910"
           placeholderTextColor={colores.secundario}
           style={[
@@ -306,7 +310,7 @@ export function FormularioReclamacion({
         />
 
         <Text style={[styles.etiquetaCampo, { color: colores.secundario }]}>
-          Domicilio (Bagua / Perú)
+          Domicilio (opcional)
         </Text>
         <TextInput
           value={direccion}

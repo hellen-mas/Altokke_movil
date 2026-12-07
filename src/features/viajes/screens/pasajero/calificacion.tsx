@@ -5,7 +5,7 @@ import { useClaveViaje, useSeguimientoViaje, useViaje } from "@/features/viajes/
 import { DetallePagoViaje } from "@/features/viajes/components/DetallePagoViaje";
 import { obtenerResumenPago } from "@/features/viajes/utils/pagoViajePasajero";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
-import { crearLugarViaje, type ViajePasajero } from "@/features/viajes/utils/viajePasajero";
+import { crearLugarViaje, horasRegistradasViaje, type ViajePasajero } from "@/features/viajes/utils/viajePasajero";
 import { calificando, crearControlCalificacion, MAX_COMENTARIO_CALIFICACION } from "@/features/viajes/utils/calificacionViaje";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
 import { useUserId } from "@/features/autenticacion/hooks/useAuth";
@@ -114,6 +114,7 @@ function CalificacionViaje({ viaje }: { viaje: ViajePasajero }) {
   }, [control]);
   const consultaConductor = useConductorViaje(viaje);
   const pago = obtenerResumenPago(viaje);
+  const { fin } = horasRegistradasViaje(viaje);
   const confirmada = estado.tipo === "registrada" || estado.tipo === "existente" ? estado : null;
   const ocupada = calificando(estado);
   const formularioBloqueado = ocupada || estado.tipo === "noDisponible" || estado.tipo === "saliendo";
@@ -141,6 +142,7 @@ function CalificacionViaje({ viaje }: { viaje: ViajePasajero }) {
       lugarDestino: crearLugarViaje(`destino-viaje-${actual.id}`, actual.destino_texto, actual.destino_lat, actual.destino_lng),
       tarifa: actual.tarifa_final ?? actual.tarifa_estimada,
       pago: ultimoPago,
+      ...horasRegistradasViaje(actual),
       estado: "completado",
       calificacion,
     });
@@ -208,9 +210,9 @@ function CalificacionViaje({ viaje }: { viaje: ViajePasajero }) {
             >
               Completado
             </Text>
-            {viaje.finalizado_en && (
+            {fin && (
               <Text style={[styles.detalle, { color: colores.secundario }]}>
-                {formatearFechaHora(new Date(viaje.finalizado_en))}
+                {formatearFechaHora(fin)}
               </Text>
             )}
           </View>

@@ -2,16 +2,25 @@ import type { Tables } from "@/shared/types/database.types";
 import type { Lugar } from "../constants/pasajero";
 
 export const CAMPOS_VIAJE_PASAJERO =
-  "id, pasajero_id, conductor_id, aceptado_en, estado, actualizado_en, cancelado_por, motivo_cancelacion, origen_texto, destino_texto, origen_lat, origen_lng, destino_lat, destino_lng, distancia_km, tipo_servicio, metodo_pago, tarifa_estimada, tarifa_final, paga_con, vuelto_estimado, pago_estado, finalizado_en";
+  "id, pasajero_id, conductor_id, creado_en, aceptado_en, estado, actualizado_en, cancelado_por, motivo_cancelacion, origen_texto, destino_texto, origen_lat, origen_lng, destino_lat, destino_lng, distancia_km, tipo_servicio, metodo_pago, tarifa_estimada, tarifa_final, paga_con, vuelto_estimado, pago_estado, finalizado_en, iniciado_en, fin_viaje";
 
 export type ViajePasajero = Pick<Tables<"viajes">,
-  "id" | "pasajero_id" | "conductor_id" | "aceptado_en" | "estado" |
+  "id" | "pasajero_id" | "conductor_id" | "creado_en" | "aceptado_en" | "estado" |
   "actualizado_en" | "cancelado_por" | "motivo_cancelacion" |
   "origen_texto" | "destino_texto" | "origen_lat" | "origen_lng" |
   "destino_lat" | "destino_lng" | "distancia_km" | "tipo_servicio" |
   "metodo_pago" | "tarifa_estimada" | "tarifa_final" | "paga_con" |
   "vuelto_estimado" | "pago_estado" | "finalizado_en"
->;
+> & { iniciado_en?: string | null; fin_viaje?: string | null };
+
+export function horasRegistradasViaje(viaje: Pick<ViajePasajero, "iniciado_en" | "finalizado_en" | "fin_viaje">) {
+  const leer = (valor: string | null | undefined) => {
+    if (!valor) return null;
+    const fecha = new Date(valor);
+    return Number.isFinite(fecha.getTime()) ? fecha : null;
+  };
+  return { inicio: leer(viaje.iniciado_en), fin: leer(viaje.finalizado_en) ?? leer(viaje.fin_viaje) };
+}
 
 export type EstadoRecuperacion = "verificando" | "existente" | "ausente" | "error";
 export type RutaViajePasajero = "/mapa" | "/destino" | "/buscando-conductor" | "/viaje-activo" | "/calificacion";

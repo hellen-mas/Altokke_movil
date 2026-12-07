@@ -1,10 +1,14 @@
+import { useAuthStore } from "@/features/autenticacion/store/authStore";
+import { useUserId } from "@/features/autenticacion/hooks/useAuth";
+import { formatearFechaHora } from "@/shared/utils/formato";
+import { leerConstancia, PLAZO_RECLAMACIONES, prepararReclamacion, type TipoDocumento, type TipoReclamacion } from "../../utils/reclamacionPasajero";
 import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
 import { invocarEdgeFunction } from "@/shared/api/supabase";
 import { BotonPrincipal } from "@/shared/components/ui";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -18,111 +22,67 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FormularioReclamacion } from "./FormularioReclamacion";
 import { styles } from "./reclamaciones.styles";
 
-type TipoDocumento = "DNI" | "CE" | "OTRO";
-type TipoReclamacion = "reclamo" | "queja";
-
 export default function PantallaLibroReclamaciones() {
+  const usuario = useUserId();
+  return <LibroReclamaciones key={usuario ?? "publico"} usuario={usuario} />;
+}
+
+function LibroReclamaciones({ usuario }: { usuario: string | null }) {
   const insets = useSafeAreaInsets();
   const { colores } = useAltokkeTheme();
   const { perfil } = usePerfilPasajero();
 
-  const [nombreCompleto, setNombreCompleto] = useState(
-    perfil?.nombreCompleto || "",
-  );
+  const [nombreEditado, setNombreCompleto] = useState<string>();
   const [tipoDocumento, setTipoDocumento] = useState<TipoDocumento>("DNI");
-  const [numeroDocumento, setNumeroDocumento] = useState(perfil?.dni || "");
-  const [telefono, setTelefono] = useState(perfil?.telefono || "");
-  const [email, setEmail] = useState("");
+  const [documentoEditado, setNumeroDocumento] = useState<string>();
+  const [telefonoEditado, setTelefono] = useState<string>();
+  const [correoEditado, setEmail] = useState<string>();
+  const nombreCompleto = nombreEditado ?? perfil?.nombreCompleto ?? "";
+  const numeroDocumento = documentoEditado ?? perfil?.dni ?? "";
+  const telefono = telefonoEditado ?? perfil?.telefono ?? "";
+  const email = correoEditado ?? perfil?.correo ?? "";
   const [direccion, setDireccion] = useState("");
   const [tipo, setTipo] = useState<TipoReclamacion>("reclamo");
   const [montoReclamado, setMontoReclamado] = useState("");
   const [detalle, setDetalle] = useState("");
   const [pedido, setPedido] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const [codigoGenerado, setCodigoGenerado] = useState<string | null>(null);
-
-  const validar = (): boolean => {
-    if (!nombreCompleto.trim()) {
-      Alert.alert("Campo requerido", "Por favor ingresa tu nombre completo.");
-      return false;
-    }
-    if (!numeroDocumento.trim()) {
-      Alert.alert(
-        "Campo requerido",
-        "Por favor ingresa tu número de documento.",
-      );
-      return false;
-    }
-    if (!telefono.trim() || telefono.trim().length < 9) {
-      Alert.alert(
-        "Teléfono inválido",
-        "Ingresa un número de teléfono de 9 dígitos.",
-      );
-      return false;
-    }
-    if (!email.trim() || !email.includes("@")) {
-      Alert.alert(
-        "Correo inválido",
-        "Ingresa un correo electrónico válido para recibir respuesta.",
-      );
-      return false;
-    }
-    if (!detalle.trim() || detalle.trim().length < 15) {
-      Alert.alert(
-        "Detalle requerido",
-        "Describe los hechos con al menos 15 caracteres.",
-      );
-      return false;
-    }
-    if (!pedido.trim() || pedido.trim().length < 10) {
-      Alert.alert(
-        "Pedido requerido",
-        "Indica qué solución concreta solicitas.",
-      );
-      return false;
-    }
-    return true;
-  };
+  const [constancia, setConstancia] = useState<(NonNullable<ReturnType<typeof leerConstancia>> & { correo: string }) | null>(null);
+  const bloqueada = useRef(false);
+  const revision = useRef(0);
+  useEffect(() => () => { revision.current++; }, []);
 
   const enviarReclamacion = async () => {
-    if (!validar() || enviando) return;
+    if (bloqueada.current || constancia) return;
+    const resultado = prepararReclamacion({ tipoReclamo: tipo, tipoDoc: tipoDocumento, numDoc: numeroDocumento,
+      nombreCompleto, email, telefono, direccion, montoReclamado, descripcionHechos: detalle, pedidoConcreto: pedido });
+    if (!resultado.datos) {
+      Alert.alert("Revisa el formulario", resultado.error);
+      return;
+    }
+
+    const turno = revision.current;
+    const vigente = () => turno === revision.current && useAuthStore.getState().userId === usuario;
+    if (!vigente()) return;
+    bloqueada.current = true;
     setEnviando(true);
     try {
-      const montoNumero = Number.parseFloat(montoReclamado) || 0;
-      const respuesta = await invocarEdgeFunction<{ ok: boolean; codigo: string }>(
-        "registrar-reclamacion",
-        {
-          tipoReclamo: tipo,
-          nombreCompleto: nombreCompleto.trim(),
-          tipoDoc: tipoDocumento,
-          numDoc: numeroDocumento.trim(),
-          email: email.trim().toLowerCase(),
-          telefono: telefono.trim(),
-          direccion: direccion.trim(),
-          montoReclamado: montoNumero,
-          descripcionHechos: detalle.trim(),
-          pedidoConcreto: pedido.trim(),
-        },
-      );
-
-      if (!respuesta.ok || !respuesta.codigo) {
-        throw new Error("El servidor no generó el código de la reclamación.");
-      }
-      setCodigoGenerado(respuesta.codigo);
-    } catch (err: unknown) {
-      console.error("Error de conectividad en reclamaciones:", err);
-      Alert.alert(
-        "No se pudo registrar",
-        err instanceof Error
-          ? err.message
-          : "Revisa tu conexión e inténtalo nuevamente.",
-      );
+      const respuesta = leerConstancia(await invocarEdgeFunction<unknown>("registrar-reclamacion", resultado.datos));
+      if (!respuesta) throw new Error("Constancia sin confirmar");
+      if (vigente()) setConstancia({ ...respuesta, correo: resultado.datos.email });
+    } catch (error) {
+      if (!vigente()) return;
+      const estado = error && typeof error === "object" && "status" in error ? error.status : null;
+      Alert.alert("No se pudo confirmar el registro", estado === 429
+        ? "Alcanzaste el límite de envíos. Espera antes de intentarlo de nuevo."
+        : "Conservamos tu formulario. Si ya lo enviaste, verifica primero si recibiste una constancia.");
     } finally {
-      setEnviando(false);
+      bloqueada.current = false;
+      if (vigente()) setEnviando(false);
     }
   };
 
-  if (codigoGenerado) {
+  if (constancia) {
     return (
       <View
         style={[
@@ -167,16 +127,18 @@ export default function PantallaLibroReclamaciones() {
               CÓDIGO DE RECLAMACIÓN
             </Text>
             <Text style={[styles.valorCodigo, { color: colores.exitoTexto }]}>
-              {codigoGenerado}
+              {constancia.codigo}
             </Text>
             <Text style={[styles.avisoPlazo, { color: colores.texto }]}>
-              Plazo legal de respuesta: Máximo 15 días hábiles a tu correo:
+              {PLAZO_RECLAMACIONES}
               {"\n"}
-              <Text style={{ fontWeight: "700" }}>{email}</Text>
+              <Text style={{ fontWeight: "700" }}>{constancia.correo}</Text>
             </Text>
           </View>
+          {constancia.id && <Text style={{ color: colores.texto }}>Identificador {constancia.id}</Text>}
+          {constancia.fecha && <Text style={{ color: colores.texto }}>{formatearFechaHora(new Date(constancia.fecha))}</Text>}
           <BotonPrincipal
-            titulo="Volver al Inicio"
+            titulo="Volver al inicio"
             onPress={() => router.replace("/(pasajero)/mapa")}
             estilo={{ marginTop: 24 }}
           />
@@ -222,7 +184,10 @@ export default function PantallaLibroReclamaciones() {
           nombreCompleto={nombreCompleto}
           setNombreCompleto={setNombreCompleto}
           tipoDocumento={tipoDocumento}
-          setTipoDocumento={setTipoDocumento}
+          setTipoDocumento={(nuevo) => {
+            if (tipoDocumento !== nuevo) setNumeroDocumento("");
+            setTipoDocumento(nuevo);
+          }}
           numeroDocumento={numeroDocumento}
           setNumeroDocumento={setNumeroDocumento}
           telefono={telefono}
