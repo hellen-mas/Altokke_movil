@@ -7,6 +7,7 @@ export function EstadoRecuperacionViaje({ enContenido = false }: { enContenido?:
   const { colores } = useAltokkeTheme();
   const recuperacion = useViajeStore((s) => s.recuperacion);
   const error = useViajeStore((s) => s.errorRecuperacion);
+  const solicitud = useViajeStore((s) => s.solicitudPendiente);
   const reintentar = useViajeStore((s) => s.recuperarViajeActivo);
 
   if (enContenido) {
@@ -22,7 +23,9 @@ export function EstadoRecuperacionViaje({ enContenido = false }: { enContenido?:
     <View style={[styles.contenedor, { backgroundColor: colores.fondo }]}>
       {recuperacion === "verificando" && <ActivityIndicator color={colores.primario} />}
       <Text style={[styles.mensaje, { color: colores.secundario }]}>
-        {error ?? (recuperacion === "verificando" ? "Verificando tu viaje…" : "Abriendo la pantalla del viaje…")}
+        {solicitud?.tipo === "registrada"
+          ? error ? "Tu solicitud está registrada. Reintenta para abrir el viaje." : "Solicitud registrada. Consultando tu viaje…"
+          : error ?? (recuperacion === "verificando" ? "Verificando tu viaje…" : "Abriendo la pantalla del viaje…")}
       </Text>
       {recuperacion === "error" && <BotonPrincipal titulo="Reintentar" onPress={() => void reintentar()} />}
     </View>

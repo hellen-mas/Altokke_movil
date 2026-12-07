@@ -1,5 +1,8 @@
 import { supabase } from "@/shared/api/supabase";
 import { notificarEventoPush } from "./pushNotificacionHelper";
+import { enviarUnaVez, interpretarSeleccion } from "../utils/operacionesViajePasajero";
+
+let secuenciaCanalesOfertas = 0;
 
 export interface ContraofertaViaje {
   id: string;
@@ -98,55 +101,35 @@ export const contraofertaService = {
   /**
    * Pasajero acepta una contraoferta con candado atómico pesimista en PostgreSQL.
    */
-  async seleccionarOferta(ofertaId: string): Promise<ResultadoSeleccionOferta | null> {
-    try {
-      const { data, error } = await supabase.rpc("seleccionar_oferta_viaje", {
+  async seleccionarOferta(ofertaId: string) {
+    const respuesta = await enviarUnaVez((signal) => supabase.rpc("seleccionar_oferta_viaje", {
         p_oferta_id: ofertaId,
-      });
-
-      if (error) {
-        console.warn("Aviso al seleccionar oferta:", error.message);
-        return null;
-      }
-
-      return data as unknown as ResultadoSeleccionOferta;
-    } catch (err) {
-      console.warn("Excepción al seleccionar oferta:", err);
-      return null;
-    }
+    }).retry(false).abortSignal(signal));
+    return interpretarSeleccion(respuesta);
   },
 
   /**
    * Consulta la lista de ofertas activas para un viaje específico.
    */
-  async obtenerOfertasViaje(viajeId: string): Promise<ContraofertaViaje[]> {
-    try {
-      const { data, error } = await supabase
-        .from("contraofertas_viaje")
-        .select("*")
-        .eq("viaje_id", viajeId)
-        .eq("estado", "pendiente")
-        .gt("expira_en", new Date().toISOString())
-        .order("tarifa_ofertada", { ascending: true });
-
-      if (error) {
-        console.warn("Aviso al obtener ofertas:", error.message);
-        return [];
-      }
-
-      return (data || []) as unknown as ContraofertaViaje[];
-    } catch (err) {
-      console.warn("Excepción al obtener ofertas:", err);
-      return [];
-    }
+  async obtenerOfertasViaje(viajeId: string, signal: AbortSignal): Promise<ContraofertaViaje[]> {
+    const { data, error } = await supabase
+      .from("contraofertas_viaje")
+      .select("*")
+      .eq("viaje_id", viajeId)
+      .eq("estado", "pendiente")
+      .gt("expira_en", new Date().toISOString())
+      .order("tarifa_ofertada", { ascending: true })
+      .abortSignal(signal);
+    if (error) throw error;
+    return (data ?? []).map((oferta) => ({ ...oferta, estado: "pendiente" }));
   },
 
   /**
    * Suscripción Realtime a las ofertas de un viaje.
    */
-  suscribirOfertas(viajeId: string, onUpdate: () => void) {
+  suscribirOfertas(viajeId: string, onUpdate: () => void, onConexion: (conectado: boolean) => void) {
     const channel = supabase
-      .channel(`contraofertas:${viajeId}`)
+      .channel(`contraofertas:${viajeId}:${++secuenciaCanalesOfertas}`)
       .on(
         "postgres_changes",
         {
@@ -159,10 +142,10 @@ export const contraofertaService = {
           onUpdate();
         }
       )
-      .subscribe();
+      .subscribe((estado) => onConexion(estado === "SUBSCRIBED"));
 
     return () => {
-      supabase.removeChannel(channel);
+      void supabase.removeChannel(channel);
     };
   },
 };

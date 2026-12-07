@@ -14,12 +14,23 @@ import {
   leerEstadoConductor,
   opcionesConsultaConductor,
 } from "../../src/features/viajes/utils/consultaConductorViaje.ts";
+import {
+  cotizacionLista,
+  cotizacionSigueVigente,
+  crearRefrescoOfertas,
+  enviarUnaVez,
+  interpretarCancelacion,
+  interpretarSeleccion,
+  interpretarSolicitud,
+  ofertasVisibles,
+  ofertaSinCambios,
+} from "../../src/features/viajes/utils/operacionesViajePasajero.ts";
 
 // Node no resuelve los imports relativos sin extensión que Metro usa en este módulo.
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (context.parentURL?.endsWith("/estadoViajePasajero.ts") &&
-        ["../constants/pasajero", "../utils/viajePasajero"].includes(specifier)) {
+        ["../constants/pasajero", "../utils/viajePasajero", "../utils/operacionesViajePasajero"].includes(specifier)) {
       return nextResolve(`${specifier}.ts`, context);
     }
     return nextResolve(specifier, context);
@@ -433,4 +444,246 @@ test("una ficha de B recibida bajo la clave de A se descarta antes de publicarse
   } finally {
     client.clear();
   }
+});
+
+test("C2-02 solo permite cotizaciones positivas y listas para el envío", () => {
+  const lista = { data: 6, isFetching: false, isError: false };
+  assert.equal(cotizacionLista(lista), true);
+  assert.equal(cotizacionLista({ ...lista, isFetching: true }), false);
+  assert.equal(cotizacionLista({ ...lista, isError: true }), false);
+  for (const data of [undefined, null, 0, -1, NaN, Infinity]) {
+    assert.equal(cotizacionLista({ ...lista, data }), false);
+  }
+});
+
+test("C2-02 una cotización modificada o invalidada durante la verificación deja de autorizar el envío", () => {
+  const vista = { data: 6, dataUpdatedAt: 450 };
+  const actual = { ...vista, status: "success", fetchStatus: "idle", isInvalidated: false };
+  assert.equal(cotizacionSigueVigente(vista, actual), true);
+  assert.equal(cotizacionSigueVigente(vista, { ...actual, data: 7 }), false);
+  assert.equal(cotizacionSigueVigente(vista, { ...actual, dataUpdatedAt: 451 }), false);
+  assert.equal(cotizacionSigueVigente(vista, { ...actual, isInvalidated: true }), false);
+  assert.equal(cotizacionSigueVigente(vista, { ...actual, fetchStatus: "paused" }), false);
+});
+
+test("C2-02 bloquea un segundo envío incluso antes del siguiente render o después de cambiar de pantalla", async () => {
+  const store = prepararStore();
+  await store.getState().recuperarViajeActivo();
+  const { versionCuenta } = store.getState();
+  const liberar = store.getState().bloquearOperacion({ tipo: "solicitud" }, versionCuenta);
+  assert.equal(typeof liberar, "function");
+  assert.equal(store.getState().bloquearOperacion({ tipo: "solicitud" }, versionCuenta), null);
+  store.getState().cambiarCuenta("pasajero-B");
+  await store.getState().recuperarViajeActivo();
+  const nuevaVersion = store.getState().versionCuenta;
+  const liberarNueva = store.getState().bloquearOperacion({ tipo: "solicitud" }, nuevaVersion);
+  liberar();
+  assert.equal(store.getState().operacion.tipo, "solicitud");
+  liberarNueva();
+  assert.equal(store.getState().operacion, null);
+});
+
+test("C2-02 conserva el ID confirmado si falla el primer SELECT y reintenta por ese mismo ID", async () => {
+  let disponible = false;
+  const ids = [];
+  const store = prepararStore({
+    async obtenerViajePasajero(_usuario, id) {
+      ids.push(id);
+      return disponible ? crearViaje({ id, estado: "buscando" }) : null;
+    },
+  });
+  const { versionCuenta } = store.getState();
+  const registrada = interpretarSolicitud({ status: 200, error: null, data: { success: true, viaje_id: "nuevo" } });
+  store.getState().marcarSolicitud(registrada, versionCuenta);
+  await store.getState().recuperarViajeActivo();
+  assert.deepEqual(store.getState().solicitudPendiente, { tipo: "registrada", viajeId: "nuevo" });
+  assert.equal(store.getState().recuperacion, "error");
+  assert.equal(store.getState().bloquearOperacion({ tipo: "solicitud" }, versionCuenta), null);
+  disponible = true;
+  await store.getState().recuperarViajeActivo();
+  assert.deepEqual(ids, ["nuevo", "nuevo"]);
+  assert.equal(store.getState().viajeActivo.id, "nuevo");
+  assert.equal(store.getState().solicitudPendiente, null);
+});
+
+test("C2-02 un 23505 busca el viaje vigente y el error de red queda como operación incierta", async () => {
+  const conflicto = interpretarSolicitud({ status: 409, data: null, error: { code: "23505", message: "Ya tienes un viaje" } });
+  assert.deepEqual(conflicto, { tipo: "conflicto" });
+  assert.deepEqual(interpretarSolicitud({ status: 0, data: null, error: { message: "Red" } }), { tipo: "incierta" });
+  assert.deepEqual(interpretarSolicitud({ status: 400, data: null, error: { code: "P0001", message: "Coordenadas inválidas" } }),
+    { tipo: "rechazada", mensaje: "Coordenadas inválidas" });
+  const store = prepararStore({ obtenerViajeActivoPasajero: async () => crearViaje() });
+  store.getState().marcarSolicitud(conflicto, store.getState().versionCuenta);
+  await store.getState().recuperarViajeActivo();
+  assert.equal(store.getState().viajeActivo.id, "A");
+});
+
+test("C2-02 el timeout de un envío incierto aborta la espera sin ejecutar otro envío", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const tardia = promesaDiferida();
+  let contador = 0;
+  let signal;
+  const operacion = enviarUnaVez((actual) => { contador++; signal = actual; return tardia.promesa; });
+  t.mock.timers.tick(12000);
+  assert.equal(await operacion, null);
+  assert.equal(signal.aborted, true);
+  tardia.resolver({ success: true, viaje_id: "tardio" });
+  await new Promise(setImmediate);
+  assert.equal(contador, 1);
+});
+
+function contraoferta(cambios = {}) {
+  return {
+    id: "oferta-1", viaje_id: "A", conductor_id: "conductor-A", estado: "pendiente",
+    tarifa_ofertada: 6, tiempo_llegada_min: 3,
+    expira_en: "2026-12-06T12:01:00Z", actualizado_en: "2026-12-06T12:00:00Z",
+    ...cambios,
+  };
+}
+
+test("C2-02 bloquea aceptar e ignorar otras ofertas y conserva ignorados tras actualizar la lista", () => {
+  const store = prepararStore();
+  const { versionCuenta } = store.getState();
+  store.getState().recibirViajeActivo(crearViaje({ estado: "buscando", conductor_id: null }), versionCuenta);
+  store.getState().ignorarOferta("oferta-1", "A", versionCuenta);
+  const liberar = store.getState().bloquearOperacion({ tipo: "oferta", viajeId: "A", ofertaId: "oferta-2" }, versionCuenta);
+  assert.equal(typeof liberar, "function");
+  assert.equal(store.getState().bloquearOperacion({ tipo: "oferta", viajeId: "A", ofertaId: "oferta-3" }, versionCuenta), null);
+  store.getState().ignorarOferta("oferta-2", "A", versionCuenta);
+  assert.deepEqual(store.getState().ofertasIgnoradas, ["oferta-1"]);
+  const actualizadas = [contraoferta({ tarifa_ofertada: 7 }), contraoferta({ id: "oferta-2" })];
+  assert.deepEqual(ofertasVisibles(actualizadas, store.getState().ofertasIgnoradas, Date.parse("2026-12-06T12:00:30Z"))
+    .map(({ id }) => id), ["oferta-2"]);
+  liberar();
+  store.getState().limpiarViaje("A", versionCuenta);
+  assert.deepEqual(store.getState().ofertasIgnoradas, []);
+});
+
+test("C2-02 vence una oferta sin evento y detecta cambios de monto con el mismo ID", () => {
+  const anterior = contraoferta();
+  const rebajada = contraoferta({ tarifa_ofertada: 5.50 });
+  assert.equal(ofertaSinCambios(anterior, rebajada), false);
+  assert.equal(ofertaSinCambios(anterior, { ...anterior }), true);
+  assert.deepEqual(ofertasVisibles([anterior], [], Date.parse(anterior.expira_en)), []);
+});
+
+test("C2-02 distingue oferta vencida de error de red y conserva los valores devueltos por el RPC", () => {
+  const vencida = interpretarSeleccion({ status: 400, data: null, error: { code: "P0001", message: "La contraoferta ha expirado" } });
+  assert.equal(vencida.tipo, "noDisponible");
+  assert.deepEqual(interpretarSeleccion({ status: 503, data: null, error: { message: "Desconectado" } }), { tipo: "incierta" });
+  const oferta = { success: true, viaje_id: "A", conductor_id: "B", estado: "aceptado",
+    tarifa_final: 7.50, paga_con: 10, vuelto_estimado: 2.50 };
+  assert.deepEqual(interpretarSeleccion({ status: 200, error: null, data: oferta }), { tipo: "aceptada", oferta });
+});
+
+test("C2-02 descarta una lista atrasada y React Query conserva la última lista válida si falla el refresco", async (t) => {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
+  t.after(() => client.clear());
+  const queryKey = ["ofertas-pasajero", 1, "A"];
+  const anterior = promesaDiferida();
+  const filtro = { queryKey, exact: true };
+  const vieja = client.fetchQuery({ queryKey, queryFn: () => anterior.promesa });
+  const capturada = vieja.catch(() => {});
+  const ultima = [contraoferta({ tarifa_ofertada: 7 })];
+  const refresco = crearRefrescoOfertas(
+    () => client.cancelQueries(filtro),
+    async () => { await client.fetchQuery({ queryKey, queryFn: async () => ultima }); },
+  );
+  await refresco.refrescar();
+  anterior.resolver([contraoferta()]);
+  await capturada;
+  assert.equal(client.getQueryData(queryKey), ultima);
+  await assert.rejects(client.fetchQuery({ queryKey, queryFn: async () => { throw new Error("Red"); } }), /Red/);
+  assert.equal(client.getQueryData(queryKey), ultima);
+  refresco.detener();
+});
+
+test("C2-02 anuncia una sola vez el mismo evento y distingue dos conductores con el mismo motivo", async () => {
+  let fila = crearViaje();
+  const store = prepararStore({ obtenerViajeActivoPasajero: async () => fila });
+  await store.getState().recuperarViajeActivo();
+  fila = crearViaje({ estado: "buscando", conductor_id: null, cancelado_por: "conductor-A",
+    actualizado_en: "2026-12-06T12:10:00Z", motivo_cancelacion: "Avería" });
+  await store.getState().recuperarViajeActivo();
+  assert.equal(store.getState().consumirAvisoCancelacion().tipo, "reasignacion");
+  await store.getState().recuperarViajeActivo();
+  assert.equal(store.getState().consumirAvisoCancelacion(), null);
+  fila = { ...fila, cancelado_por: "conductor-B", actualizado_en: "2026-12-06T12:15:00Z" };
+  await store.getState().recuperarViajeActivo();
+  assert.equal(store.getState().consumirAvisoCancelacion().motivo, "Avería");
+  assert.equal(store.getState().consumirAvisoCancelacion(), null);
+});
+
+test("C2-02 un arranque con una cancelación antigua no reproduce el aviso", async () => {
+  const store = prepararStore({ obtenerViajeActivoPasajero: async () => crearViaje({
+    estado: "buscando", conductor_id: null, cancelado_por: "conductor-A", motivo_cancelacion: "Avería",
+  }) });
+  await store.getState().recuperarViajeActivo();
+  assert.equal(store.getState().avisoCancelacion, null);
+});
+
+test("C2-02 aplica los estados cancelables actuales y una confirmación limpia solo una vez", async () => {
+  let fila = crearViaje({ estado: "en_viaje" });
+  const store = prepararStore({ obtenerViajeActivoPasajero: async () => fila });
+  const { versionCuenta } = store.getState();
+  await store.getState().recuperarViajeActivo();
+  const cancelar = { tipo: "cancelacion", viajeId: "A" };
+  assert.equal(store.getState().bloquearOperacion(cancelar, versionCuenta), null);
+  fila = crearViaje({ estado: "esperando_pasajero" });
+  await store.getState().recuperarViajeActivo();
+  const liberar = store.getState().bloquearOperacion(cancelar, versionCuenta);
+  assert.equal(typeof liberar, "function");
+  assert.equal(store.getState().bloquearOperacion(cancelar, versionCuenta), null);
+  assert.deepEqual(interpretarCancelacion({ status: 204, error: null, data: null }), { tipo: "confirmada" });
+  store.getState().confirmarCancelacion("A", versionCuenta);
+  assert.equal(store.getState().recuperacion, "ausente");
+  assert.equal(store.getState().consumirAvisoCancelacion().tipo, "propia");
+  store.getState().confirmarCancelacion("A", versionCuenta);
+  assert.equal(store.getState().consumirAvisoCancelacion(), null);
+  liberar();
+});
+
+test("C2-02 conserva el viaje cuando falla una cancelación incierta y luego verifica si la realizó otro actor", async () => {
+  let cerrada = false;
+  const store = prepararStore({
+    async obtenerViajeActivoPasajero() {
+      if (cerrada) return null;
+      throw new Error("Red");
+    },
+    async obtenerViajePasajero() {
+      return crearViaje({ estado: "cancelado_conductor", cancelado_por: "conductor-A" });
+    },
+  });
+  const { versionCuenta } = store.getState();
+  store.getState().recibirViajeActivo(crearViaje(), versionCuenta);
+  assert.equal(interpretarCancelacion(null).tipo, "incierta");
+  assert.equal(interpretarCancelacion({ status: 400, data: null, error: { code: "P0001", message: "Estado no cancelable" } }).tipo, "rechazada");
+  store.getState().verificarCancelacion("A", versionCuenta);
+  await store.getState().recuperarViajeActivo();
+  assert.equal(store.getState().viajeActivo.id, "A");
+  assert.equal(store.getState().cancelacionPorVerificar, "A");
+  cerrada = true;
+  await store.getState().recuperarViajeActivo();
+  assert.equal(store.getState().viajeActivo, null);
+  assert.equal(store.getState().consumirAvisoCancelacion().tipo, "externa");
+});
+
+test("C2-02 un estado terminal observado antes del RPC solo se atribuye al envío local si este se confirma", async () => {
+  let cancelada = false;
+  const store = prepararStore({
+    obtenerViajeActivoPasajero: async () => cancelada ? null : crearViaje(),
+    obtenerViajePasajero: async () => crearViaje({
+      estado: "cancelado_pasajero", cancelado_por: "pasajero-A",
+    }),
+  });
+  await store.getState().recuperarViajeActivo();
+  const { versionCuenta } = store.getState();
+  const liberar = store.getState().bloquearOperacion({ tipo: "cancelacion", viajeId: "A" }, versionCuenta);
+  cancelada = true;
+  await store.getState().recuperarViajeActivo();
+  assert.equal(store.getState().avisoCancelacion.tipo, "externa");
+  store.getState().confirmarCancelacion("A", versionCuenta);
+  liberar();
+  assert.equal(store.getState().consumirAvisoCancelacion().tipo, "propia");
+  assert.equal(store.getState().consumirAvisoCancelacion(), null);
 });

@@ -5,12 +5,15 @@ import type { ViajePasajero } from "../utils/viajePasajero";
 
 let secuenciaCanalesViaje = 0;
 
+export type EstadoConexionViaje = "conectando" | "conectado" | "interrumpido";
+
 export function useViajeEnVivo(viajeId: string | null, versionCuenta: number) {
-  const [conexion, setConexion] = useState<{ viajeId: string; versionCuenta: number; conectado: boolean }>();
+  const [conexion, setConexion] = useState<{ viajeId: string; versionCuenta: number; estado: EstadoConexionViaje }>();
 
   useEffect(() => {
     if (!viajeId) return;
     let activo = true;
+    let ultimoEstado: EstadoConexionViaje | undefined;
     const canal = supabase
       .channel(`viaje_en_vivo_${viajeId}_${++secuenciaCanalesViaje}`)
       .on(
@@ -25,11 +28,13 @@ export function useViajeEnVivo(viajeId: string | null, versionCuenta: number) {
       .subscribe((estado) => {
         const actual = useViajeStore.getState();
         if (!activo || actual.versionCuenta !== versionCuenta || actual.viajeActivo?.id !== viajeId) return;
-        const conectado = estado === "SUBSCRIBED";
-        setConexion({ viajeId, versionCuenta, conectado });
-        if (conectado) {
-          // Conciliar cambios entre el snapshot inicial y el alta del canal, o durante una interrupción.
-          actual.conciliarViajeActivo(viajeId, versionCuenta);
+        const estadoConexion = estado === "SUBSCRIBED" ? "conectado" : "interrumpido";
+        if (ultimoEstado === estadoConexion) return;
+        ultimoEstado = estadoConexion;
+        setConexion({ viajeId, versionCuenta, estado: estadoConexion });
+        if (estadoConexion === "conectado") {
+          // Recupera cambios entre la primera lectura y el alta o la reconexión.
+          void actual.conciliarViajeActivo(viajeId, versionCuenta);
         }
       });
 
@@ -39,5 +44,8 @@ export function useViajeEnVivo(viajeId: string | null, versionCuenta: number) {
     };
   }, [viajeId, versionCuenta]);
 
-  return conexion?.viajeId === viajeId && conexion.versionCuenta === versionCuenta && conexion.conectado;
+  const estado = conexion?.viajeId === viajeId && conexion.versionCuenta === versionCuenta
+    ? conexion.estado : "conectando";
+
+  return estado;
 }

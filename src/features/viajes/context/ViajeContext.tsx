@@ -10,7 +10,8 @@ import {
 } from "../store/viajeStore";
 import type { Lugar, ViajeHistorial } from "@/features/viajes/constants/pasajero";
 import type { PuntoMapa } from "../types/tiposMapa";
-import { useViajeEnVivo } from "../hooks/use-viaje-en-vivo";
+import { useViajeEnVivo, type EstadoConexionViaje } from "../hooks/use-viaje-en-vivo";
+import { useCancelacionConductor } from "../hooks/useCancelacionConductor";
 import {
   crearControlNavegacionViaje, decidirNavegacionPasajero, esRutaDeSeguimiento, rutaPorEstadoViaje,
   type EstadoRecuperacion, type ViajePasajero,
@@ -44,6 +45,7 @@ export type ViajeContextType = {
 
 const SeguimientoViajeContext = createContext({
   conectado: false,
+  conexionViaje: "conectando" as EstadoConexionViaje,
   appActiva: false,
   abrirViaje: () => {},
 });
@@ -72,9 +74,10 @@ export function ViajeProvider({ children }: { children: ReactNode }) {
   const setUbicacionActual = useViajeStore((s) => s.setUbicacionActual);
   const setSiguiendoUbicacion = useViajeStore((s) => s.setSiguiendoUbicacion);
   const setErrorUbicacion = useViajeStore((s) => s.setErrorUbicacion);
-  const conectado = useViajeEnVivo(viajeActivoId, versionCuenta);
   const rutaActual = usePathname();
   const navegacionLista = Boolean(useRootNavigationState()?.key);
+  const conexionViaje = useViajeEnVivo(viajeActivoId, versionCuenta);
+  useCancelacionConductor(navegacionLista && appActiva && Boolean(usuarioId));
   const [controlarNavegacion] = useState(crearControlNavegacionViaje);
   const cuentaRecuperada = useRef<number | null>(null);
 
@@ -195,7 +198,7 @@ export function ViajeProvider({ children }: { children: ReactNode }) {
     setUbicacionActual, setSiguiendoUbicacion, setErrorUbicacion]);
 
   return (
-    <SeguimientoViajeContext.Provider value={{ conectado, appActiva, abrirViaje }}>
+    <SeguimientoViajeContext.Provider value={{ conectado: conexionViaje === "conectado", conexionViaje, appActiva, abrirViaje }}>
       {children}
     </SeguimientoViajeContext.Provider>
   );
