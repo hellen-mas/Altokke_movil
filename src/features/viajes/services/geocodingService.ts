@@ -6,265 +6,179 @@ export interface DireccionGeocodificada {
   coordenadas: { lat: number; lon: number };
 }
 
-const USER_AGENT = "AltokkeMovil/1.0 (contacto@altokke.pe)";
-
-type PhotonLugar = {
-  geometry?: { coordinates?: number[] };
-  properties?: {
-    osm_id?: string | number;
-    name?: string;
-    street?: string;
-    district?: string;
-    suburb?: string;
-    city?: string;
-    state?: string;
-  };
-};
-
-type LugarNominatim = {
-  place_id?: string | number;
-  name?: string;
-  display_name?: string;
-  lat?: string;
-  lon?: string;
-};
-
-type UbicacionBusqueda = { latitude: number; longitude: number };
-
-// Caché en memoria para evitar saturar peticiones en sitios frecuentes
-const geocodeCache = new Map<string, DireccionGeocodificada>();
-
-/**
- * Servicio de geocodificación inversa 100% gratuito (sin tarjeta bancaria).
- * Emplea Photon (Komoot) con fallback en OpenStreetMap Nominatim.
- */
-export async function obtenerDireccionInversa(
-  lat: number,
-  lon: number
-): Promise<DireccionGeocodificada> {
-  const claveCache = `${lat.toFixed(4)},${lon.toFixed(4)}`;
-  if (geocodeCache.has(claveCache)) {
-    const enCache = geocodeCache.get(claveCache);
-    if (enCache) return enCache;
-  }
-
-  // 1. Intento primario: Photon Komoot (ElasticSearch OSM, alta tolerancia a tildes)
-  const controllerPhoton = new AbortController();
-  const timeoutPhoton = setTimeout(() => controllerPhoton.abort(), 4000);
-  try {
-    const res = await fetch(
-      `https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}`,
-      {
-        headers: { Accept: "application/json" },
-        signal: controllerPhoton.signal,
-      }
-    );
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.features && data.features.length > 0) {
-        const props = data.features[0].properties || {};
-        const calle = props.street || props.name || "Calle sin nombre";
-        const ciudad = props.city || props.state || "";
-        const barrio = props.district || props.suburb || ciudad || "Zona sin nombre";
-        const resultado: DireccionGeocodificada = {
-          nombreLegible: `${calle}, ${barrio}`,
-          calle,
-          barrio,
-          ciudad,
-          coordenadas: { lat, lon },
-        };
-        geocodeCache.set(claveCache, resultado);
-        return resultado;
-      }
-    }
-  } catch (err) {
-    console.warn("Photon no disponible, activando fallback Nominatim:", err);
-  } finally {
-    clearTimeout(timeoutPhoton);
-  }
-
-  // 2. Intento secundario: OpenStreetMap Nominatim con User-Agent institucional
-  const controllerNominatim = new AbortController();
-  const timeoutNominatim = setTimeout(() => controllerNominatim.abort(), 4000);
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1`,
-      {
-        headers: {
-          "User-Agent": USER_AGENT,
-          Accept: "application/json",
-        },
-        signal: controllerNominatim.signal,
-      }
-    );
-    if (res.ok) {
-      const data = await res.json();
-      const addr = data.address || {};
-      const ciudad =
-        addr.city || addr.town || addr.village || addr.municipality ||
-        addr.county || addr.state || addr.country || "";
-      const calle =
-        addr.road || addr.pedestrian || addr.suburb ||
-        (data.display_name ? data.display_name.split(",")[0] : "Ubicación sin calle");
-      const barrio = addr.neighbourhood || addr.suburb || ciudad || "Zona sin nombre";
-      const resultado: DireccionGeocodificada = {
-        nombreLegible: `${calle}, ${barrio}`,
-        calle,
-        barrio,
-        ciudad,
-        coordenadas: { lat, lon },
-      };
-      geocodeCache.set(claveCache, resultado);
-      return resultado;
-    }
-  } catch (err) {
-    console.warn("Nominatim no disponible, utilizando coordenadas de respaldo:", err);
-  } finally {
-    clearTimeout(timeoutNominatim);
-  }
-
-  // Fallback garantizado sin red
-  return {
-    nombreLegible: `Ubicación GPS (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
-    calle: "Ubicación en mapa",
-    barrio: "Zona sin nombre",
-    ciudad: "",
-    coordenadas: { lat, lon },
-  };
-}
-
+type Punto = { latitude: number; longitude: number };
 export interface LugarBuscado {
   id: string;
   nombre: string;
   detalle: string;
-  coordenadas: {
-    latitude: number;
-    longitude: number;
+  coordenadas: Punto;
+}
+
+export function coordenadasValidas(punto: Punto) {
+  return Number.isFinite(punto.latitude) && Number.isFinite(punto.longitude) &&
+    Math.abs(punto.latitude) <= 90 && Math.abs(punto.longitude) <= 180;
+}
+
+export function leerCoordenadas(texto: string) {
+  const entrada = texto.trim();
+  if (!/^[+\-\d.,;\s]+$/.test(entrada) || !/[,;\s]/.test(entrada)) return { tipo: "texto" } as const;
+  const partes = entrada.includes(";") ? entrada.split(";").map((p) => p.replace(",", "."))
+    : entrada.includes(",") ? entrada.split(",") : entrada.split(/\s+/);
+  if (partes.length !== 2 || partes.some((p) => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(p.trim()))) {
+    return { tipo: "invalida" } as const;
+  }
+  const punto = { latitude: Number(partes[0]), longitude: Number(partes[1]) };
+  return coordenadasValidas(punto) ? { tipo: "punto", punto } as const : { tipo: "invalida" } as const;
+}
+
+export function crearCacheLru<T>(ttl = 120000, limite = 50, ahora = Date.now) {
+  const datos = new Map<string, { valor: T; vence: number }>();
+  return {
+    leer(clave: string) {
+      const entrada = datos.get(clave);
+      if (!entrada) return undefined;
+      datos.delete(clave);
+      if (entrada.vence <= ahora()) return undefined;
+      datos.set(clave, entrada);
+      return entrada.valor;
+    },
+    limpiar: () => datos.clear(),
+    guardar(clave: string, valor: T) {
+      datos.delete(clave);
+      datos.set(clave, { valor, vence: ahora() + ttl });
+      if (datos.size > limite) {
+        const anterior = datos.keys().next();
+        if (!anterior.done) datos.delete(anterior.value);
+      }
+    },
   };
 }
 
-/**
- * Busca lugares sin limitar el resultado a Bagua ni a un país concreto.
- * La ubicación actual solo se usa como preferencia en los resultados cercanos.
- */
-export async function buscarLugares(
-  termino: string,
-  ubicacion?: UbicacionBusqueda
-): Promise<LugarBuscado[]> {
+export class ErrorBusqueda extends Error {
+  readonly tipo: "timeout" | "limite" | "servidor" | "conexion" | "coordenadas";
+
+  constructor(tipo: ErrorBusqueda["tipo"]) {
+    super({
+      timeout: "La búsqueda tardó demasiado. Inténtalo de nuevo.",
+      limite: "Hay muchas búsquedas en este momento. Espera un poco antes de reintentar.",
+      servidor: "El servicio de búsqueda no está disponible. Inténtalo de nuevo.",
+      conexion: "No se pudo buscar. Revisa tu conexión e inténtalo de nuevo.",
+      coordenadas: "Ingresa latitud de −90 a 90 y longitud de −180 a 180.",
+    }[tipo]);
+    this.tipo = tipo;
+  }
+}
+
+async function descargar(url: string, signal?: AbortSignal): Promise<unknown> {
+  if (signal?.aborted) throw new Error("Consulta cancelada");
+  const control = new AbortController();
+  let cancelar: (() => void) | undefined;
+  let limite: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      new Promise<never>((_, rechazar) => {
+        cancelar = () => { control.abort(); rechazar(new Error("Consulta cancelada")); };
+        signal?.addEventListener("abort", cancelar, { once: true });
+        limite = setTimeout(() => { rechazar(new ErrorBusqueda("timeout")); control.abort(); }, 4500);
+      }),
+      (async () => {
+        const respuesta = await fetch(url, { signal: control.signal, headers: { Accept: "application/json" } });
+        if (!respuesta.ok) throw new ErrorBusqueda(respuesta.status === 429 ? "limite"
+          : respuesta.status >= 500 ? "servidor" : "conexion");
+        return respuesta.json();
+      })(),
+    ]);
+  } catch (error) {
+    if (signal?.aborted || error instanceof ErrorBusqueda) throw error;
+    throw new ErrorBusqueda("conexion");
+  } finally {
+    clearTimeout(limite);
+    if (cancelar) signal?.removeEventListener("abort", cancelar);
+  }
+}
+
+function objeto(valor: unknown): Record<string, unknown> {
+  return valor && typeof valor === "object" && !Array.isArray(valor) ? valor as Record<string, unknown> : {};
+}
+
+const texto = (valor: unknown) => typeof valor === "string" ? valor.trim() : "";
+const cacheBusqueda = crearCacheLru<LugarBuscado[]>();
+const cacheInversa = crearCacheLru<DireccionGeocodificada>();
+let generacionCache = 0;
+
+export function limpiarCachesGeocodificacion() {
+  generacionCache++;
+  cacheBusqueda.limpiar();
+  cacheInversa.limpiar();
+}
+
+export async function obtenerDireccionInversa(lat: number, lon: number, signal?: AbortSignal): Promise<DireccionGeocodificada> {
+  if (!coordenadasValidas({ latitude: lat, longitude: lon })) throw new ErrorBusqueda("coordenadas");
+  if (signal?.aborted) throw new Error("Consulta cancelada");
+  const generacion = generacionCache;
+  const clave = `${lat},${lon}`;
+  const cache = cacheInversa.leer(clave);
+  if (cache) return cache;
+  const respaldo = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+  try {
+    const { features } = objeto(await descargar(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}`, signal));
+    const props = objeto(objeto(Array.isArray(features) ? features[0] : null).properties);
+    const calle = texto(props.street) || texto(props.name);
+    const ciudad = texto(props.city) || texto(props.state);
+    const barrio = texto(props.district) || texto(props.suburb);
+    const nombreLegible = [...new Set([calle, barrio, ciudad].filter(Boolean))].join(", ");
+    if (nombreLegible) {
+      const resultado = { nombreLegible, calle, barrio, ciudad, coordenadas: { lat, lon } };
+      if (generacionCache === generacion) cacheInversa.guardar(clave, resultado);
+      return resultado;
+    }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+  }
+  return { nombreLegible: respaldo, calle: "", barrio: "", ciudad: "", coordenadas: { lat, lon } };
+}
+
+export async function buscarLugares(termino: string, ubicacion?: Punto, signal?: AbortSignal): Promise<LugarBuscado[]> {
+  if (signal?.aborted) throw new Error("Consulta cancelada");
+  const generacion = generacionCache;
   const query = termino.trim();
-  if (!query || query.length < 2) return [];
-
-  // 1. Photon ordena cerca de la ubicación actual, pero permite resultados globales.
-  const controllerPhoton = new AbortController();
-  const timeoutPhoton = setTimeout(() => controllerPhoton.abort(), 4000);
-
-  try {
-    const parametrosPhoton = new URLSearchParams({ q: query, limit: "8" });
-    if (
-      ubicacion &&
-      Number.isFinite(ubicacion.latitude) &&
-      Number.isFinite(ubicacion.longitude)
-    ) {
-      parametrosPhoton.set("lat", String(ubicacion.latitude));
-      parametrosPhoton.set("lon", String(ubicacion.longitude));
-    }
-    const res = await fetch(
-      `https://photon.komoot.io/api/?${parametrosPhoton.toString()}`,
-      {
-        headers: { Accept: "application/json" },
-        signal: controllerPhoton.signal,
-      }
-    );
-    if (res.ok) {
-      const data = (await res.json()) as { features?: PhotonLugar[] };
-      if (data?.features && Array.isArray(data.features) && data.features.length > 0) {
-        const lugares = data.features.flatMap((f, idx) => {
-          const coords = f?.geometry?.coordinates;
-          if (!Array.isArray(coords) || !Number.isFinite(coords[0]) || !Number.isFinite(coords[1])) return [];
-          const props = f.properties || {};
-          const nombre = props.name || props.street || query;
-          const detalle = [props.street, props.district || props.suburb, props.city || props.state]
-            .filter(Boolean)
-            .join(", ") || "Ubicación seleccionada";
-
-          return [{
-            id: `photon-${props.osm_id || idx}-${coords[0]}`,
-            nombre,
-            detalle,
-            coordenadas: {
-              latitude: Number(coords[1]),
-              longitude: Number(coords[0]),
-            },
-          }];
-        });
-        if (lugares.length > 0) return lugares;
-      }
-    }
-  } catch (err) {
-    console.warn("Aviso al consultar Photon forward:", err);
-  } finally {
-    clearTimeout(timeoutPhoton);
+  if (query.length < 2) return [];
+  const coordenadas = leerCoordenadas(query);
+  if (coordenadas.tipo === "invalida") throw new ErrorBusqueda("coordenadas");
+  if (coordenadas.tipo === "punto") {
+    const { latitude, longitude } = coordenadas.punto;
+    const direccion = await obtenerDireccionInversa(latitude, longitude, signal);
+    return [{ id: `gps-${latitude}-${longitude}`, nombre: direccion.calle || "Coordenadas",
+      detalle: direccion.nombreLegible, coordenadas: coordenadas.punto }];
   }
 
-  // 2. Fallback Nominatim
-  const controllerNominatim = new AbortController();
-  const timeoutNominatim = setTimeout(() => controllerNominatim.abort(), 4000);
-
-  try {
-    const parametrosNominatim = new URLSearchParams({
-      format: "jsonv2",
-      q: query,
-      limit: "8",
-      addressdetails: "1",
-    });
-    if (
-      ubicacion &&
-      Number.isFinite(ubicacion.latitude) &&
-      Number.isFinite(ubicacion.longitude)
-    ) {
-      const delta = 0.25;
-      parametrosNominatim.set(
-        "viewbox",
-        `${ubicacion.longitude - delta},${ubicacion.latitude + delta},${ubicacion.longitude + delta},${ubicacion.latitude - delta}`
-      );
-      parametrosNominatim.set("bounded", "0");
-    }
-
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?${parametrosNominatim.toString()}`,
-      {
-        headers: {
-          "User-Agent": USER_AGENT,
-          Accept: "application/json",
-        },
-        signal: controllerNominatim.signal,
-      }
-    );
-    if (res.ok) {
-      const data = (await res.json()) as LugarNominatim[];
-      if (Array.isArray(data) && data.length > 0) {
-        return data.map((item, idx) => {
-          const partes = (item.display_name || "").split(",");
-          const nombre = item.name || partes[0]?.trim() || query;
-          const detalle = partes.slice(1, 4).join(",").trim() || "Ubicación seleccionada";
-
-          return {
-            id: `nominatim-${item.place_id || idx}`,
-            nombre,
-            detalle,
-            coordenadas: {
-              latitude: Number(item.lat),
-              longitude: Number(item.lon),
-            },
-          };
-        });
-      }
-    }
-  } catch (err) {
-    console.warn("Aviso al consultar Nominatim search:", err);
-  } finally {
-    clearTimeout(timeoutNominatim);
+  const parametros = new URLSearchParams({ q: query, limit: "8" });
+  if (ubicacion && coordenadasValidas(ubicacion)) {
+    parametros.set("lat", String(ubicacion.latitude));
+    parametros.set("lon", String(ubicacion.longitude));
   }
+  const clave = parametros.toString();
+  const cache = cacheBusqueda.leer(clave);
+  if (cache) return cache;
 
-  return [];
+  const { features } = objeto(await descargar(`https://photon.komoot.io/api/?${clave}`, signal));
+  if (!Array.isArray(features)) throw new ErrorBusqueda("servidor");
+  const lugares = new Map<string, LugarBuscado>();
+  for (const feature of features) {
+    const { geometry, properties } = objeto(feature);
+    const { coordinates } = objeto(geometry);
+    if (!Array.isArray(coordinates) || typeof coordinates[0] !== "number" || typeof coordinates[1] !== "number") continue;
+    const [longitude, latitude] = coordinates;
+    if (!coordenadasValidas({ latitude, longitude })) continue;
+    const props = objeto(properties);
+    const nombre = texto(props.name) || texto(props.street) || query;
+    const detalle = [texto(props.street), texto(props.district) || texto(props.suburb), texto(props.city) || texto(props.state)]
+      .filter(Boolean).join(", ") || "Ubicación seleccionada";
+    const id = `photon-${props.osm_type ?? ""}-${props.osm_id ?? ""}-${latitude}-${longitude}`;
+    lugares.set(id, { id, nombre, detalle, coordenadas: { latitude, longitude } });
+  }
+  const resultado = [...lugares.values()];
+  if (features.length && !resultado.length) throw new ErrorBusqueda("servidor");
+  if (generacionCache === generacion) cacheBusqueda.guardar(clave, resultado);
+  return resultado;
 }

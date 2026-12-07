@@ -35,35 +35,34 @@ test("la búsqueda global usa la ubicación actual como preferencia sin limitar 
   }
 });
 
-test("el fallback de búsqueda conserva la consulta global y no fuerza Perú", async () => {
+test("la búsqueda mantiene su alcance global y permite reintentar un 503 sin usar Nominatim", async () => {
   const fetchOriginal = globalThis.fetch;
   const urls = [];
   globalThis.fetch = async (input) => {
     urls.push(new URL(String(input)));
-    if (urls.length === 1) return { ok: false, json: async () => ({}) };
+    if (urls.length === 1) return { ok: false, status: 503 };
     return {
       ok: true,
-      json: async () => [{
-        place_id: 7,
-        display_name: "123 Main Street, Miami, Florida, United States",
-        lat: "25.7617",
-        lon: "-80.1918",
-      }],
+      json: async () => ({ features: [{
+        geometry: { coordinates: [-80.1918, 25.7617] },
+        properties: { osm_id: 7, name: "123 Main Street", city: "Miami" },
+      }] }),
     };
   };
 
   try {
-    const resultados = await buscarLugares("123 Main Street", {
-      latitude: 25.7617,
-      longitude: -80.1918,
-    });
-
+    const ubicacion = { latitude: 25.7617, longitude: -80.1918 };
+    await assert.rejects(buscarLugares("123 Main Street", ubicacion), { tipo: "servidor" });
+    assert.equal(urls.length, 1);
+    const resultados = await buscarLugares("123 Main Street", ubicacion);
     assert.equal(resultados.length, 1);
     assert.match(resultados[0].detalle, /Miami/);
+    assert.equal(urls.length, 2);
+    assert.equal(urls[1].href, urls[0].href);
+    assert.equal(urls[1].hostname, "photon.komoot.io");
     assert.equal(urls[1].searchParams.get("q"), "123 Main Street");
     assert.equal(urls[1].searchParams.get("countrycodes"), null);
-    assert.equal(urls[1].searchParams.get("bounded"), "0");
-    assert.equal(urls[1].searchParams.has("viewbox"), true);
+    assert.equal(urls[1].searchParams.get("lat"), "25.7617");
   } finally {
     globalThis.fetch = fetchOriginal;
   }

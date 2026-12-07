@@ -15,6 +15,9 @@ import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajer
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import {
   buscarLugares,
+  coordenadasValidas,
+  leerCoordenadas,
+  ErrorBusqueda,
   obtenerDireccionInversa,
 } from "@/features/viajes/services/geocodingService";
 import { Ionicons } from "@expo/vector-icons";
@@ -64,19 +67,19 @@ export default function PantallaDestino() {
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { origen, setOrigen, destino, setDestino, recuperacion, versionCuenta } = useViaje();
-  const { perfil } = usePerfilPasajero();
+  const { perfil, error: errorFavoritos, recargar: recargarFavoritos } = usePerfilPasajero();
   const [busqueda, setBusqueda] = useState(destino?.nombre ?? "");
   const { editar } = useLocalSearchParams<{ editar?: string }>();
   const [editandoOrigen, setEditandoOrigen] = useState(editar === "origen");
   const [busquedaOrigen, setBusquedaOrigen] = useState("");
-  const [lugaresRemotos, setLugaresRemotos] = useState<Lugar[]>([]);
-  const [buscandoRemoto, setBuscandoRemoto] = useState(false);
+  const [consultaRemota, setConsultaRemota] = useState<{ clave: string; lugares: Lugar[]; error?: string; reintentar?: boolean }>();
+  const [intento, setIntento] = useState(0);
   const panelRef = useRef<BottomSheet>(null);
   const expandirPanel = () => {
     panelRef.current?.snapToIndex(1);
   };
 
-  const { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion } =
+  const { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion, errorGps, reintentarGps } =
     useOrigenActual();
 
   const listaLugares = useMemo(() => {
@@ -85,9 +88,7 @@ export default function PantallaDestino() {
     )
       .filter(
         (d) => 
-          d.coordenadas &&
-          Number.isFinite(d.coordenadas.latitude) && 
-          Number.isFinite(d.coordenadas.longitude)
+          d.coordenadas && coordenadasValidas(d.coordenadas)
       )
       .map((d) => ({
         id: d.id,
@@ -112,40 +113,36 @@ export default function PantallaDestino() {
   const textoABuscar = editandoOrigen ? busquedaOrigen : busqueda;
   const esTextoDestinoElegido = !editandoOrigen && destino !== null && destino.nombre === busqueda;
   const busquedaValida = textoABuscar.trim().length >= 2 && !esTextoDestinoElegido;
-  const buscandoRemotoVisible = busquedaValida && buscandoRemoto;
+  const esCoordenada = leerCoordenadas(textoABuscar).tipo !== "texto";
+  const latitud = origen.id === ORIGEN_EJEMPLO.id ? undefined : origen.coordenadas.latitude;
+  const longitud = origen.id === ORIGEN_EJEMPLO.id ? undefined : origen.coordenadas.longitude;
+  const termino = textoABuscar.trim();
+  const clave = JSON.stringify([versionCuenta, editandoOrigen, termino, latitud, longitud, intento]);
+  const vista = consultaRemota?.clave === clave ? consultaRemota : undefined;
+  const lugaresRemotos = vista?.lugares;
+  const buscandoRemotoVisible = busquedaValida && !vista && recuperacion === "ausente";
 
-  // Búsqueda remota con debounce (Photon / OSM Nominatim)
   useEffect(() => {
-    const termino = textoABuscar.trim();
-    if (recuperacion !== "ausente" || termino.length < 2 || esTextoDestinoElegido) {
-      return;
-    }
-
-    let activo = true;
-
+    if (recuperacion !== "ausente" || !busquedaValida) return;
+    const control = new AbortController();
+    const punto = latitud !== undefined && longitud !== undefined ? { latitude: latitud, longitude: longitud } : undefined;
     const temporizador = setTimeout(async () => {
-      setBuscandoRemoto(true);
       try {
-        const encontrados = await buscarLugares(termino, origen.coordenadas);
-        if (activo) {
-          setLugaresRemotos(encontrados);
-        }
-      } catch {
-        if (activo) {
-          setLugaresRemotos([]);
-        }
-      } finally {
-        if (activo) {
-          setBuscandoRemoto(false);
-        }
+        const lugares = await buscarLugares(termino, punto, control.signal);
+        if (!control.signal.aborted) setConsultaRemota({ clave, lugares });
+      } catch (error) {
+        if (!control.signal.aborted) setConsultaRemota({
+          clave, lugares: [], error: error instanceof ErrorBusqueda ? error.message : "No se pudo buscar.",
+          reintentar: !(error instanceof ErrorBusqueda && error.tipo === "coordenadas"),
+        });
       }
     }, 350);
 
     return () => {
-      activo = false;
+      control.abort();
       clearTimeout(temporizador);
     };
-  }, [textoABuscar, esTextoDestinoElegido, origen.coordenadas, recuperacion]);
+  }, [clave, termino, latitud, longitud, busquedaValida, recuperacion]);
 
   // Si ya hay un destino elegido, se muestra la lista completa para poder cambiarlo.
   // Si hay término de búsqueda, combina coincidencias locales con resultados geocodificados.
@@ -155,15 +152,15 @@ export default function PantallaDestino() {
       return listaLugares;
     }
 
-    const locales = filtrarLugares(termino, listaLugares);
+    const locales = esCoordenada ? [] : filtrarLugares(termino, listaLugares);
     const nombresLocales = new Set(locales.map((l) => normalizar(l.nombre)));
-    const remotos = busquedaValida ? lugaresRemotos : [];
+    const remotos = busquedaValida ? lugaresRemotos ?? [] : [];
     const remotosUnicos = remotos.filter(
       (r) => !nombresLocales.has(normalizar(r.nombre))
     );
 
     return [...locales, ...remotosUnicos];
-  }, [textoABuscar, esTextoDestinoElegido, listaLugares, busquedaValida, lugaresRemotos]);
+  }, [textoABuscar, esTextoDestinoElegido, listaLugares, busquedaValida, lugaresRemotos, esCoordenada]);
 
   const cambiarBusqueda = (texto: string) => {
     setBusqueda(texto);
@@ -193,6 +190,7 @@ export default function PantallaDestino() {
   };
 
   const seleccionarPuntoMapa = (coordenadas: PuntoMapa) => {
+    if (!coordenadasValidas(coordenadas)) return;
     const seleccionarOrigen = editandoOrigen;
     const borradorVigente = () => {
       const actual = useViajeStore.getState();
@@ -218,7 +216,7 @@ export default function PantallaDestino() {
           onPress: () => {
             if (!borradorVigente()) return;
             const lugarSeleccionado: Lugar = {
-              id: `mapa-${Date.now()}`,
+              id: `mapa-${coordenadas.latitude}-${coordenadas.longitude}`,
               nombre: "Punto seleccionado en el mapa",
               detalle: coordenadasTexto,
               coordenadas,
@@ -279,11 +277,9 @@ export default function PantallaDestino() {
                     anterior ? actualizarLugar(anterior) : anterior
                   );
 
-                  setBusqueda((anterior) =>
-                    anterior === lugarSeleccionado.nombre
-                      ? nombre
-                      : anterior
-                  );
+                  if (useViajeStore.getState().destino?.id === lugarSeleccionado.id) {
+                    setBusqueda((anterior) => anterior === lugarSeleccionado.nombre ? nombre : anterior);
+                  }
                 }
               } catch (error) {
                 console.warn(
@@ -348,7 +344,7 @@ export default function PantallaDestino() {
       <View style={styles.zonaMapa}>
         <MapaBase
           centro={origen.coordenadas}
-          origen={origen.coordenadas}
+          origen={origen.id === ORIGEN_EJEMPLO.id ? undefined : origen.coordenadas}
           destino={destino?.coordenadas}
           margenInferior={margenMapa}
           style={{
@@ -555,7 +551,24 @@ export default function PantallaDestino() {
 
               {/* Sugerencias */}
               <View style={styles.lista}>
-                {resultados.length === 0 && !buscandoRemoto && (
+                {errorGps && (
+                  <Text accessibilityRole="button" onPress={reintentarGps} style={{ color: colores.error }}>
+                    {errorGps} Reintentar
+                  </Text>
+                )}
+                {errorFavoritos && (
+                  <Text accessibilityRole="button" onPress={() => void recargarFavoritos()} style={{ color: colores.error }}>
+                    No pudimos consultar tus favoritos. Reintentar
+                  </Text>
+                )}
+                {busquedaValida && vista?.error && (
+                  <Text accessibilityRole={vista.reintentar ? "button" : "alert"}
+                    onPress={vista.reintentar ? () => setIntento((n) => n + 1) : undefined}
+                    style={{ color: colores.error }}>
+                    {vista.error}{vista.reintentar ? " Reintentar" : ""}
+                  </Text>
+                )}
+                {resultados.length === 0 && !buscandoRemotoVisible && !vista?.error && (
                   <Text style={[styles.sinResultados, { color: colores.secundario }]}>
                     No encontramos lugares con “{editandoOrigen ? busquedaOrigen : busqueda}”.
                   </Text>
