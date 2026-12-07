@@ -21,10 +21,17 @@ import {
   type ColoresConductor,
 } from "@/features/conductores/theme/temaConductor";
 import { AvisoInformativo } from "@/shared/components/ui";
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 
 const TIPOS_KYC: TipoDocumento[] = [
   "DNI_FRONTAL", "DNI_POSTERIOR", "SELFIE", "LICENCIA", "SOAT", "ANTECEDENTES",
 ];
+
+const ESTADOS_DOCUMENTO: Record<string, string> = {
+  pendiente: "En revisión",
+  aprobado: "Aprobado",
+  rechazado: "Rechazado",
+};
 
 export default function DocumentosConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
@@ -64,7 +71,7 @@ export default function DocumentosConductor() {
       }
     } catch (err) {
       Alert.alert("No se pudo subir el documento",
-        err instanceof Error ? err.message : "Comprueba tu conexión e inténtalo nuevamente.");
+        mapearErrorDatabase(err, err instanceof Error ? err.message : "Comprueba tu conexión e inténtalo nuevamente."));
     } finally {
       operacionEnCurso.current = false;
       setSubiendo(null);
@@ -87,9 +94,9 @@ export default function DocumentosConductor() {
 
       Alert.alert(
         "No se pudo abrir el documento",
-        err instanceof Error
+        mapearErrorDatabase(err, err instanceof Error
           ? err.message
-          : "Comprueba tu conexión e inténtalo nuevamente."
+          : "Comprueba tu conexión e inténtalo nuevamente.")
       );
     } finally {
       setDocumentoAbiertoId(null);
@@ -190,9 +197,8 @@ export default function DocumentosConductor() {
             </Text>
 
             <Text style={styles.estadoTexto}>
-              Tu cuenta figura como aprobada, pero no encontramos
-              los documentos asociados. Intenta actualizar la
-              información o comunícate con soporte.
+              No encontramos documentos asociados a tu cuenta.
+              Actualiza la información o comunícate con soporte.
             </Text>
 
             <Pressable
@@ -258,7 +264,8 @@ export default function DocumentosConductor() {
                       {fechaDocumento(documento.fechaSubida)}
                     </Text>
                     <Text style={styles.itemDescripcion}>
-                      {vencido(documento) ? "Vencido" : documento.estado === "pendiente" ? "En revisión" : documento.estado}
+                      {vencido(documento) ? "Vencido" : ESTADOS_DOCUMENTO[documento.estado] ?? "Estado no disponible"}
+                      {documento.vencimiento ? ` · Vence ${documento.vencimiento.split("-").reverse().join("/")}` : ""}
                       {documento.motivo ? ` · ${documento.motivo}` : ""}
                     </Text>
                   </View>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { supabase } from "@/shared/api/supabase";
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { AvisoInformativo } from "@/shared/components/ui";
 import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
@@ -22,6 +23,13 @@ type TipoIncidente =
   | "VEHICULO"
   | "OTRO";
 
+// Esta función y esta tabla no están en los tipos generados; aquí se declara solo lo que se usa
+type Respuesta = PromiseLike<{ error: { message?: string; code?: string } | null }>;
+const incidentes = supabase as unknown as {
+  rpc(nombre: "reportar_incidente", args: { p_tipo: string; p_descripcion: string }): Respuesta;
+  from(tabla: "auditoria_logs"): { insert(fila: object): Respuesta };
+};
+
 export default function ReportarIncidenteConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const [tipo, setTipo] =
@@ -29,8 +37,11 @@ export default function ReportarIncidenteConductor() {
 
   const [descripcion, setDescripcion] = useState("");
   const [enviando, setEnviando] = useState(false);
+  // Se cierra al primer toque, antes de que el botón se vuelva a dibujar
+  const envioEnCurso = useRef(false);
 
   const enviarReporte = async () => {
+    if (envioEnCurso.current) return;
     if (!tipo) {
       Alert.alert(
         "Selecciona un tipo",
@@ -47,16 +58,17 @@ export default function ReportarIncidenteConductor() {
       return;
     }
 
+    envioEnCurso.current = true;
     setEnviando(true);
     try {
-      const { error } = await (supabase.rpc as any)("reportar_incidente", {
+      const { error } = await incidentes.rpc("reportar_incidente", {
         p_tipo: tipo,
         p_descripcion: descripcion.trim(),
       });
 
       if (error) {
         // Fallback si la migración aún no se sincronizó
-        const { error: errDirect } = await (supabase.from as any)("auditoria_logs").insert({
+        const { error: errDirect } = await incidentes.from("auditoria_logs").insert({
           accion: "INCIDENTE_REPORTADO",
           entidad: "soporte_incidentes",
           detalles: {
@@ -65,7 +77,7 @@ export default function ReportarIncidenteConductor() {
             reportado_en: new Date().toISOString(),
           },
         });
-        if (errDirect) throw error;
+        if (errDirect) throw errDirect;
       }
 
       Alert.alert(
@@ -75,12 +87,14 @@ export default function ReportarIncidenteConductor() {
 
       setTipo(null);
       setDescripcion("");
-    } catch (err: any) {
+    } catch (err) {
+      // El formulario no se borra: se puede volver a enviar
       Alert.alert(
         "No se pudo enviar",
-        err?.message || "Ocurrió un error al enviar el reporte. Por favor inténtalo de nuevo."
+        mapearErrorDatabase(err, "No se registró tu reporte. Inténtalo de nuevo.")
       );
     } finally {
+      envioEnCurso.current = false;
       setEnviando(false);
     }
   };

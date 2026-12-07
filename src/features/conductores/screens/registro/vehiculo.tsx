@@ -5,6 +5,7 @@ import { BotonPrincipal, BotonVolverPaso, IndicadorPasos } from "@/shared/compon
 import { CampoTexto } from "@/shared/components/ui/CampoTexto";
 import { EncabezadoPagina } from "@/shared/components/ui/EncabezadoPagina";
 import { paletaColores } from "@/shared/theme/paletaColores";
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -26,7 +27,7 @@ export default function VehiculoConductor() {
   // 4. zustand_uso - sacamos los datos para enviar (paso 5)
   const {
     placa, marca, modelo, anio, color, capacidad, confirmacionVeracidad, terminosCondiciones,
-    nombre, apellidos, dni, correo, contrasena, telefono, foto,
+    nombre, apellidos, dni, fechaNacimiento, correo, contrasena, telefono, foto,
     dniFrente, dniReverso, selfie, licenciaConducir, soat, antecedentesPenales,
     actualizarFormulario, limpiarFormulario,
   } = useRegistroConductor();
@@ -90,6 +91,10 @@ export default function VehiculoConductor() {
         apellidos,
         telefono,
         dni,
+        // Fecha local en AAAA-MM-DD (toISOString podría cambiarla de día)
+        fechaNacimiento: fechaNacimiento
+          ? `${fechaNacimiento.getFullYear()}-${String(fechaNacimiento.getMonth() + 1).padStart(2, "0")}-${String(fechaNacimiento.getDate()).padStart(2, "0")}`
+          : undefined,
         foto,
         dniFrente,
         dniReverso,
@@ -119,9 +124,15 @@ export default function VehiculoConductor() {
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
       if (err.message === "CONFIRMAR_CORREO") {
-        Alert.alert("Confirma tu correo", "Tu cuenta fue creada, pero debes confirmar tu correo antes de continuar.");
+        Alert.alert(
+          "Confirma tu correo",
+          "Tu cuenta fue creada. Abre el enlace que te enviamos y vuelve aquí a tocar «Enviar solicitud». No cierres la app, para no elegir otra vez tus documentos."
+        );
       } else {
-        Alert.alert("Error de registro", err.message || "No se pudo completar el registro.");
+        // Traduce red y base de datos; los mensajes propios en español se conservan
+        Alert.alert("Error de registro", mapearErrorDatabase(error, error instanceof Error
+          ? error.message
+          : "No se pudo completar el registro. Revisa tu conexión e inténtalo de nuevo."));
       }
     } finally {
       envioEnCurso.current = false;
