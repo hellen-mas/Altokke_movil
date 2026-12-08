@@ -1,7 +1,7 @@
 import { Linking } from "react-native";
 import { useSeguimientoViaje } from "../context/ViajeContext";
 import * as Location from "expo-location";
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ORIGEN_EJEMPLO } from "../constants/pasajero";
 import { useViajeStore } from "../store/viajeStore";

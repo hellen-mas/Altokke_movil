@@ -1,4 +1,4 @@
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/shared/api/supabase";
 import { useSeguimientoViaje } from "../context/ViajeContext";
