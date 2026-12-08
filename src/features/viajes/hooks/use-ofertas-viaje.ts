@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert } from "react-native";
-import { useIsFocused } from "@react-navigation/native";
-import { useNavigation } from "expo-router";
+import { useIsFocused, useNavigation } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSeguimientoViaje } from "../context/ViajeContext";
 import { contraofertaService, type ContraofertaViaje, type ResultadoSeleccionOferta } from "../services/contraofertaService";

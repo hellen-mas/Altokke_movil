@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused } from "expo-router";
 import { useUserId } from "@/features/autenticacion/hooks/useAuth";
 import { useAuthStore } from "@/features/autenticacion/store/authStore";
 import { useHaptics } from "@/shared/hooks/useHaptics";
