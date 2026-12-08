@@ -40,7 +40,9 @@ docs/            # Manuales y guía de distribución
 
 ## Configurar el entorno de desarrollo
 
-Se requiere **Git**, **Node.js 24 con npm** (versión de Node usada en CI), un dispositivo o emulador compatible y acceso a un entorno Supabase con las migraciones, políticas, buckets y funciones del proyecto. Para una compilación nativa local se requiere el SDK de Android o Xcode para iOS.
+`develop` es la rama de trabajo e integración. `main` es la rama principal y la referencia para la presentación final. Para reproducir la entrega, consulta `main` una vez integrados los cambios y verifica el commit asociado al artefacto en EAS Build.
+
+Se requiere **Git**, **Node.js 24 con npm** (versión de Node usada en CI), un dispositivo o emulador compatible y acceso a un entorno Supabase con las migraciones, políticas, buckets y funciones del proyecto. Para una compilación nativa local se requiere el SDK de Android o Xcode para iOS. El siguiente comando clona `develop` para trabajar en el proyecto. Para consultar el código de la entrega final, usa `--branch main`.
 
 ```bash
 git clone --branch develop https://github.com/hellen-mas/Altokke_movil.git
