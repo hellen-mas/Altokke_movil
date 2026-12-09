@@ -119,7 +119,7 @@ export const storageService = {
         const existente = await almacenamiento.exists(rutaFinal);
         if (existente.data === true) return rutaFinal;
       }
-      throw new Error(mapearErrorDatabase(error, "No se pudo subir el archivo. Vuelve a intentarlo."));
+      throw new Error(mapearErrorDatabase(error, "No se pudo subir el archivo. Vuelve a intentarlo."), { cause: error });
     }
 
     return rutaFinal;
@@ -148,7 +148,8 @@ export const storageService = {
 
     if (errorConsulta) {
       throw new Error(
-        mapearErrorDatabase(errorConsulta, "No se pudieron consultar los documentos.")
+        mapearErrorDatabase(errorConsulta, "No se pudieron consultar los documentos."),
+        { cause: errorConsulta }
       );
     }
 
@@ -156,6 +157,7 @@ export const storageService = {
     const registros: RegistroDocumentoSubido[] = [];
 
     for (const { tipo, adjunto } of documentosValidos) {
+      const nombreDocumento = tipo.replaceAll("_", " ");
       // Evitar volver a registrar documentos existentes.
       const documentoExistente = existentes?.find((documento) => documento.tipo === tipo);
 
@@ -189,6 +191,8 @@ export const storageService = {
         esPdf,
         anchoMaximo: 1200,
         calidad: 0.75,
+      }).catch((error: unknown) => {
+        throw new Error(`No se pudo subir el documento ${nombreDocumento}. ${mapearErrorDatabase(error, "Revisa el archivo o la conexión y vuelve a intentarlo.")}`, { cause: error });
       });
 
       const registro: RegistroDocumentoSubido = {
@@ -208,7 +212,8 @@ export const storageService = {
 
       if (errorRegistro) {
         throw new Error(
-        mapearErrorDatabase(errorRegistro, `No se pudo registrar el documento ${tipo}.`)
+          `No se pudo registrar el documento ${nombreDocumento}. ${mapearErrorDatabase(errorRegistro, "Vuelve a intentarlo.")}`,
+          { cause: errorRegistro }
         );
       }
 

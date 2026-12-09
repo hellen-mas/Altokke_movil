@@ -6,6 +6,7 @@ import { CampoTexto } from "@/shared/components/ui/CampoTexto";
 import { EncabezadoPagina } from "@/shared/components/ui/EncabezadoPagina";
 import { paletaColores } from "@/shared/theme/paletaColores";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { describirErrorBackend, mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -116,12 +117,23 @@ export default function VehiculoConductor() {
         [{ text: "Entendido", onPress: () => router.replace("/registro-conductor/solicitud-enviada") }],
         { cancelable: false }
       );
-    } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
-      if (err.message === "CONFIRMAR_CORREO") {
+    } catch (error: unknown) {
+      if (error instanceof Error && error.message === "CONFIRMAR_CORREO") {
         Alert.alert("Confirma tu correo", "Tu cuenta fue creada, pero debes confirmar tu correo antes de continuar.");
       } else {
-        Alert.alert("Error de registro", err.message || "No se pudo completar el registro.");
+        if (__DEV__) {
+          const diagnostico = [];
+          let causa: unknown = error;
+          while (causa !== undefined && diagnostico.length < 5) {
+            diagnostico.push(describirErrorBackend(causa));
+            causa = causa instanceof Error ? causa.cause : undefined;
+          }
+          console.warn("[registro-conductor] Falló el envío", diagnostico);
+        }
+        Alert.alert(
+          "Error de registro",
+          mapearErrorDatabase(error, "No se pudo completar el registro. Revisa tu conexión y vuelve a intentarlo.")
+        );
       }
     } finally {
       envioEnCurso.current = false;

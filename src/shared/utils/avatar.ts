@@ -6,6 +6,7 @@ export interface ResultadoAvatar {
   ok: boolean;
   url?: string;
   error?: string;
+  causa?: unknown;
 }
 
 function base64Valido(valor?: string): boolean {
@@ -103,6 +104,6 @@ export async function subirFotoAvatar(
     });
     return { ok: true, url: data.url };
   } catch (err: unknown) {
-    return { ok: false, error: err instanceof Error ? err.message : "Error al subir foto de perfil." };
+    return { ok: false, error: err instanceof Error ? err.message : "Error al subir foto de perfil.", causa: err };
   }
 }

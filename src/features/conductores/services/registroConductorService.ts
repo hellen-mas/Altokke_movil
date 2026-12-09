@@ -1,5 +1,7 @@
+import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/shared/api/supabase";
 import { subirFotoAvatar } from "@/shared/utils/avatar";
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import * as FileSystem from "expo-file-system/legacy";
 import {
   TipoDocumento,
@@ -29,6 +31,16 @@ interface AdjuntosRegistroConductor {
   antecedentesPenales?: DocumentoAdjunto | null;
 }
 
+async function ejecutarEtapa<T>(etapa: string, operacion: () => Promise<T>): Promise<T> {
+  try {
+    return await operacion();
+  } catch (error: unknown) {
+    if (error instanceof Error && error.message === "CONFIRMAR_CORREO") throw error;
+    const mensaje = mapearErrorDatabase(error, "Revisa tu conexión y vuelve a intentarlo.");
+    throw new Error(`${etapa}. ${mensaje}`, { cause: error });
+  }
+}
+
 export interface DatosRegistroConductor extends AdjuntosRegistroConductor {
   correo: string;
   contrasena: string;
@@ -47,31 +59,13 @@ export const registroConductorService = {
   ): Promise<string> {
     const emailNorm = correo.trim().toLowerCase();
 
-    const validarUsuarioConductor = (usuario: {
-      id: string;
-      email?: string;
-      user_metadata?: Record<string, unknown>;
-    }): string => {
-      if (
-        usuario.email?.toLowerCase() !== emailNorm ||
-        usuario.user_metadata?.rol !== "conductor"
-      ) {
-        throw new Error("Esta cuenta no corresponde a un conductor. Verifica tus datos.");
-      }
-      return usuario.id;
-    };
-
-    const { data: sesionData, error: errorSesion } = await supabase.auth.getSession();
-    if (errorSesion) throw errorSesion;
-    const usuarioActual = sesionData.session?.user;
-
-    if (usuarioActual) {
-      if (usuarioActual.email?.toLowerCase() !== emailNorm) {
+    const prepararPerfil = async (usuario: User): Promise<string> => {
+      if (usuario.email?.toLowerCase() !== emailNorm) {
         throw new Error("Usa el correo de la cuenta con la que iniciaste sesión.");
       }
 
       const { data: perfil, error: errorPerfil } = await supabase.from("usuarios")
-        .select("rol, dni, estado_cuenta").eq("id", usuarioActual.id).single();
+        .select("rol, dni, estado_cuenta").eq("id", usuario.id).single();
       if (errorPerfil) throw errorPerfil;
       if (perfil.estado_cuenta !== "activo") throw new Error("La cuenta no está disponible.");
 
@@ -80,6 +74,13 @@ export const registroConductorService = {
           throw new Error("Esta cuenta ya está registrada con otro perfil.");
         }
       } else {
+        const { provider, providers } = usuario.app_metadata;
+        const esOAuth = provider === "google" || provider === "apple"
+          || (Array.isArray(providers) && (providers.includes("google") || providers.includes("apple")));
+        if (perfil.rol !== "conductor" && (perfil.rol !== "pasajero" || !esOAuth)) {
+          throw new Error("Esta cuenta no puede registrarse como conductor. Verifica el perfil asociado a tu correo.");
+        }
+
         const { error } = await supabase.rpc("completar_perfil_oauth", {
           p_rol: "conductor",
           p_nombre: datosPersonales.nombre,
@@ -90,17 +91,33 @@ export const registroConductorService = {
         if (error) throw error;
       }
 
-      return usuarioActual.id;
+      return usuario.id;
+    };
+
+    const { data: sesionData, error: errorSesion } = await supabase.auth.getSession();
+    if (errorSesion) throw errorSesion;
+    if (sesionData.session?.user) return prepararPerfil(sesionData.session.user);
+
+    // En un reintento tras cerrar sesión, recuperar la cuenta antes de intentar crearla.
+    const credenciales = { email: emailNorm, password: contrasena };
+    const sesionExistente = await supabase.auth.signInWithPassword(credenciales);
+    if (!sesionExistente.error && sesionExistente.data.session?.user) {
+      return prepararPerfil(sesionExistente.data.session.user);
+    }
+    if (sesionExistente.error?.code === "email_not_confirmed") {
+      throw new Error("CONFIRMAR_CORREO", { cause: sesionExistente.error });
+    }
+    if (sesionExistente.error && sesionExistente.error.code !== "invalid_credentials") {
+      throw sesionExistente.error;
     }
 
     const { data, error } = await supabase.auth.signUp({
-      email: emailNorm,
-      password: contrasena,
+      ...credenciales,
       options: { data: { ...datosPersonales, rol: "conductor" } },
     });
 
     if (!error && data.session?.user) {
-      return validarUsuarioConductor(data.session.user);
+      return prepararPerfil(data.session.user);
     }
 
     const { data: acceso, error: errorAcceso } = await supabase.auth.signInWithPassword({
@@ -109,21 +126,22 @@ export const registroConductorService = {
     });
 
     if (!errorAcceso && acceso.user && acceso.session) {
-      return validarUsuarioConductor(acceso.user);
+      return prepararPerfil(acceso.user);
     }
 
-    if (errorAcceso?.message?.toLowerCase().includes("email not confirmed")) {
-      throw new Error("CONFIRMAR_CORREO");
+    if (errorAcceso?.code === "email_not_confirmed" || errorAcceso?.message?.toLowerCase().includes("email not confirmed")) {
+      throw new Error("CONFIRMAR_CORREO", { cause: errorAcceso });
     }
 
     if (error?.message?.toLowerCase().includes("already registered")) {
       throw new Error(
-        "La cuenta ya existe. Ingresa la contraseña correcta para recuperar tu registro."
+        "La cuenta ya existe. Ingresa la contraseña correcta para recuperar tu registro.",
+        { cause: error }
       );
     }
 
     if (error) throw error;
-    throw new Error("No se pudo iniciar la sesión. Verifica tu correo y contraseña.");
+    throw new Error("No se pudo iniciar la sesión. Verifica tu correo y contraseña.", { cause: errorAcceso });
   },
 
   async subirArchivosConductor(
@@ -137,7 +155,7 @@ export const registroConductorService = {
 
       const resultado = await subirFotoAvatar(archivos.foto, usuarioId, base64);
       if (!resultado.ok || !resultado.url) {
-        throw new Error(resultado.error || "No se pudo validar y guardar la foto del conductor.");
+        throw new Error(resultado.error || "No se pudo validar y guardar la foto del conductor.", { cause: resultado.causa });
       }
     }
 
@@ -174,7 +192,7 @@ export const registroConductorService = {
       .maybeSingle();
 
     if (errorConsulta) {
-      throw new Error(`No se pudo verificar el vehículo: ${errorConsulta.message}`);
+      throw errorConsulta;
     }
 
     if (existente) {
@@ -187,7 +205,7 @@ export const registroConductorService = {
       }).eq("id", existente.id).eq("conductor_id", usuarioId);
 
       if (errorActualizacion) {
-        throw new Error(`No se pudo actualizar la información del vehículo: ${errorActualizacion.message}`);
+        throw errorActualizacion;
       }
       return;
     }
@@ -204,7 +222,7 @@ export const registroConductorService = {
     });
 
     if (error) {
-      throw new Error(`No se pudo registrar el vehículo ${error.message}`);
+      throw error;
     }
   },
 
@@ -213,15 +231,15 @@ export const registroConductorService = {
       datos.soat, datos.antecedentesPenales].every(Boolean)) {
       throw new Error("Completa todos los documentos requeridos antes de enviar la solicitud.");
     }
-    const usuarioId = await this.asegurarSesionConductor(datos.correo, datos.contrasena, {
+    const usuarioId = await ejecutarEtapa("No se pudo preparar la cuenta del conductor", () => this.asegurarSesionConductor(datos.correo, datos.contrasena, {
       nombre: datos.nombre.trim(),
       apellidos: datos.apellidos.trim(),
       telefono: datos.telefono.trim(),
       dni: datos.dni.trim(),
-    });
+    }));
 
-    await this.registrarVehiculo(usuarioId, datos.vehiculo);
-    await this.subirArchivosConductor(usuarioId, datos);
+    await ejecutarEtapa("No se pudo guardar el vehículo", () => this.registrarVehiculo(usuarioId, datos.vehiculo));
+    await ejecutarEtapa("No se pudo completar el expediente", () => this.subirArchivosConductor(usuarioId, datos));
     return usuarioId;
   },
 };

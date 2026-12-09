@@ -5,6 +5,19 @@ export interface PostgrestErrorLike {
   hint?: string | null;
 }
 
+export function describirErrorBackend(error: unknown): PostgrestErrorLike {
+  if (typeof error === "string") return { message: error };
+  if (typeof error !== "object" || error === null) return {};
+
+  const { message, code, details, hint } = error as PostgrestErrorLike;
+  return {
+    message: typeof message === "string" ? message : undefined,
+    code: typeof code === "string" ? code : undefined,
+    details: typeof details === "string" ? details : undefined,
+    hint: typeof hint === "string" ? hint : undefined,
+  };
+}
+
 /**
  * Diccionario de mapeo de errores conocidos de PostgreSQL / PostgREST a español claro.
  */
@@ -43,7 +56,7 @@ export function mapearErrorDatabase(
   }
 
   if (typeof error === "object") {
-    const errObj = error as PostgrestErrorLike;
+    const errObj = describirErrorBackend(error);
 
     // 1. Coincidencia por código SQLSTATE o PostgREST
     if (errObj.code && MENSAJES_SQLSTATE[errObj.code]) {
