@@ -9,19 +9,22 @@ import { useViajeConductor } from "@/features/conductores/hooks/use-viaje-conduc
 import { conductorService } from "@/features/conductores/services/conductorService";
 import type { ViajeConductor } from "@/features/conductores/utils/recuperacionViaje";
 import { useTemaConductor } from "@/features/conductores/theme/temaConductor";
+import { usePasajeroViajeConductor } from "@/features/viajes/hooks/use-pasajero-viaje-conductor";
 import { ModalCancelarViaje } from "@/features/viajes/components/ModalCancelarViaje";
 import { ModalChatInApp } from "@/features/viajes/components/ModalChatInApp";
 import { viajeService } from "@/features/viajes/services/viajeService";
+import { puntoValido } from "@/features/viajes/utils/navegacionConductor";
+import { puedeCancelarViaje } from "@/features/viajes/utils/operacionesViajePasajero";
 import { crearCerrojo, mensajeParaConductor } from "@/features/viajes/utils/solicitudesConductor";
 import { formatearSoles } from "@/shared/utils/formato";
 import { crearEstilos } from "./viaje-activo.styles";
+import { BarraCarreraConductor } from "./BarraCarreraConductor";
 import { CabeceraYMapaViajeConductor } from "./CabeceraYMapaViajeConductor";
 import {
   ACCION_POR_ESTADO,
   AccionesViajeConductor,
   AvisoViajeDesactualizado,
   DetallesViajeConductor,
-  ESTADOS_CANCELABLES,
   TITULO_POR_ESTADO,
   VistaCargaViajeConductor,
   VistaErrorViajeConductor,
@@ -46,7 +49,8 @@ export default function ViajeActivoConductor() {
   const viaje = panel === "cobro" && cobroPendiente ? cobroPendiente : activo ?? cobroPendiente;
   const activoId = activo?.id ?? null;
   const viajeSeguido = useRef<string | null>(null);
-  const [pasajeroCargado, setPasajeroCargado] = useState<{ viajeId: string; nombre: string | null; foto: string | null } | null>(null);
+  const { nombrePasajero, fotoPasajero, falloPasajero, reintentarPasajero } =
+    usePasajeroViajeConductor(viaje?.id ?? null);
   const [avanzando, setAvanzando] = useState(false);
   const [confirmandoCobro, setConfirmandoCobro] = useState(false);
   // Un solo cerrojo: avance y cobro no se ejecutan dos veces ni a la vez
@@ -65,21 +69,6 @@ export default function ViajeActivoConductor() {
       void recargar();
     }, [recargar])
   );
-
-  // 2. Nombre del pasajero (RPC obtener_pasajero_viaje de Juan; si falla, se muestra "Pasajero")
-  //    Se guarda junto con el id del viaje: así nunca se muestra el nombre de un viaje anterior.
-  const viajeId = viaje?.id ?? null;
-  useEffect(() => {
-    if (!viajeId) return;
-    let activo = true;
-    void conductorService.obtenerPasajeroViaje(viajeId).then((pasajero) => {
-      if (activo) setPasajeroCargado({ viajeId, nombre: pasajero?.nombreCompleto || null, foto: pasajero?.fotoUrl ?? null });
-    });
-    return () => {
-      activo = false;
-    };
-  }, [viajeId]);
-  const nombrePasajero = pasajeroCargado?.viajeId === viajeId ? pasajeroCargado.nombre : null;
 
   // 2.3 Suscripción Supabase Realtime a cambios en el viaje activo (cancelación por pasajero, etc.)
   //     Al volver a primer plano la consulta se repite sola (focusManager en app/_layout).
@@ -157,6 +146,7 @@ export default function ViajeActivoConductor() {
       } else {
         const resultado = await conductorService.cambiarEstadoViaje(viaje.id, accion.siguiente);
         await cambiarEtapa(viaje.id, resultado.estado_nuevo as ViajeConductor["estado"]);
+        void recargar(); // trae la hora que puso el servidor (la usa el tiempo de espera)
       }
     } catch (error) {
       console.error("Error al avanzar la etapa del viaje:", error);
@@ -187,7 +177,7 @@ export default function ViajeActivoConductor() {
   };
 
   // 4. Cancelación con motivo
-  const puedeCancelar = Boolean(viaje) && ESTADOS_CANCELABLES.includes(viaje?.estado ?? "");
+  const puedeCancelar = puedeCancelarViaje(viaje?.estado);
 
   const confirmarCancelacionConductor = async (motivo: string) => {
     if (!viaje || cancelando) return;
@@ -234,8 +224,6 @@ export default function ViajeActivoConductor() {
   // ESTADO: viaje en curso
   const accion = ACCION_POR_ESTADO[viaje.estado ?? ""];
   const encabezado = TITULO_POR_ESTADO[viaje.estado ?? ""] ?? TITULO_POR_ESTADO.aceptado;
-  const origen = { latitude: viaje.origen_lat, longitude: viaje.origen_lng };
-  const destino = { latitude: viaje.destino_lat, longitude: viaje.destino_lng };
   const distancia = viaje.distancia_km != null ? `${Number(viaje.distancia_km).toFixed(1)} km` : "—";
   const metodoPago = viaje.metodo_pago === "yape" ? "Yape" : viaje.metodo_pago === "plin" ? "Plin" : "Efectivo";
 
@@ -295,6 +283,17 @@ export default function ViajeActivoConductor() {
     <View style={styles.pantalla}>
       <CabeceraConductor titulo="Viaje activo" mostrarAtras compacta />
 
+      {viaje.estado !== "finalizado" && (
+        <BarraCarreraConductor
+          styles={styles}
+          estadoViaje={viaje.estado ?? ""}
+          viajeId={viaje.id}
+          recogida={puntoValido(viaje.origen_lat, viaje.origen_lng)}
+          destino={puntoValido(viaje.destino_lat, viaje.destino_lng)}
+          esperandoDesde={viaje.actualizado_en}
+        />
+      )}
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
@@ -311,9 +310,17 @@ export default function ViajeActivoConductor() {
           encabezado={encabezado}
           estadoViaje={viaje.estado ?? ""}
           viajeId={viaje.id}
-          origen={origen}
-          destino={destino}
+          origen={puntoValido(viaje.origen_lat, viaje.origen_lng)}
+          destino={puntoValido(viaje.destino_lat, viaje.destino_lng)}
         />
+
+        {falloPasajero && (
+          <AvisoViajeDesactualizado
+            styles={styles}
+            texto="No pudimos cargar los datos del pasajero. Toca para reintentar."
+            onReintentar={reintentarPasajero}
+          />
+        )}
 
         <DetallesViajeConductor
           styles={styles}
@@ -356,6 +363,9 @@ export default function ViajeActivoConductor() {
           metodoPago={metodoPago}
           onConfirmarCobro={confirmarCobro}
           onAbrirCancelar={() => setModalCancelarVisible(true)}
+          onReportarIncidente={() => router.push({
+            pathname: "/conductor/cuenta/reportar-incidente", params: { origen: "viaje", viajeId: viaje.id },
+          }, { withAnchor: true })}
         />
       </ScrollView>
 
@@ -375,7 +385,7 @@ export default function ViajeActivoConductor() {
         viajeId={viaje.id}
         usuarioActualId={userId}
         rolUsuario="conductor"
-        fotoParticipante={pasajeroCargado?.viajeId === viaje.id ? pasajeroCargado.foto : null}
+        fotoParticipante={fotoPasajero}
       />
     </View>
   );

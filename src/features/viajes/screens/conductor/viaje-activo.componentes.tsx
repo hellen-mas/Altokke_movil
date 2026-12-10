@@ -29,8 +29,6 @@ export const TITULO_POR_ESTADO: Record<string, { titulo: string; descripcion: st
   finalizado: { titulo: "Viaje finalizado", descripcion: "Cobra al pasajero y cierra el viaje" },
 };
 
-export const ESTADOS_CANCELABLES = ["aceptado", "en_camino_origen", "esperando_pasajero"];
-
 interface DetallesViajeConductorProps {
   styles: EstilosViaje;
   colores: ColoresConductor;
@@ -297,6 +295,7 @@ export function AccionesViajeConductor({
   onAvanzarEtapa,
   onConfirmarCobro,
   onAbrirCancelar,
+  onReportarIncidente,
 }: {
   styles: EstilosViaje;
   colores: ColoresConductor;
@@ -316,6 +315,7 @@ export function AccionesViajeConductor({
   onAvanzarEtapa: () => void;
   onConfirmarCobro: () => void;
   onAbrirCancelar: () => void;
+  onReportarIncidente: () => void;
 }) {
   return (
     <View style={styles.acciones}>
@@ -349,6 +349,17 @@ export function AccionesViajeConductor({
           bloqueado={bloqueado}
           onConfirmarCobro={onConfirmarCobro}
         />
+      )}
+
+      {estadoViaje === "en_viaje" && (
+        <Pressable
+          style={styles.botonCancelar}
+          accessibilityRole="button"
+          onPress={onReportarIncidente}
+        >
+          <Ionicons name="alert-circle-outline" size={19} color={colores.error} />
+          <Text style={styles.botonCancelarTexto}>Reportar un incidente</Text>
+        </Pressable>
       )}
 
       {puedeCancelar && (

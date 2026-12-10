@@ -11,7 +11,8 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { recargaOpenpayService } from "../services/recargaOpenpayService";
+import { recargaOpenpayService, type RespuestaRecargaOpenpay } from "../services/recargaOpenpayService";
+import { textoResultadoRecarga } from "../utils/estadoRecarga";
 
 interface Props {
   visible: boolean;
@@ -32,6 +33,47 @@ export default function RecargaOpenpay({
   const [cvv, setCvv] = useState("");
   const [procesando, setProcesando] = useState(false);
   const bloqueo = useRef(false);
+  // Orden anterior sin confirmar: mientras exista no se permite otro monto
+  const [previa, setPrevia] = useState<RespuestaRecargaOpenpay | null>(null);
+
+  // El saldo nuevo solo se da por visto si la consulta salió bien
+  const refrescarSaldo = async () => {
+    try {
+      await onRecargaProcesada();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const avisarResultado = async (respuesta: RespuestaRecargaOpenpay, montoIntentado: number) => {
+    const saldoActualizado = await refrescarSaldo();
+    const { titulo, mensaje } = textoResultadoRecarga(
+      {
+        estado: respuesta.estado,
+        mensaje: respuesta.mensaje,
+        monto: respuesta.monto ?? montoIntentado,
+        anterior: Boolean(respuesta.anterior),
+      },
+      saldoActualizado
+    );
+    Alert.alert(titulo, mensaje);
+  };
+
+  /** Revisa la orden anterior sin cobrar. avisarSiSigue = el conductor tocó "Consultar estado". */
+  const revisarPendiente = async (avisarSiSigue = false) => {
+    try {
+      const orden = await recargaOpenpayService.consultarPendiente();
+      const sigue = orden?.estado === "pendiente" ? orden : null;
+      setPrevia(sigue);
+      if (sigue?.monto) setMonto(sigue.monto.toFixed(2));
+      if (orden && (!sigue || avisarSiSigue)) await avisarResultado(orden, orden.monto ?? 0);
+    } catch (error: unknown) {
+      if (avisarSiSigue) {
+        Alert.alert("No se pudo consultar", error instanceof Error ? error.message : "Inténtalo de nuevo.");
+      }
+    }
+  };
 
   const cerrar = () => {
     if (bloqueo.current) return;
@@ -96,24 +138,9 @@ export default function RecargaOpenpay({
       );
 
       limpiarTarjeta();
-
+      setPrevia(null);
       onCerrar();
-      void Promise.resolve().then(onRecargaProcesada).catch(() => {});
-
-      if (respuesta.estado === "completado") {
-        Alert.alert(
-          "Recarga confirmada",
-          "El pago fue aprobado. Consulta tu saldo actualizado."
-        );
-      } else if (respuesta.estado === "fallido") {
-        Alert.alert("Recarga rechazada", respuesta.mensaje || "Openpay rechazó el pago.");
-      } else {
-        Alert.alert(
-          "Resultado pendiente",
-          respuesta.mensaje ||
-            "No se confirmó la acreditación. Revisa el historial antes de iniciar otra recarga."
-        );
-      }
+      await avisarResultado(respuesta, valor);
     } catch (error: unknown) {
       limpiarTarjeta();
 
@@ -122,10 +149,12 @@ export default function RecargaOpenpay({
           ? error.message
           : "No se pudo procesar la recarga.";
 
+      // Los datos de la tarjeta no se guardan: para reintentar hay que escribirlos otra vez
       Alert.alert(
         "No se completó la operación",
-        mensaje
+        `${mensaje} Si vuelves a intentarlo, ingresa otra vez los datos de la tarjeta.`
       );
+      void revisarPendiente();
     } finally {
       bloqueo.current = false;
       setProcesando(false);
@@ -137,6 +166,7 @@ export default function RecargaOpenpay({
       visible={visible}
       animationType="slide"
       onRequestClose={cerrar}
+      onShow={() => void revisarPendiente()}
     >
       <ScrollView
         style={styles.contenedor}
@@ -150,6 +180,19 @@ export default function RecargaOpenpay({
           de prueba proporcionadas por Openpay.
         </Text>
 
+        {previa && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void revisarPendiente(true)}
+            disabled={procesando}
+          >
+            <Text style={styles.aviso}>
+              Tienes una recarga anterior de S/ {previa.monto?.toFixed(2)} sin confirmar. No puedes iniciar otra
+              por un monto distinto. Toca aquí para consultar su estado.
+            </Text>
+          </Pressable>
+        )}
+
         <Text style={styles.etiqueta}>Monto en soles</Text>
         <TextInput
           style={styles.input}
@@ -157,7 +200,7 @@ export default function RecargaOpenpay({
           onChangeText={setMonto}
           keyboardType="decimal-pad"
           placeholder="5.00"
-          editable={!procesando}
+          editable={!procesando && !previa}
         />
 
         <Text style={styles.etiqueta}>Nombre del titular</Text>

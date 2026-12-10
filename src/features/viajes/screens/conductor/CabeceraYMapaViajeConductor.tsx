@@ -1,7 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Text, View } from "react-native";
 import { BarraProgresoViaje } from "@/features/viajes/components/BarraProgresoViaje";
-import { BotonSosEmergencia } from "@/features/viajes/components/BotonSosEmergencia";
 import { useUbicacionConductor } from "@/features/conductores/store/ubicacionConductorStore";
 import { AvisoMapaViaje } from "@/features/viajes/components/AvisoMapaViaje";
 import { usePuntoConLimite } from "@/features/viajes/hooks/use-punto-con-limite";
@@ -34,8 +33,8 @@ export function CabeceraYMapaViajeConductor({
   encabezado: { titulo: string; descripcion: string };
   estadoViaje: string;
   viajeId: string;
-  origen: { latitude: number; longitude: number };
-  destino: { latitude: number; longitude: number };
+  origen: { latitude: number; longitude: number } | null;
+  destino: { latitude: number; longitude: number } | null;
 }) {
   const posicion = useUbicacionConductor((estado) => estado.posicion);
   const enCurso = estadoViaje !== "finalizado";
@@ -63,8 +62,8 @@ export function CabeceraYMapaViajeConductor({
       <View style={styles.mapaContainer}>
         <MapaBase
           centro={CENTRO_BAGUA}
-          origen={origen}
-          destino={destino}
+          origen={origen ?? undefined}
+          destino={destino ?? undefined}
           conductores={enCurso && posicion ? [posicion] : []}
           ruta={seguimiento.ruta}
           style={styles.mapa}
@@ -74,11 +73,6 @@ export function CabeceraYMapaViajeConductor({
           calculando={seguimiento.cargando}
           avisoUbicacion={enCurso && !posicion ? "Esperando la ubicación del conductor…" : undefined}
         />
-        <View style={styles.sosSuperpuesto}>
-          <BotonSosEmergencia
-            viajeId={viajeId}
-          />
-        </View>
       </View>
     </>
   );

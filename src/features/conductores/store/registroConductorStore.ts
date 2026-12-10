@@ -1,4 +1,7 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { borradorSeguro, hayBorrador } from "@/features/conductores/utils/borradorRegistro";
 import { ArchivoDocumento } from "@/features/conductores/types/conductor";
 
 interface DatosFormularioConductor {
@@ -11,8 +14,6 @@ interface DatosFormularioConductor {
   confirmarContrasena: string;
   telefono: string;
   codigo: string;
-  correoRespaldo: string;
-  direccion: string;
   foto: string | null;
   dniFrente: string | null;
   dniReverso: string | null;
@@ -40,8 +41,6 @@ const estadoInicial: DatosFormularioConductor = {
   confirmarContrasena: "",
   telefono: "",
   codigo: "",
-  correoRespaldo: "",
-  direccion: "",
   foto: null,
   dniFrente: null,
   dniReverso: null,
@@ -62,13 +61,31 @@ const estadoInicial: DatosFormularioConductor = {
 // 1. zustand_base - estado global con los 25 campos
 interface ConductorStore extends DatosFormularioConductor {
   actualizarFormulario: (datos: Partial<DatosFormularioConductor>) => void;
+  /** true cuando se recuperaron datos de una vez anterior */
+  borradorRecuperado: boolean;
   // 5. zustand_limpieza - resetea el formulario al terminar
   limpiarFormulario: () => void;
 }
 
 // 1. zustand_base - hook compartido entre las 5 pantallas
-export const useRegistroConductor = create<ConductorStore>((set) => ({
-  ...estadoInicial,
-  actualizarFormulario: (datos) => set(datos),
-  limpiarFormulario: () => set(estadoInicial),
-}));
+export const useRegistroConductor = create<ConductorStore>()(
+  persist(
+    (set) => ({
+      ...estadoInicial,
+      borradorRecuperado: false,
+      actualizarFormulario: (datos) => set(datos),
+      // Al terminar o cerrar sesión también se vacía lo guardado en el celular
+      limpiarFormulario: () => set({ ...estadoInicial, borradorRecuperado: false }),
+    }),
+    {
+      name: "altokke.registro-conductor.borrador",
+      storage: createJSONStorage(() => AsyncStorage),
+      partialize: (estado) => borradorSeguro(estado),
+      merge: (guardado, actual) => ({
+        ...actual,
+        ...(guardado as Partial<DatosFormularioConductor>),
+        borradorRecuperado: hayBorrador(guardado),
+      }),
+    }
+  )
+);

@@ -4,17 +4,17 @@ import { useRegistroConductor } from "@/features/conductores/store/registroCondu
 import { BotonPrincipal, BotonVolverPaso, IndicadorPasos } from "@/shared/components/ui";
 import { CampoTexto } from "@/shared/components/ui/CampoTexto";
 import { EncabezadoPagina } from "@/shared/components/ui/EncabezadoPagina";
-import { paletaColores } from "@/shared/theme/paletaColores";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { describirErrorBackend, mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useRef, useState } from "react";
+import { styles } from "./vehiculo.styles";
 
 import {
   Alert, Keyboard, KeyboardAvoidingView, Platform,
-  Pressable, ScrollView, StyleSheet, Text, View,
+  Pressable, ScrollView, Text, View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -27,7 +27,7 @@ export default function VehiculoConductor() {
   // 4. zustand_uso - sacamos los datos para enviar (paso 5)
   const {
     placa, marca, modelo, anio, color, capacidad, confirmacionVeracidad, terminosCondiciones,
-    nombre, apellidos, dni, correo, contrasena, telefono, foto,
+    nombre, apellidos, dni, fechaNacimiento, correo, contrasena, telefono, foto,
     dniFrente, dniReverso, selfie, licenciaConducir, soat, antecedentesPenales,
     actualizarFormulario, limpiarFormulario,
   } = useRegistroConductor();
@@ -91,6 +91,10 @@ export default function VehiculoConductor() {
         apellidos,
         telefono,
         dni,
+        // Fecha local en AAAA-MM-DD (toISOString podría cambiarla de día)
+        fechaNacimiento: fechaNacimiento
+          ? `${fechaNacimiento.getFullYear()}-${String(fechaNacimiento.getMonth() + 1).padStart(2, "0")}-${String(fechaNacimiento.getDate()).padStart(2, "0")}`
+          : undefined,
         foto,
         dniFrente,
         dniReverso,
@@ -119,13 +123,17 @@ export default function VehiculoConductor() {
       );
     } catch (error: unknown) {
       if (error instanceof Error && error.message === "CONFIRMAR_CORREO") {
-        Alert.alert("Confirma tu correo", "Tu cuenta fue creada, pero debes confirmar tu correo antes de continuar.");
+        Alert.alert(
+          "Confirma tu correo",
+          "Abre el enlace que te enviamos y vuelve a tocar «Enviar solicitud». Puedes mantener la app abierta para conservar los documentos seleccionados."
+        );
       } else {
         if (__DEV__) {
-          const diagnostico = [];
+          const diagnostico: string[] = [];
           let causa: unknown = error;
-          while (causa !== undefined && diagnostico.length < 5) {
-            diagnostico.push(describirErrorBackend(causa));
+          for (let nivel = 0; causa !== undefined && nivel < 5; nivel += 1) {
+            const { code } = describirErrorBackend(causa);
+            if (code && /^[a-z0-9_]{1,40}$/i.test(code)) diagnostico.push(code);
             causa = causa instanceof Error ? causa.cause : undefined;
           }
           console.warn("[registro-conductor] Falló el envío", diagnostico);
@@ -210,6 +218,7 @@ export default function VehiculoConductor() {
                     actualizarFormulario({ anio: texto.replace(/\D/g, "") })
                   }
                   keyboardType="number-pad"
+                  style={{ fontVariant: ["tabular-nums"] }}
                   maxLength={4}
                   variante={esOscuro ? "oscuro" : "claro"}
                 />
@@ -235,6 +244,7 @@ export default function VehiculoConductor() {
                 actualizarFormulario({ capacidad: texto.replace(/[^1-4]/g, "") })
               }
               keyboardType="number-pad"
+              style={{ fontVariant: ["tabular-nums"] }}
               maxLength={1}
               variante={esOscuro ? "oscuro" : "claro"}
             />
@@ -324,94 +334,3 @@ export default function VehiculoConductor() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  areaSegura: { flex: 1, backgroundColor: paletaColores.fondoClaro },
-  container: { flex: 1, backgroundColor: paletaColores.fondoClaro },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingTop: 20,
-    paddingBottom: 80,
-    backgroundColor: paletaColores.fondoClaro,
-  },
-  encabezado: {
-    marginTop: 6,
-    marginBottom: 8,
-  },
-  formulario: {
-    width: "100%",
-    gap: 12,
-    marginTop: 16,
-  },
-  filaDoble: {
-    width: "100%",
-    flexDirection: "row",
-    gap: 10,
-  },
-  campoMitad: {
-    flex: 1,
-    minWidth: 0,
-  },
-  confirmacion: {
-    width: "100%",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginTop: 24,
-    paddingVertical: 12,
-    paddingHorizontal: 4,
-    minHeight: 48,
-  },
-  checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 7,
-    borderWidth: 1.5,
-    borderColor: paletaColores.bordeClaro,
-    backgroundColor: paletaColores.inputClaro,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkboxActivo: {
-    backgroundColor: paletaColores.primary,
-    borderColor: paletaColores.primary,
-  },
-  confirmacionTexto: {
-    flex: 1,
-    color: paletaColores.textoClaro,
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: "500",
-  },
-  aviso: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-    marginTop: 12,
-    paddingHorizontal: 4,
-  },
-  avisoTexto: {
-    flex: 1,
-    color: paletaColores.textoSecundarioClaro,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  navegacion: {
-    marginTop: "auto",
-    paddingTop: 28,
-    gap: 12,
-  },
-  botonVolver: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    minHeight: 44,
-  },
-  textoVolver: {
-    color: paletaColores.textoSecundarioClaro,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-});

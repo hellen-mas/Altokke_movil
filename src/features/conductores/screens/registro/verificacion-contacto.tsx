@@ -3,7 +3,6 @@ import {
   BotonPrincipal,
   BotonVolverPaso,
   CampoTelefonoPeru,
-  CampoTexto,
   EncabezadoPagina,
   IndicadorPasos,
   SelectorFotoPerfil,
@@ -30,8 +29,6 @@ export default function VerificacionContactoConductor() {
   // 3. zustand_uso - guardamos telefono y foto (paso 2)
   const {
     telefono,
-    correoRespaldo,
-    direccion,
     foto,
     actualizarFormulario,
   } = useRegistroConductor();
@@ -49,31 +46,10 @@ export default function VerificacionContactoConductor() {
       return;
     }
 
-    if (!direccion.trim()) {
-      Alert.alert(
-        "Dirección requerida",
-        "Ingresa tu dirección actual."
-      );
-      return;
-    }
-
     if (!foto) {
       Alert.alert(
         "Foto requerida",
         "Selecciona una fotografía de perfil."
-      );
-      return;
-    }
-
-    if (
-      correoRespaldo.trim() &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
-        correoRespaldo.trim()
-      )
-    ) {
-      Alert.alert(
-        "Correo inválido",
-        "Revisa tu correo alternativo."
       );
       return;
     }
@@ -135,25 +111,6 @@ export default function VerificacionContactoConductor() {
               error={mostrarErrorTelefono}
               mensajeError="Ingresa un celular peruano válido de 9 dígitos."
             />
-
-            <CampoTexto
-              placeholder="Correo de respaldo (opcional)"
-              nombreIcono="mail-outline"
-              value={correoRespaldo}
-              onChangeText= {(texto) => actualizarFormulario({ correoRespaldo: texto })}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              variante={esOscuro ? "oscuro" : "claro"}
-            />
-            <CampoTexto
-              placeholder="Dirección actual"
-              nombreIcono="location-outline"
-              value={direccion}
-              onChangeText={(texto) => actualizarFormulario({ direccion: texto })}
-              autoCapitalize="sentences"
-              variante={esOscuro ? "oscuro" : "claro"}
-            />
           </View>
 
           {/* Foto de perfil */}
@@ -208,7 +165,7 @@ const styles = StyleSheet.create({
   },
 
   formulario: {
-    width: "100%",
+    alignSelf: "stretch",
     gap: 14,
     marginTop: 16,
   },
@@ -221,19 +178,5 @@ const styles = StyleSheet.create({
     marginTop: "auto",
     paddingTop: 28,
     gap: 12,
-  },
-
-  botonVolver: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    minHeight: 44,
-  },
-
-  textoVolver: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: paletaColores.textoSecundarioClaro,
   },
 });

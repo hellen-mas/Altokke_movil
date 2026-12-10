@@ -14,7 +14,7 @@ const hooks = registerHooks({
     if (especificador === "./pushNotificacionHelper") {
       return { url: "data:text/javascript,export const notificarEventoPush = () => {};", shortCircuit: true };
     }
-    if (/\/(?:viaje|viajePasajero|operacionesViajePasajero|pagoViajePasajero|calificacionViaje|pasajero)$/.test(especificador)) {
+    if (/\/(?:viaje|viajePasajero|operacionesViajePasajero|pagoViajePasajero|calificacionViaje|pasajero|datosViajeConductor)$/.test(especificador)) {
       return siguiente(especificador + ".ts", contexto);
     }
     return siguiente(especificador, contexto);

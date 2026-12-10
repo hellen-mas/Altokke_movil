@@ -5,6 +5,11 @@ import {
   DocumentoAdjunto,
   DatosRegistroConductor,
 } from "./registroConductorService";
+import { consultarEstadoConductor } from "./estadoSolicitudService";
+import { construirPerfil, type PerfilConductor } from "../utils/perfilConductor";
+import { inicioDePeriodos, resumirViajes, type ViajeGanancia } from "../utils/resumenGanancias";
+
+export type { PerfilConductor } from "../utils/perfilConductor";
 
 export {
   type DatosVehiculo,
@@ -19,45 +24,12 @@ export class ConductorServiceError extends Error {
   }
 }
 
-export interface PerfilConductor {
-  id: string;
-  nombre: string;
-  apellidos: string;
-  nombreCompleto: string;
-  correo: string;
-  telefono: string;
-  dni: string;
-  fechaNacimiento: string;
-  ciudad: string;
-  foto: string | null;
-  calificacion: number;
-  viajes: number;
-  estado: string;
-  enLinea: boolean;
-  saldoBilletera: number;
-  vehiculo: DatosVehiculo;
-  contactoEmergencia: { nombre: string; parentesco: string; telefono: string };
-  documentos: Record<string, { estado: string }>;
-  seguridad: {
-    identidadVerificada: boolean;
-    contactoEmergenciaConfigurado: boolean;
-    compartirViaje: boolean;
-  };
-}
-
 export type EstadoConductor = "pendiente" | "aprobado" | "rechazado" | "suspendido";
 
-export const cachePerfilConductor = new Map<string, PerfilConductor>();
-
 export async function obtenerEstadoConductor(usuarioId: string): Promise<EstadoConductor> {
-  const { data, error } = await supabase
-    .from("conductores_perfil")
-    .select("estado")
-    .eq("usuario_id", usuarioId)
-    .single();
-
-  if (error || !data?.estado) throw new Error("No se encontró la solicitud del conductor.");
-  return data.estado as EstadoConductor;
+  const estado = await consultarEstadoConductor(usuarioId);
+  if (!estado) throw new Error("No se encontró la solicitud del conductor.");
+  return estado;
 }
 
 export const conductorService = {
@@ -68,6 +40,8 @@ export const conductorService = {
       .from("viajes")
       .select("id, creado_en, origen_texto, destino_texto, tarifa_final, tarifa_estimada, estado")
       .eq("conductor_id", conductorId)
+      // Solo carreras terminadas: una en curso no debe verse como "Cancelado"
+      .in("estado", ["finalizado", "cancelado_pasajero", "cancelado_conductor"])
       .order("creado_en", { ascending: false })
       .limit(50);
 
@@ -94,84 +68,31 @@ export const conductorService = {
   registrarVehiculo: (usuarioId: string, vehiculo: DatosVehiculo) => registroConductorService.registrarVehiculo(usuarioId, vehiculo),
   completarRegistroConductor: (datos: DatosRegistroConductor) => registroConductorService.completarRegistroConductor(datos),
 
-  async obtenerPerfilConductor(usuarioId: string): Promise<PerfilConductor | null> {
-    if (!usuarioId) return null;
-
-    try {
-      const [uRes, pRes, vRes, dRes] = await Promise.all([
-        supabase
-          .from("usuarios")
-          .select("id, nombre, apellidos, telefono, avatar_url, foto_url")
-          .eq("id", usuarioId)
-          .maybeSingle(),
-        supabase
-          .from("conductores_perfil")
-          .select("estado, en_linea, saldo_billetera, calificacion_promedio, viajes_completados")
-          .eq("usuario_id", usuarioId)
-          .maybeSingle(),
-        supabase
-          .from("vehiculos")
-          .select("placa, marca, modelo, anio, color, capacidad")
-          .eq("conductor_id", usuarioId)
-          .order("creado_en", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-        supabase
-          .from("documentos")
-          .select("tipo, estado")
-          .eq("usuario_id", usuarioId),
-      ]);
-
-      const usuario = uRes.data;
-      if (!usuario) return null;
-      const pData = pRes.data;
-      const vData = vRes.data;
-      const docsMap: Record<string, { estado: string }> = {
-        dni: { estado: "PENDIENTE" }, licencia: { estado: "PENDIENTE" },
-        soat: { estado: "PENDIENTE" }, antecedentesPenales: { estado: "PENDIENTE" },
-      };
-      for (const doc of dRes.data || []) {
-        const t = (doc.tipo || "").toUpperCase();
-        const est = (doc.estado || "pendiente").toUpperCase();
-        if (t.includes("DNI")) docsMap.dni = { estado: est };
-        else if (t.includes("LICENCIA")) docsMap.licencia = { estado: est };
-        else if (t.includes("SOAT")) docsMap.soat = { estado: est };
-        else if (t.includes("ANTECEDENTES")) docsMap.antecedentesPenales = { estado: est };
-      }
-
-      const nombre = (usuario.nombre || "").trim();
-      const apellidos = (usuario.apellidos || "").trim();
-      const nombreCompleto = `${nombre} ${apellidos}`.trim() || "Conductor Altokke";
-
-      const resultado: PerfilConductor = {
-        id: usuario.id, nombre: nombreCompleto, apellidos, nombreCompleto,
-        correo: "", telefono: usuario.telefono || "", dni: "",
-        fechaNacimiento: "No especificada", ciudad: "Bagua, Amazonas",
-        foto: usuario.avatar_url || usuario.foto_url || null,
-        calificacion: Number(pData?.calificacion_promedio ?? 5.0),
-        viajes: Number(pData?.viajes_completados ?? 0),
-        estado: pData?.estado === "aprobado" ? "Conductor activo" : "En verificación",
-        enLinea: Boolean(pData?.en_linea),
-        saldoBilletera: Number(pData?.saldo_billetera ?? 0),
-        vehiculo: vData ? {
-          placa: vData.placa, marca: vData.marca, modelo: vData.modelo,
-          anio: vData.anio ?? 2026, color: vData.color, capacidad: vData.capacidad ?? 3,
-        } : { placa: "M1-ALTO", marca: "Honda", modelo: "150", anio: 2026, color: "Negro", capacidad: 3 },
-        contactoEmergencia: { nombre: "Central Altokke", parentesco: "Soporte", telefono: "+51 987 654 321" },
-        documentos: docsMap,
-        seguridad: {
-          identidadVerificada: pData?.estado === "aprobado",
-          contactoEmergenciaConfigurado: true,
-          compartirViaje: true,
-        },
-      };
-
-      cachePerfilConductor.set(usuarioId, resultado);
-      return resultado;
-    } catch (err: unknown) {
-      console.warn("Aviso al consultar perfil del conductor:", err);
-      return cachePerfilConductor.get(usuarioId) ?? null;
-    }
+  async obtenerPerfilConductor(usuarioId: string): Promise<PerfilConductor> {
+    const [usuario, perfil, vehiculo, documentos] = await Promise.all([
+      supabase
+        .from("usuarios")
+        .select("id, nombre, apellidos, telefono, dni, fecha_nacimiento, avatar_url, foto_url")
+        .eq("id", usuarioId)
+        .maybeSingle(),
+      supabase
+        .from("conductores_perfil")
+        .select("estado, en_linea, saldo_billetera, calificacion_promedio, viajes_completados")
+        .eq("usuario_id", usuarioId)
+        .maybeSingle(),
+      supabase
+        .from("vehiculos")
+        .select("placa, marca, modelo, anio, color, capacidad")
+        .eq("conductor_id", usuarioId)
+        .order("creado_en", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("documentos")
+        .select("tipo, estado")
+        .eq("usuario_id", usuarioId),
+    ]);
+    return construirPerfil({ usuario, perfil, vehiculo, documentos });
   },
 
   async actualizarPerfilConductor(
@@ -196,79 +117,32 @@ export const conductorService = {
       const { error } = await supabase.from("conductores_perfil").update({ en_linea: datos.enLinea }).eq("usuario_id", usuarioId);
       if (error) throw error;
     }
-
-    const anterior = cachePerfilConductor.get(usuarioId);
-    if (anterior) {
-      cachePerfilConductor.set(usuarioId, {
-        ...anterior,
-        nombre: datos.nombre ?? anterior.nombre, apellidos: datos.apellidos ?? anterior.apellidos,
-        telefono: datos.telefono ?? anterior.telefono,
-        foto: datos.fotoUrl !== undefined ? datos.fotoUrl : anterior.foto,
-        enLinea: datos.enLinea !== undefined ? datos.enLinea : anterior.enLinea,
-      });
-    }
   },
 
-  async obtenerVehiculo(conductorId: string): Promise<DatosVehiculo | null> {
-    const { data, error } = await supabase
-      .from("vehiculos")
-      .select("placa, marca, modelo, anio, color, capacidad")
-      .eq("conductor_id", conductorId)
-      .order("creado_en", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (error || !data) return null;
-    return {
-      placa: data.placa, marca: data.marca, modelo: data.modelo,
-      anio: data.anio ?? 2026, color: data.color, capacidad: data.capacidad ?? 3,
-    };
-  },
-
+  /** Resumen de hoy, semana y mes. Un fallo se lanza: no se muestra como S/ 0.00. */
   async obtenerResumenGanancias(conductorId: string) {
-    const DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"] as const;
-    const nombresDia = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+    const ahora = new Date();
+    const periodos = inicioDePeriodos(ahora);
+    const desde = periodos.semana < periodos.mes ? periodos.semana : periodos.mes;
+    const viajes: ViajeGanancia[] = [];
+    const pagina = 250;
 
-    try {
-      const { data: viajes, error } = await supabase
+    for (let inicio = 0; ; inicio += pagina) {
+      const { data, error } = await supabase
         .from("viajes")
         .select("tarifa_final, tarifa_estimada, finalizado_en, creado_en")
         .eq("conductor_id", conductorId)
         .eq("estado", "finalizado")
-        .order("creado_en", { ascending: false });
-
+        .gte("finalizado_en", desde.toISOString())
+        .order("finalizado_en", { ascending: false })
+        .order("id", { ascending: false })
+        .range(inicio, inicio + pagina - 1);
       if (error) throw error;
-
-      const hoyStr = new Date().toDateString();
-      let totalSemana = 0;
-      let totalHoy = 0;
-      let viajesHoy = 0;
-      const mapaDias: Record<string, number> = Object.fromEntries(DIAS.map((d) => [d, 0]));
-
-      for (const v of viajes || []) {
-        const monto = Number(v.tarifa_final ?? v.tarifa_estimada ?? 0);
-        totalSemana += monto;
-        const f = new Date(v.finalizado_en || v.creado_en);
-        if (f.toDateString() === hoyStr) {
-          totalHoy += monto;
-          viajesHoy += 1;
-        }
-        const diaSemana = nombresDia[f.getDay()];
-        if (diaSemana in mapaDias) mapaDias[diaSemana] += monto;
-      }
-
-      return {
-        totalSemana, variacionSemana: totalSemana > 0 ? 10 : 0, totalHoy,
-        viajesCompletadosHoy: viajesHoy, promedioPorViaje: viajesHoy > 0 ? totalHoy / viajesHoy : 0,
-        saldoDisponible: totalSemana, porDia: DIAS.map((dia) => ({ dia, monto: mapaDias[dia] || 0 })),
-      };
-    } catch (err: unknown) {
-      console.warn("Aviso al calcular resumen de ganancias:", err);
-      return {
-        totalSemana: 0, variacionSemana: 0, totalHoy: 0, viajesCompletadosHoy: 0,
-        promedioPorViaje: 0, saldoDisponible: 0, porDia: DIAS.map((dia) => ({ dia, monto: 0 })),
-      };
+      viajes.push(...data);
+      if (data.length < pagina) break;
     }
+
+    return resumirViajes(viajes, ahora);
   },
 
   async obtenerSolicitudesPendientes() {
@@ -283,7 +157,7 @@ export const conductorService = {
     return data || [];
   },
 
-  async aceptarSolicitud(viajeId: string, _conductorId?: string): Promise<void> {
+  async aceptarSolicitud(viajeId: string): Promise<void> {
     const { error } = await supabase.rpc("aceptar_viaje", { p_viaje_id: viajeId });
     if (error) throw error;
   },
@@ -355,11 +229,6 @@ export const conductorService = {
     return data;
   },
 
-  async finalizarViaje(viajeId: string, _tarifaFinal?: number, _conductorId?: string): Promise<void> {
-    const { error } = await supabase.rpc("finalizar_viaje", { p_viaje_id: viajeId });
-    if (error) throw error;
-  },
-
   async actualizarUbicacion(conductorId: string, lat: number, lng: number): Promise<void> {
     if (!conductorId) return;
     const { error } = await supabase
@@ -371,39 +240,23 @@ export const conductorService = {
 
   async obtenerPasajeroViaje(viajeId: string) {
     if (!viajeId) return null;
-    try {
-      const { data, error } = await supabase.rpc("obtener_datos_viaje_conductor", { p_viaje_id: viajeId });
-      if (!error && data) {
-        const r = data as { pasajero_primer_nombre?: string; pasajero_avatar?: string | null; pasajero_calificacion?: number };
-        return {
-          nombre: r.pasajero_primer_nombre || "Pasajero",
-          apellidos: "",
-          nombreCompleto: r.pasajero_primer_nombre || "Pasajero",
-          fotoUrl: r.pasajero_avatar || null,
-          telefono: "",
-          calificacion: Number(r.pasajero_calificacion ?? 5.0),
-          viajesCompletados: 0,
-        };
-      }
-      const { data: legacy, error: errLeg } = await supabase.rpc("obtener_pasajero_viaje", { p_viaje_id: viajeId });
-      if (errLeg || !legacy || legacy.length === 0) return null;
+    const { data, error } = await supabase.rpc("obtener_datos_viaje_conductor", { p_viaje_id: viajeId });
+    if (!error && data) {
+      const r = data as { pasajero_primer_nombre?: string; pasajero_avatar?: string | null };
+      return {
+        nombreCompleto: r.pasajero_primer_nombre || "Pasajero",
+        fotoUrl: r.pasajero_avatar || null,
+      };
+    }
+    const { data: legacy, error: errLeg } = await supabase.rpc("obtener_pasajero_viaje", { p_viaje_id: viajeId });
+    if (!errLeg && legacy?.length) {
       const p = legacy[0];
       return {
-        nombre: p.nombre,
-        apellidos: p.apellidos,
         nombreCompleto: `${p.nombre} ${p.apellidos}`.trim(),
-        fotoUrl: p.foto_url,
-        telefono: p.telefono,
-        calificacion: Number(p.calificacion ?? 5.0),
-        viajesCompletados: Number(p.viajes_completados ?? 0),
+        fotoUrl: p.foto_url as string | null,
       };
-    } catch (err: unknown) {
-      console.warn("Aviso al consultar pasajero del viaje:", err);
-      return null;
     }
-  },
-
-  async obtenerEstadoConductor(usuarioId: string): Promise<EstadoConductor> {
-    return obtenerEstadoConductor(usuarioId);
+    if (error) throw error;
+    return null;
   },
 };

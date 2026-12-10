@@ -29,15 +29,16 @@ export function publicarPosicionConductor(conductorId: string, posicion: Locatio
   const { coords, timestamp } = posicion;
   if (!Number.isFinite(timestamp) || Date.now() - timestamp > 30000 ||
       ultimaMuestraEnCola?.conductorId === conductorId && timestamp <= ultimaMuestraEnCola.hora) {
-    return Promise.resolve();
+    return Promise.resolve(false);
   }
   const muestra = { conductorId, hora: timestamp };
   ultimaMuestraEnCola = muestra;
   const envio = envioGps.then(async () => {
-    if (ultimaMuestraEnCola !== muestra || Date.now() - timestamp > 30000) return;
+    if (ultimaMuestraEnCola !== muestra || Date.now() - timestamp > 30000) return false;
     await conductorService.actualizarUbicacion(conductorId, coords.latitude, coords.longitude);
+    return true;
   });
-  envioGps = envio.catch(() => {});
+  envioGps = envio.then(() => {}, () => {});
   return envio;
 }
 
@@ -78,9 +79,16 @@ if (!TaskManager.isTaskDefined(TAREA_RASTREO_GPS_CONDUCTOR)) {
       const conductorId = await resolverConductorActivo();
 
       if (ultimaUbicacion && conductorId) {
+        const { coords, timestamp } = ultimaUbicacion;
+        if (!Number.isFinite(timestamp) || Date.now() - timestamp > 30000) return;
+        useUbicacionConductor.getState().setPosicion({
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+        }, timestamp);
         try {
-          await publicarPosicionConductor(conductorId, ultimaUbicacion);
-          useUbicacionConductor.getState().envioCorrecto();
+          if (await publicarPosicionConductor(conductorId, ultimaUbicacion)) {
+            useUbicacionConductor.getState().envioCorrecto();
+          }
         } catch (err) {
           console.warn("No se pudo transmitir ubicación GPS en segundo plano:", err);
           useUbicacionConductor.getState().setProblema("sin_envio");

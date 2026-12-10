@@ -48,6 +48,8 @@ export interface DatosRegistroConductor extends AdjuntosRegistroConductor {
   apellidos: string;
   telefono: string;
   dni: string;
+  /** AAAA-MM-DD */
+  fechaNacimiento?: string;
   vehiculo: DatosVehiculo;
 }
 
@@ -55,7 +57,7 @@ export const registroConductorService = {
   async asegurarSesionConductor(
     correo: string,
     contrasena: string,
-    datosPersonales: { nombre: string; apellidos: string; telefono: string; dni: string }
+    datosPersonales: { nombre: string; apellidos: string; telefono: string; dni: string; fecha_nacimiento?: string }
   ): Promise<string> {
     const emailNorm = correo.trim().toLowerCase();
 
@@ -87,6 +89,7 @@ export const registroConductorService = {
           p_apellidos: datosPersonales.apellidos,
           p_telefono: datosPersonales.telefono,
           p_dni: datosPersonales.dni,
+          p_fecha_nacimiento: datosPersonales.fecha_nacimiento,
         });
         if (error) throw error;
       }
@@ -222,6 +225,7 @@ export const registroConductorService = {
     });
 
     if (error) {
+      if (error.code === "23505") throw new Error("Esa placa ya está registrada en otra cuenta.");
       throw error;
     }
   },
@@ -236,6 +240,7 @@ export const registroConductorService = {
       apellidos: datos.apellidos.trim(),
       telefono: datos.telefono.trim(),
       dni: datos.dni.trim(),
+      fecha_nacimiento: datos.fechaNacimiento,
     }));
 
     await ejecutarEtapa("No se pudo guardar el vehículo", () => this.registrarVehiculo(usuarioId, datos.vehiculo));

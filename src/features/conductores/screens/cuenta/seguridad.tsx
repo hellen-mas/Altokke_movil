@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { AvisoInformativo } from "@/shared/components/ui";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { AvisoPerfil } from "@/features/conductores/components/AvisoPerfil";
 import { router } from "expo-router";
 import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
 
@@ -45,14 +46,15 @@ function FilaSeguridad({ icono, titulo, descripcion, estado, onPress }: FilaProp
 
 export default function SeguridadConductor() {
   const { estilos: styles } = useTemaConductor(crearEstilos);
-  const { perfil } = usePerfilConductor();
-  const seguridad = perfil.seguridad;
+  const { perfil, disponible } = usePerfilConductor();
 
   return (
     <View style={styles.container}>
       <CabeceraConductor titulo="Seguridad" mostrarAtras compacta />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        <AvisoPerfil />
+
         <View style={styles.seccion}>
           <Text style={styles.tituloSeccion}>Seguridad de tu cuenta</Text>
           <View style={styles.card}>
@@ -60,13 +62,13 @@ export default function SeguridadConductor() {
               icono="person-circle-outline"
               titulo="Verificación de identidad"
               descripcion="Estado de tu registro como conductor."
-              estado={seguridad.identidadVerificada ? "Verificado" : "Pendiente"}
+              estado={!disponible ? "No disponible" : perfil.identidadVerificada ? "Verificado" : "Pendiente"}
             />
             <FilaSeguridad
               icono="people-outline"
               titulo="Contacto de emergencia"
               descripcion="Persona de confianza para emergencias."
-              estado={seguridad.contactoEmergenciaConfigurado ? "Configurado" : "Pendiente"}
+              estado={disponible ? "No registrado" : "No disponible"}
             />
           </View>
         </View>
