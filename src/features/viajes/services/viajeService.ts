@@ -5,6 +5,9 @@ import { CAMPOS_VIAJE_PASAJERO, ESTADOS_VIAJE_EN_CURSO, crearLugarViaje, horasRe
 import { obtenerResumenPago } from "../utils/pagoViajePasajero";
 import { leerCalificacion, type BorradorCalificacion, type CalificacionGuardada, type ContextoCalificacion, type ResultadoCalificacion } from "../utils/calificacionViaje";
 import { enviarUnaVez, interpretarCancelacion, interpretarFalloRpc, interpretarSolicitud } from "../utils/operacionesViajePasajero";
+import { obtenerDatosViajeParaConductor } from "./datosViajeConductor";
+
+export type { DatosOperativosViajeConductor } from "./datosViajeConductor";
 
 export interface DestinoFrecuente {
   id: string; usuarioId: string; nombre: string; direccion: string;
@@ -14,13 +17,6 @@ export interface DestinoFrecuente {
 export interface AgregarDestinoFrecuenteInput {
   usuarioId: string; nombre: string; direccion: string;
   latitud: number; longitud: number;
-}
-
-export interface DatosOperativosViajeConductor {
-  viajeId: string; pasajeroPrimerNombre: string; pasajeroAvatar: string | null;
-  pasajeroCalificacion: number; origenTexto: string; origenLat: number; origenLng: number;
-  destinoTexto: string; destinoLat: number; destinoLng: number; tarifa: number;
-  metodoPago: string; estado: string;
 }
 
 export interface CotizarViajeInput {
@@ -96,7 +92,7 @@ export const viajeService = {
     return data;
   },
 
-  async finalizarViaje(viajeId: string, _tarifaFinal?: number) {
+  async finalizarViaje(viajeId: string) {
     if (!viajeId) throw new Error("Se requiere el identificador del viaje.");
     try {
       const { error } = await supabase.rpc("finalizar_viaje", { p_viaje_id: viajeId });
@@ -358,58 +354,5 @@ export const viajeService = {
     return true;
   },
 
-  /**
-   * Consulta los datos mínimos del viaje autorizados para el conductor (P-08 / LPDP Ley 29733).
-   */
-  async obtenerDatosViajeParaConductor(
-    viajeId: string
-  ): Promise<DatosOperativosViajeConductor | null> {
-    if (!viajeId) return null;
-
-    try {
-      const { data, error } = await supabase.rpc("obtener_datos_viaje_conductor", {
-        p_viaje_id: viajeId,
-      });
-
-      if (error || !data) {
-        console.warn("Aviso RPC obtener_datos_viaje_conductor:", error?.message);
-        return null;
-      }
-
-      const res = data as {
-        viaje_id: string;
-        pasajero_primer_nombre: string;
-        pasajero_avatar: string | null;
-        pasajero_calificacion: number;
-        origen_texto: string;
-        origen_lat: number;
-        origen_lng: number;
-        destino_texto: string;
-        destino_lat: number;
-        destino_lng: number;
-        tarifa: number;
-        metodo_pago: string;
-        estado: string;
-      };
-
-      return {
-        viajeId: res.viaje_id,
-        pasajeroPrimerNombre: res.pasajero_primer_nombre || "Pasajero",
-        pasajeroAvatar: res.pasajero_avatar,
-        pasajeroCalificacion: Number(res.pasajero_calificacion ?? 5.0),
-        origenTexto: res.origen_texto,
-        origenLat: Number(res.origen_lat),
-        origenLng: Number(res.origen_lng),
-        destinoTexto: res.destino_texto,
-        destinoLat: Number(res.destino_lat),
-        destinoLng: Number(res.destino_lng),
-        tarifa: Number(res.tarifa ?? 0),
-        metodoPago: res.metodo_pago,
-        estado: res.estado,
-      };
-    } catch (err: unknown) {
-      console.warn("Excepción al consultar datos operativos del viaje:", err);
-      return null;
-    }
-  },
+  obtenerDatosViajeParaConductor,
 };

@@ -66,6 +66,16 @@ export default function DocumentosConductor() {
         router.push("/registro-conductor/vehiculo");
     };
 
+    const renderDocumento = ({ campo, icono, nombre }: (typeof ARCHIVOS)[number]) => (
+        <DocumentoArchivo
+            titulo={nombre}
+            icono={icono}
+            archivo={formulario[campo]}
+            onPress={() => seleccionarArchivo(campo)}
+            deshabilitado={seleccionando}
+        />
+    );
+
     return (
         <SafeAreaView
             style={[styles.areaSegura, { backgroundColor: colores.fondo }]}
@@ -102,16 +112,9 @@ export default function DocumentosConductor() {
                             </Text>
                         </View>
 
-                        {ARCHIVOS.map(({ campo, icono, nombre }) => (
-                            <DocumentoArchivo
-                                key={campo}
-                                titulo={nombre}
-                                icono={icono}
-                                archivo={formulario[campo]}
-                                onPress={() => seleccionarArchivo(campo)}
-                                deshabilitado={seleccionando}
-                            />
-                        ))}
+                        {renderDocumento(ARCHIVOS[0])}
+                        {renderDocumento(ARCHIVOS[1])}
+                        {renderDocumento(ARCHIVOS[2])}
                     </View>
                     
                     <View style={styles.consejo}>
@@ -154,10 +157,6 @@ const styles = StyleSheet.create ({
     paddingTop: 20,
     paddingBottom: 36,
   },
-  encabezado: {
-    marginTop: 6,
-    marginBottom: 8,
-  },
   documentosContainer: {
     width: "100%",
     gap: 12,
@@ -197,17 +196,5 @@ const styles = StyleSheet.create ({
     marginTop: "auto",
     paddingTop: 28,
     gap: 12,
-  },
-  botonVolver: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    minHeight: 44,
-  },
-  textoVolver: {
-    color: paletaColores.textoSecundarioClaro,
-    fontSize: 14,
-    fontWeight: "600",
   },
 })

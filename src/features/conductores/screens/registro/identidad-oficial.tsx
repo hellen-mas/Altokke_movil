@@ -295,6 +295,7 @@ const styles = StyleSheet.create ({
     fontWeight: "700",
   },
   contador: {
+    fontVariant: ["tabular-nums"],
     color: paletaColores.primaryHover,
     fontSize: 13,
     fontWeight: "700",
@@ -316,18 +317,6 @@ const styles = StyleSheet.create ({
     marginTop: "auto",
     paddingTop: 28,
     gap: 12,
-  },
-  botonVolver: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    minHeight: 44,
-  },
-  textoVolver: {
-    color: paletaColores.textoSecundarioClaro,
-    fontSize: 14,
-    fontWeight: "600",
   },
   modalFondo: {
     flex: 1,

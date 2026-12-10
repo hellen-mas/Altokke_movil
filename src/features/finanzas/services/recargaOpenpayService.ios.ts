@@ -1,14 +1,13 @@
+// En iOS no hay recargas todavía: la app lo explica en vez de mostrar un botón que falla.
+import type { RespuestaRecargaOpenpay } from "./recargaOpenpayService";
 
-export interface RespuestaRecargaOpenpay {
-  ok: boolean;
-  estado: string;
-  order_id?: string;
-  charge_id?: string;
-  mensaje?: string;
-  duplicada?: boolean;
-}
+export const recargasDisponibles = false;
 
 export const recargaOpenpayService = {
+  async consultarPendiente(): Promise<RespuestaRecargaOpenpay | null> {
+    return null;
+  },
+
   async recargar(
     _monto: number,
     _tarjeta: unknown

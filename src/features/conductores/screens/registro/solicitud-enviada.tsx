@@ -56,6 +56,45 @@ export default function SolicitudEnviada() {
     }
   };
 
+  const renderEtapa = (etapa: (typeof ETAPAS)[number], indice: number) => (
+    <View
+      style={styles.etapa}
+    >
+      <View style={styles.columnaNumero}>
+        <Text
+          style={[
+            styles.numero,
+            indice === 0 && styles.numeroActivo,
+          ]}
+        >
+          {etapa.numero}
+        </Text>
+
+        {indice < ETAPAS.length - 1 && (
+          <View style={[styles.linea, { backgroundColor: colores.linea }]} />
+        )}
+      </View>
+
+      <View style={styles.informacionEtapa}>
+        <Text style={[styles.tituloEtapa, { color: colores.texto }]}>
+          {etapa.titulo}
+        </Text>
+
+        <Text style={[styles.descripcionEtapa, { color: colores.secundario }]}>
+          {etapa.descripcion}
+        </Text>
+      </View>
+
+      {indice === 0 && (
+        <Ionicons
+          name="checkmark-circle-outline"
+          size={22}
+          color={colores.exitoTexto}
+        />
+      )}
+    </View>
+  );
+
   return (
     <SafeAreaView
       style={[styles.areaSegura, { backgroundColor: colores.fondo }]}
@@ -99,45 +138,9 @@ export default function SolicitudEnviada() {
 
           {/* Proceso de revisión */}
           <View style={styles.proceso}>
-            {ETAPAS.map((etapa, indice) => (
-              <View
-                key={etapa.numero}
-                style={styles.etapa}
-              >
-                <View style={styles.columnaNumero}>
-                  <Text
-                    style={[
-                      styles.numero,
-                      indice === 0 && styles.numeroActivo,
-                    ]}
-                  >
-                    {etapa.numero}
-                  </Text>
-
-                  {indice < ETAPAS.length - 1 && (
-                    <View style={[styles.linea, { backgroundColor: colores.linea }]} />
-                  )}
-                </View>
-
-                <View style={styles.informacionEtapa}>
-                  <Text style={[styles.tituloEtapa, { color: colores.texto }]}>
-                    {etapa.titulo}
-                  </Text>
-
-                  <Text style={[styles.descripcionEtapa, { color: colores.secundario }]}>
-                    {etapa.descripcion}
-                  </Text>
-                </View>
-
-                {indice === 0 && (
-                  <Ionicons
-                    name="checkmark-circle-outline"
-                    size={22}
-                    color={colores.exitoTexto}
-                  />
-                )}
-              </View>
-            ))}
+            {renderEtapa(ETAPAS[0], 0)}
+            {renderEtapa(ETAPAS[1], 1)}
+            {renderEtapa(ETAPAS[2], 2)}
           </View>
 
           {/* Nota de confianza */}
@@ -196,19 +199,6 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
     minHeight: 310,
     justifyContent: "space-between",
-  },
-
-  heroSuperior: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-
-  identificador: {
-    color: "#9ED6B5",
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.5,
   },
 
   heroPrincipal: {
@@ -281,12 +271,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
 
-  contador: {
-    color: paletaColores.textoSecundarioClaro,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-
   // ETAPAS SIN TARJETAS
   proceso: {
     width: "100%",
@@ -306,6 +290,7 @@ const styles = StyleSheet.create({
   },
 
   numero: {
+    fontVariant: ["tabular-nums"],
     color: "#A1B0A7",
     fontSize: 14,
     fontWeight: "700",

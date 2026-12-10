@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import {
   Alert,
   Linking,
@@ -59,6 +60,12 @@ function PreguntaFrecuente({
   );
 }
 
+const TEMAS = [
+  { titulo: "Cuenta y perfil", descripcion: "Tu información personal.", icono: "person-outline", ruta: "/conductor/cuenta/informacion-personal" },
+  { titulo: "Problemas en un viaje", descripcion: "Reporta un incidente.", icono: "car-outline", ruta: "/conductor/cuenta/reportar-incidente" },
+  { titulo: "Documentos", descripcion: "Verificación, SOAT y licencia.", icono: "document-text-outline", ruta: "/conductor/cuenta/documentos" },
+] as const;
+
 export default function CentroAyudaConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
   const contactarSoporte = async () => {
@@ -74,6 +81,25 @@ export default function CentroAyudaConductor() {
       );
     }
   };
+
+  const renderTema = (tema: (typeof TEMAS)[number], indice: number) => (
+    <Pressable
+      style={[styles.tema, indice === TEMAS.length - 1 && styles.ultimo]}
+      onPress={() => router.push(tema.ruta)}
+      accessibilityRole="button"
+    >
+      <View style={styles.temaIcono}>
+        <Ionicons name={tema.icono} size={19} color={c.primario} />
+      </View>
+
+      <View style={styles.temaInfo}>
+        <Text style={styles.temaTitulo}>{tema.titulo}</Text>
+        <Text style={styles.temaDescripcion}>{tema.descripcion}</Text>
+      </View>
+
+      <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
+    </Pressable>
+  );
 
   return (
     <View style={styles.container}>
@@ -116,62 +142,9 @@ export default function CentroAyudaConductor() {
           </Text>
 
           <View style={styles.temasCard}>
-            <View style={styles.tema}>
-              <View style={styles.temaIcono}>
-                <Ionicons
-                  name="person-outline"
-                  size={19}
-                  color={c.primario}
-                />
-              </View>
-
-              <View style={styles.temaInfo}>
-                <Text style={styles.temaTitulo}>
-                  Cuenta y perfil
-                </Text>
-                <Text style={styles.temaDescripcion}>
-                  Información personal y configuración.
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.tema}>
-              <View style={styles.temaIcono}>
-                <Ionicons
-                  name="car-outline"
-                  size={19}
-                  color={c.primario}
-                />
-              </View>
-
-              <View style={styles.temaInfo}>
-                <Text style={styles.temaTitulo}>
-                  Viajes y solicitudes
-                </Text>
-                <Text style={styles.temaDescripcion}>
-                  Ayuda durante y después de un viaje.
-                </Text>
-              </View>
-            </View>
-
-            <View style={[styles.tema, styles.ultimo]}>
-              <View style={styles.temaIcono}>
-                <Ionicons
-                  name="document-text-outline"
-                  size={19}
-                  color={c.primario}
-                />
-              </View>
-
-              <View style={styles.temaInfo}>
-                <Text style={styles.temaTitulo}>
-                  Documentos
-                </Text>
-                <Text style={styles.temaDescripcion}>
-                  Verificación, SOAT y licencia.
-                </Text>
-              </View>
-            </View>
+            {renderTema(TEMAS[0], 0)}
+            {renderTema(TEMAS[1], 1)}
+            {renderTema(TEMAS[2], 2)}
           </View>
         </View>
 
@@ -198,7 +171,7 @@ export default function CentroAyudaConductor() {
 
             <PreguntaFrecuente
               pregunta="¿Cómo cambio mi contraseña?"
-              respuesta="Puedes hacerlo desde Seguridad, en la opción Cambiar contraseña o PIN."
+              respuesta="Puedes hacerlo desde Seguridad, en la opción Cambiar contraseña."
             />
           </View>
         </View>
@@ -300,7 +273,7 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     gap: 11,
     paddingHorizontal: 13,
     borderBottomWidth: 1,
-    borderBottomColor: c.textoSec,
+    borderBottomColor: c.borde,
   },
 
   ultimo: {
@@ -340,7 +313,7 @@ const crearEstilos = (c: ColoresConductor) => StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: c.textoSec,
+    borderBottomColor: c.borde,
   },
 
   preguntaSuperior: {

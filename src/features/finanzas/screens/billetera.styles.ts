@@ -46,12 +46,6 @@ export const crearEstilos = (c: ColoresConductor) =>
       marginTop: 20,
       fontVariant: ["tabular-nums"],
     },
-    descripcionSaldo: {
-      color: "#D5E9DC",
-      fontSize: 13,
-      marginTop: 5,
-      marginBottom: 18,
-    },
     botonRecarga: {
       backgroundColor: c.primario,
     },

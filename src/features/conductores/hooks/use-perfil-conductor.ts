@@ -4,61 +4,16 @@ import {
   type DatosVehiculo,
   type PerfilConductor,
 } from "@/features/conductores/services/conductorService";
+import { perfilSinDatos } from "@/features/conductores/utils/perfilConductor";
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import { extraerDatosUsuario } from "@/shared/utils/usuario";
-import type { User } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 type DatosPerfil = Parameters<typeof conductorService.actualizarPerfilConductor>[1];
 
-const SIN_DATO = "—";
-
 // La clave incluye el userId: cada cuenta tiene su propia entrada en la caché.
 export const clavePerfilConductor = (userId: string | null) =>
   ["perfil-conductor", userId] as const;
-
-// Perfil provisional mientras llega el de Supabase: solo datos reales de la sesión.
-// Lo que todavía no se conoce queda como "—" o pendiente, nunca inventado.
-function crearPerfilInicial(userId: string | null, user: User | null): PerfilConductor {
-  const datos = extraerDatosUsuario(user, "Conductor");
-
-  return {
-    id: userId || "",
-    nombre: datos.nombreCompleto,
-    apellidos: datos.apellidos,
-    nombreCompleto: datos.nombreCompleto,
-    correo: datos.correo,
-    telefono: datos.telefono,
-    dni: datos.dni,
-    fechaNacimiento: datos.fechaNacimiento || "No especificada",
-    ciudad: "Bagua, Amazonas",
-    foto: datos.fotoUrl,
-    calificacion: 5.0,
-    viajes: 0,
-    estado: "En verificación",
-    enLinea: false,
-    saldoBilletera: 0,
-    vehiculo: {
-      placa: SIN_DATO,
-      marca: SIN_DATO,
-      modelo: "",
-      anio: 0,
-      color: SIN_DATO,
-      capacidad: 0,
-    },
-    contactoEmergencia: { nombre: SIN_DATO, parentesco: SIN_DATO, telefono: "" },
-    documentos: {
-      dni: { estado: "PENDIENTE" },
-      licencia: { estado: "PENDIENTE" },
-      soat: { estado: "PENDIENTE" },
-      antecedentesPenales: { estado: "PENDIENTE" },
-    },
-    seguridad: {
-      identidadVerificada: false,
-      contactoEmergenciaConfigurado: false,
-      compartirViaje: false,
-    },
-  };
-}
 
 export function usePerfilConductor() {
   const { user, userId } = useAuth();
@@ -69,9 +24,14 @@ export function usePerfilConductor() {
     queryKey,
     queryFn: () => conductorService.obtenerPerfilConductor(userId!),
     enabled: !!userId,
+    retry: 1,
+    networkMode: "always", // sin internet debe fallar y avisar, no quedarse cargando
   });
 
-  const perfil: PerfilConductor = data ?? crearPerfilInicial(userId, user);
+  // Si un refresco falla, TanStack conserva el último perfil leído en "data"
+  const perfil: PerfilConductor = data
+    ? { ...data, correo: user?.email ?? "" }
+    : perfilSinDatos(userId ?? "", extraerDatosUsuario(user, "Conductor"));
 
   // Tras guardar, el perfil queda "viejo" y TanStack lo vuelve a pedir.
   const invalidarPerfil = () => queryClient.invalidateQueries({ queryKey });
@@ -81,7 +41,17 @@ export function usePerfilConductor() {
       if (!userId) throw new Error("No hay sesión activa");
       return conductorService.actualizarPerfilConductor(userId, datos);
     },
-    onSuccess: invalidarPerfil,
+    onSuccess: (_, datos) => {
+      // Lo que el servidor ya confirmó se muestra aunque falle el refresco
+      queryClient.setQueryData<PerfilConductor>(queryKey, (previo) =>
+        previo && {
+          ...previo,
+          enLinea: datos.enLinea ?? previo.enLinea,
+          telefono: datos.telefono ?? previo.telefono,
+        }
+      );
+      return invalidarPerfil();
+    },
   });
 
   const mutacionVehiculo = useMutation({
@@ -94,8 +64,12 @@ export function usePerfilConductor() {
 
   return {
     perfil,
+    /** true cuando "perfil" viene de la base de datos y no solo de la sesión */
+    disponible: Boolean(data),
     cargando: isFetching,
-    error,
+    /** Mensaje solo cuando no se pudo leer y no hay ningún perfil que mostrar */
+    error: !data && error ? mapearErrorDatabase(error, "No pudimos cargar tu perfil.") : null,
+    desactualizado: Boolean(data && error),
     recargar: refetch,
     actualizarPerfil: mutacionPerfil.mutateAsync,
     actualizarVehiculo: mutacionVehiculo.mutateAsync,

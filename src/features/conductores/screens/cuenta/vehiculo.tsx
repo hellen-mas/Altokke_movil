@@ -6,13 +6,15 @@ import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "exp
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { DatoPersonal } from "@/features/conductores/components/DatoPersonal";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
+import { AvisoPerfil } from "@/features/conductores/components/AvisoPerfil";
 import { AvisoInformativo } from "@/shared/components/ui";
 import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
 
 export default function VehiculoConductor() {
   const { c, estilos: styles } = useTemaConductor(crearEstilos);
-  const { perfil } = usePerfilConductor();
+  const { perfil, disponible } = usePerfilConductor();
   const vehiculo = perfil.vehiculo;
+  const falta = disponible ? "No registrado" : "No disponible";
   const { origen } = useLocalSearchParams<{ origen?: string }>();
   const navigation = useNavigation();
   const volverAlInicio = useCallback(() => {
@@ -31,47 +33,43 @@ export default function VehiculoConductor() {
     router.push("/conductor/cuenta/centro-ayuda");
   };
 
-  const campos = [
-    { clave: "marca", icono: "business-outline" as const, titulo: "Marca", valor: vehiculo.marca },
-    { clave: "modelo", icono: "settings-outline" as const, titulo: "Modelo", valor: vehiculo.modelo },
-    { clave: "anio", icono: "calendar-outline" as const, titulo: "Año", valor: vehiculo.anio ? String(vehiculo.anio) : "—" },
-    { clave: "color", icono: "color-palette-outline" as const, titulo: "Color", valor: vehiculo.color },
-    { clave: "tipo", icono: "car-outline" as const, titulo: "Tipo", valor: vehiculo.placa && vehiculo.placa !== "—" ? "Mototaxi" : "—" },
-    { clave: "capacidad", icono: "people-outline" as const, titulo: "Capacidad", valor: vehiculo.capacidad ? `${vehiculo.capacidad} pasajeros` : "—" },
-  ];
-
   return (
     <View style={styles.container}>
       <CabeceraConductor titulo="Mi vehículo" mostrarAtras compacta onAtras={() => { if (!volverAlInicio()) router.back(); }} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        <AvisoPerfil />
+
         <View style={styles.vehiculoCard}>
           <View style={styles.iconoBox}>
             <Ionicons name="car-outline" size={32} color={c.primario} />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={styles.nombreVehiculo}>{vehiculo.marca} {vehiculo.modelo}</Text>
-            <Text style={styles.placaVehiculo}>{vehiculo.placa && vehiculo.placa !== "—" ? vehiculo.placa : "Sin placa registrada"}</Text>
+            <Text style={styles.nombreVehiculo}>
+              {vehiculo ? `${vehiculo.marca} ${vehiculo.modelo}` : disponible ? "Sin vehículo registrado" : "Vehículo no disponible"}
+            </Text>
+            <Text style={styles.placaVehiculo}>{vehiculo?.placa || "Sin placa para mostrar"}</Text>
           </View>
         </View>
 
         <View style={styles.cardDatos}>
-          {campos.map((c) => (
-            <DatoPersonal
-              key={c.clave}
-              icono={c.icono}
-              titulo={c.titulo}
-              valor={c.valor}
-              editable={false}
-            />
-          ))}
+          <DatoPersonal icono="business-outline" titulo="Marca" valor={vehiculo?.marca || falta} />
+          <DatoPersonal icono="settings-outline" titulo="Modelo" valor={vehiculo?.modelo || falta} />
+          <DatoPersonal icono="calendar-outline" titulo="Año" valor={vehiculo?.anio ? String(vehiculo.anio) : falta} />
+          <DatoPersonal icono="color-palette-outline" titulo="Color" valor={vehiculo?.color || falta} />
+          <DatoPersonal icono="car-outline" titulo="Tipo" valor={vehiculo ? "Mototaxi" : falta} />
+          <DatoPersonal
+            icono="people-outline"
+            titulo="Capacidad"
+            valor={vehiculo?.capacidad ? `${vehiculo.capacidad} pasajeros` : falta}
+          />
         </View>
 
         <Pressable style={styles.documentos} onPress={() => router.push("/conductor/cuenta/documentos")}>
           <Ionicons name="document-text-outline" size={20} color={c.primario} />
           <View style={{ flex: 1 }}>
             <Text style={styles.nombreVehiculo}>Documentación y SOAT</Text>
-            <Text style={styles.placaVehiculo}>SOAT · {perfil.documentos.soat.estado}</Text>
+            <Text style={styles.placaVehiculo}>SOAT · {perfil.documentos.soat ?? falta}</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
         </Pressable>

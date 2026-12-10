@@ -1,11 +1,12 @@
 import { authService } from "@/features/autenticacion/services/authService";
-import { useUserId } from "@/features/autenticacion/hooks/useAuth";
+import { useIsLoading, useUserId } from "@/features/autenticacion/hooks/useAuth";
 import { supabase } from "@/shared/api/supabase";
 import {
   EstadoConductor,
   obtenerEstadoConductor,
 } from "@/features/conductores/services/conductorService";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { mapearErrorDatabase } from "@/shared/utils/erroresDatabase";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
@@ -65,6 +66,7 @@ const ESTADOS: Record<
 export default function EstadoSolicitudScreen() {
   const { colores } = useAltokkeTheme();
   const userId = useUserId();
+  const cargandoSesion = useIsLoading();
   const queryClient = useQueryClient();
 
   const {
@@ -74,19 +76,18 @@ export default function EstadoSolicitudScreen() {
     refetch,
   } = useQuery({
     queryKey: ["estado-solicitud-conductor", userId],
+    // La consulta solo consulta: la navegación se decide en los efectos de abajo
     queryFn: async () => {
-      const user = await authService.obtenerUsuarioActual();
+      const estado = await obtenerEstadoConductor(userId!);
+      if (estado !== "rechazado") return { estado, motivo: null, errorMotivo: false };
 
-      if (!user) {
-        router.replace("/login");
-        return null;
-      }
-
-      const estado = await obtenerEstadoConductor(user.id);
-      const motivo = estado === "rechazado" ? await supabase.rpc("obtener_motivo_expediente_kyc") : null;
-      return { estado, motivo: motivo?.data ?? null };
+      const { data, error } = await supabase.rpc("obtener_motivo_expediente_kyc");
+      return { estado, motivo: error ? null : data, errorMotivo: Boolean(error) };
     },
+    enabled: !!userId,
     staleTime: 0,
+    retry: 1,
+    networkMode: "always",
   });
   const estado = solicitud?.estado;
 
@@ -102,6 +103,10 @@ export default function EstadoSolicitudScreen() {
   }, [queryClient, userId]);
 
   useEffect(() => {
+    if (!cargandoSesion && !userId) router.replace("/login");
+  }, [cargandoSesion, userId]);
+
+  useEffect(() => {
     if (estado === "aprobado") {
       router.replace("/conductor/inicio");
     }
@@ -111,7 +116,7 @@ export default function EstadoSolicitudScreen() {
     if (error) {
       Alert.alert(
         "No se pudo consultar",
-        error.message || "Inténtalo nuevamente."
+        mapearErrorDatabase(error, "Inténtalo nuevamente.")
       );
     }
   }, [error]);
@@ -195,7 +200,9 @@ export default function EstadoSolicitudScreen() {
                   { color: colores.secundario },
                 ]}
               >
-                {solicitud?.motivo || configuracion.descripcion}
+                {solicitud?.errorMotivo
+                  ? "No pudimos cargar el motivo de la observación. Toca «Actualizar estado» para intentarlo de nuevo."
+                  : solicitud?.motivo || configuracion.descripcion}
               </Text>
 
               <View

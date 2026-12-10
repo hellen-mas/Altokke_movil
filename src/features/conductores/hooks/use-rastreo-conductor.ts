@@ -53,8 +53,8 @@ export function useRastreoConductor(habilitado: boolean) {
         .setPosicion({ latitude: coords.latitude, longitude: coords.longitude }, timestamp);
       if (publicaEnSegundoPlano) return;
       try {
-        await publicarPosicionConductor(userId, posicion);
-        if (vigente) useUbicacionConductor.getState().envioCorrecto();
+        const enviado = await publicarPosicionConductor(userId, posicion);
+        if (vigente && enviado) useUbicacionConductor.getState().envioCorrecto();
       } catch (error) {
         console.warn("No se pudo transmitir la ubicación:", error);
         avisar("sin_envio");

@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { TabActions } from "@react-navigation/native";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,6 +33,19 @@ export default function ReportarIncidenteConductor() {
 
   const [descripcion, setDescripcion] = useState("");
   const { bloqueado: enviando, ejecutarSeguro } = useAsyncLock();
+  const { origen, viajeId } = useLocalSearchParams<{ origen?: string; viajeId?: string }>();
+  const navigation = useNavigation();
+  const volverAlViaje = useCallback(() => {
+    const tabs = navigation.getParent();
+    if (origen !== "viaje" || !tabs) return false;
+    tabs.dispatch(TabActions.jumpTo("viaje-activo"));
+    return true;
+  }, [navigation, origen]);
+
+  useFocusEffect(useCallback(() => {
+    const suscripcion = BackHandler.addEventListener("hardwareBackPress", volverAlViaje);
+    return () => suscripcion.remove();
+  }, [volverAlViaje]));
 
   const enviarReporte = async () => {
     if (!tipo) {
@@ -54,6 +70,7 @@ export default function ReportarIncidenteConductor() {
         const { data, error } = await supabase.rpc("reportar_incidente", {
           p_tipo: tipo,
           p_descripcion: descripcionLimpia,
+          ...(origen === "viaje" && typeof viajeId === "string" && viajeId ? { p_viaje_id: viajeId } : {}),
         }).retry(false);
 
         if (error?.code === "PGRST202") {
@@ -84,7 +101,8 @@ export default function ReportarIncidenteConductor() {
     return (
       <Pressable
         accessibilityRole="radio"
-        accessibilityState={{ checked: seleccionado }}
+        accessibilityState={{ checked: seleccionado, disabled: enviando }}
+        disabled={enviando}
         style={[styles.opcion, seleccionado && styles.opcionSeleccionada]}
         onPress={() => setTipo(opcion)}
       >
@@ -100,6 +118,9 @@ export default function ReportarIncidenteConductor() {
       <CabeceraConductor
           titulo="Reportar incidente"
           mostrarAtras
+          onAtras={() => {
+            if (!volverAlViaje()) router.back();
+          }}
           compacta
         />
 
@@ -127,6 +148,7 @@ export default function ReportarIncidenteConductor() {
 
           <TextInput
             value={descripcion}
+            editable={!enviando}
             onChangeText={setDescripcion}
             placeholder="Explícanos brevemente qué sucedió..."
             placeholderTextColor={

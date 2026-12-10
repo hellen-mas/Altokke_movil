@@ -37,7 +37,8 @@ export const billeteraService = {
         }
 
         return {
-            saldo: Number(perfilResult.data.saldo_billetera ?? 0),
+            // null = sin dato; no se convierte en cero
+            saldo: perfilResult.data.saldo_billetera === null ? null : Number(perfilResult.data.saldo_billetera),
             movimientos: movimientosResult.data ?? [],
         };
     },

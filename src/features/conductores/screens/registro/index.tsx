@@ -1,11 +1,12 @@
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import { BotonPrincipal, IndicadorPasos, TarjetaDatosVerificados } from "@/shared/components/ui";
+import { AvisoInformativo, BotonPrincipal, IndicadorPasos, TarjetaDatosVerificados } from "@/shared/components/ui";
 import { CampoFechaNacimiento } from "@/shared/components/ui/CampoFechaNacimiento";
 import { CampoTexto } from "@/shared/components/ui/CampoTexto";
 import { EncabezadoPagina } from "@/shared/components/ui/EncabezadoPagina";
 import { MedidorPasswordSeguro } from "@/features/autenticacion/components/MedidorPasswordSeguro";
 import { PiePaginaAutenticacion } from "@/features/autenticacion/components/PiePaginaAutenticacion";
 import { useRegistroConductor } from "@/features/conductores/store/registroConductorStore";
+import { esquemaDatosConductor } from "@/features/conductores/utils/validacionesConductor";
 import { paletaColores } from "@/shared/theme/paletaColores";
 import { useConsultaDniQuery as useConsultaDni } from "@/features/autenticacion/hooks/useConsultaDniQuery";
 import { calcularEdad, sanitizarDNI } from "@/shared/utils/validaciones";
@@ -35,6 +36,7 @@ export default function DatosPersonalesConductor() {
     correo,
     contrasena,
     confirmarContrasena,
+    borradorRecuperado,
     actualizarFormulario,
   } = useRegistroConductor();
 
@@ -76,21 +78,11 @@ export default function DatosPersonalesConductor() {
       return Alert.alert("Edad no permitida", "Debes tener al menos 18 años.");
     }
 
-    const requisitosContrasena = [
-      contrasena.length >= 12,
-      /[A-Z]/.test(contrasena),
-      /[a-z]/.test(contrasena),
-      /[0-9]/.test(contrasena),
-      /[^A-Za-z0-9]/.test(contrasena),
-    ];
-    if (!requisitosContrasena.every(Boolean)) {
-      return Alert.alert(
-        "Contraseña poco segura",
-        "Utiliza al menos 12 caracteres, una mayúscula, una minúscula, un número y un símbolo."
-      );
-    }
-    if (contrasena !== confirmarContrasena) {
-      return Alert.alert("Contraseñas diferentes", "Las contraseñas no coinciden.");
+    // DNI, correo y contraseña se validan con el mismo esquema yup
+    try {
+      esquemaDatosConductor.validateSync({ nombre, apellidos, dni, correo, contrasena, confirmarContrasena });
+    } catch (error) {
+      return Alert.alert("Revisa tus datos", (error as Error).message);
     }
 
     router.push("/registro-conductor/verificacion-contacto");
@@ -132,6 +124,13 @@ export default function DatosPersonalesConductor() {
           />
 
           <View style={styles.formulario}>
+            {borradorRecuperado && (
+              <AvisoInformativo
+                icono="refresh-outline"
+                texto="Recuperamos parte de tu registro. Por seguridad, vuelve a ingresar tu DNI, tu contraseña y tus fotos y documentos."
+                variante="claro"
+              />
+            )}
             <View style={styles.contenedorDni}>
               <CampoTexto
                 placeholder="Número de DNI"
@@ -139,7 +138,8 @@ export default function DatosPersonalesConductor() {
                 value={dni}
                 onChangeText={cambiarDni}
                 keyboardType="number-pad"
-                maxLength={15}
+                style={{ fontVariant: ["tabular-nums"] }}
+                maxLength={8}
                 variante={esOscuro ? "oscuro" : "claro"}
                 error={!!errorDni}
                 textoError={errorDni}
@@ -265,31 +265,6 @@ const styles = StyleSheet.create({
     position: "absolute",
     right: 18,
     top: 19,
-  },
-  tarjetaVerificada: {
-    backgroundColor: "#EAF5EF",
-    borderWidth: 1,
-    borderColor: "#C4E5D1",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 6,
-  },
-  cabeceraVerificada: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  tituloVerificado: {
-    color: paletaColores.primaryHover,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  nombreVerificado: {
-    color: paletaColores.textoClaro,
-    fontSize: 16,
-    fontWeight: "700",
-    lineHeight: 22,
   },
   pieFormulario: {
     marginTop: 26,
