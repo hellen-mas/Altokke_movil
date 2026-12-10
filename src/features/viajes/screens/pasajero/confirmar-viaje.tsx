@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "expo-router";
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -18,12 +18,14 @@ import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecu
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
 import { cotizacionLista, cotizacionSigueVigente } from "@/features/viajes/utils/operacionesViajePasajero";
 import { ServicioViaje, useResumenViaje } from "@/features/viajes/hooks/use-resumen-viaje";
+import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { viajeService } from "@/features/viajes/services/viajeService";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { formatearSoles } from "@/features/viajes/utils/viaje";
 import { ORIGEN_EJEMPLO } from "@/features/viajes/constants/pasajero";
-import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
+import { prepararPagoEfectivo } from "@/features/viajes/utils/pagoViajePasajero";
+import { BottomSheetScrollView, BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 
@@ -100,6 +102,8 @@ export default function PantallaConfirmarViaje() {
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { userId } = useAuth();
+  const { perfil } = usePerfilPasajero();
+  const metodoPredeterminado = perfil?.preferencias?.metodo_pago;
   const navegacion = useNavigation();
   const queryClient = useQueryClient();
   const { 
@@ -111,6 +115,11 @@ export default function PantallaConfirmarViaje() {
     versionCuenta,
     ubicacionActual 
   } = useViaje();
+  useEffect(() => {
+    if (metodoPredeterminado === "efectivo" || metodoPredeterminado === "yape" || metodoPredeterminado === "plin") {
+      useViajeStore.getState().aplicarMetodoPredeterminado(metodoPredeterminado, versionCuenta);
+    }
+  }, [metodoPredeterminado, versionCuenta, recuperacion]);
   const resumen = useResumenViaje();
   const coordenadasDestino = resumen?.destino.coordenadas;
   const coordenadasOrigen = resumen?.origen;
@@ -134,6 +143,9 @@ export default function PantallaConfirmarViaje() {
   });
   const creandoViaje = useViajeStore((s) => s.operacion?.tipo === "solicitud");
   const tarifaDisponible = cotizacionLista(cotizacion) && cotizacion.fetchStatus === "idle";
+  const pagaConBorrador = useViajeStore((s) => s.pagaConBorrador);
+  const setPagaConBorrador = useViajeStore((s) => s.setPagaConBorrador);
+  const pago = prepararPagoEfectivo(metodoPago, pagaConBorrador, tarifaDisponible ? cotizacion.data : undefined);
   
   if (recuperacion !== "ausente" || !resumen) return <EstadoRecuperacionViaje />;
 
@@ -141,7 +153,7 @@ export default function PantallaConfirmarViaje() {
     resumen;
 
   const confirmarViaje = async () => {
-    if (!tarifaDisponible) return;
+    if (!tarifaDisponible || pago.tipo === "invalido" || pago.tipo === "sinTarifa") return;
 
     if (tipoServicio === "reserva") {
       Alert.alert(
@@ -207,6 +219,7 @@ export default function PantallaConfirmarViaje() {
           actual.recuperacion !== "ausente" || !navegacion.isFocused() ||
           actual.origen !== origenLugar || actual.destino !== destino ||
           actual.tipoServicio !== tipoServicio || actual.metodoPago !== metodoPago ||
+          actual.pagaConBorrador !== pagaConBorrador ||
           !cotizacionSigueVigente(cotizacion, tarifaActual)) return;
 
       const resultado = await viajeService.crearViaje({
@@ -219,6 +232,7 @@ export default function PantallaConfirmarViaje() {
         destinoLng: destino.coordenadas.longitude,
         tipoServicio: servicio,
         metodoPago,
+        pagaCon: pago.tipo === "valido" ? pago.pagaCon : undefined,
       });
 
       const despues = useViajeStore.getState();
@@ -274,7 +288,7 @@ export default function PantallaConfirmarViaje() {
                 icono="arrow-forward"
                 onPress={confirmarViaje}
                 cargando={creandoViaje}
-                disabled={creandoViaje || !tarifaDisponible}
+                disabled={creandoViaje || !tarifaDisponible || pago.tipo === "invalido"}
               />
             </View>
           }
@@ -480,6 +494,29 @@ export default function PantallaConfirmarViaje() {
               })}
             </View>
 
+            {metodoPago === "efectivo" && (
+              <View style={styles.campoMonto}>
+                <Text style={[styles.etiqueta, { color: colores.secundario }]}>Paga con (opcional)</Text>
+                <BottomSheetTextInput
+                  accessibilityLabel="Paga con, monto opcional en soles"
+                  placeholder="S/ 0.00"
+                  placeholderTextColor={colores.secundario}
+                  keyboardType="decimal-pad"
+                  maxLength={12}
+                  value={pagaConBorrador}
+                  onChangeText={(texto) => setPagaConBorrador(texto, versionCuenta)}
+                  editable={!creandoViaje}
+                  style={[styles.entradaMonto, { borderColor: colores.linea, color: colores.texto }]}
+                />
+                {pago.tipo === "invalido" && (
+                  <Text accessibilityRole="alert" style={{ color: colores.error }}>{pago.mensaje}</Text>
+                )}
+                {pago.tipo === "valido" && (
+                  <Text style={{ color: colores.secundario }}>Vuelto estimado {formatearSoles(pago.vuelto)}</Text>
+                )}
+              </View>
+            )}
+
             {metodoPago !== "efectivo" && (
               <View style={[styles.avisoRuta, { backgroundColor: colores.campo }]}>
                 <Ionicons name="information-circle-outline" size={18} color={colores.secundario} />
@@ -554,6 +591,8 @@ export default function PantallaConfirmarViaje() {
 }
 
 const styles = StyleSheet.create({
+  campoMonto: { marginTop: 12, gap: 6 },
+  entradaMonto: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
   pantalla: {
     flex: 1,
   },

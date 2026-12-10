@@ -2,7 +2,6 @@
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
 import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
-import { BotonPrincipal } from "@/shared/components/ui/BotonPrincipal";
 import { ModalDivulgacionUbicacion } from "@/shared/components/ui/ModalDivulgacionUbicacion";
 import {
   Lugar,
@@ -15,31 +14,24 @@ import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajer
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import {
   buscarLugares,
+  coordenadasValidas,
+  leerCoordenadas,
+  ErrorBusqueda,
   obtenerDireccionInversa,
 } from "@/features/viajes/services/geocodingService";
-import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Keyboard,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, Keyboard, View } from "react-native";
 import * as Location from "expo-location";
 import type { PuntoMapa } from "../../types/tiposMapa";
-import BottomSheet, {
-  BottomSheetScrollView,
-  BottomSheetTextInput,
-} from "@gorhom/bottom-sheet";
+import type BottomSheet from "@gorhom/bottom-sheet";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
+import { ESPACIO_OCULTO_PANEL } from "@/features/viajes/components/PanelDeslizableViaje";
 import { useOrigenActual } from "../../hooks/use-origen-actual";
 import { distanciaKm } from "@/features/viajes/utils/viaje";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { PanelSeleccionDestino } from "./PanelSeleccionDestino";
+import { styles } from "./destino.styles";
 
 function normalizar(texto: string) {
   return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -64,19 +56,19 @@ export default function PantallaDestino() {
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
   const { origen, setOrigen, destino, setDestino, recuperacion, versionCuenta } = useViaje();
-  const { perfil } = usePerfilPasajero();
+  const { perfil, error: errorFavoritos, recargar: recargarFavoritos } = usePerfilPasajero();
   const [busqueda, setBusqueda] = useState(destino?.nombre ?? "");
   const { editar } = useLocalSearchParams<{ editar?: string }>();
   const [editandoOrigen, setEditandoOrigen] = useState(editar === "origen");
   const [busquedaOrigen, setBusquedaOrigen] = useState("");
-  const [lugaresRemotos, setLugaresRemotos] = useState<Lugar[]>([]);
-  const [buscandoRemoto, setBuscandoRemoto] = useState(false);
+  const [consultaRemota, setConsultaRemota] = useState<{ clave: string; lugares: Lugar[]; error?: string; reintentar?: boolean }>();
+  const [intento, setIntento] = useState(0);
   const panelRef = useRef<BottomSheet>(null);
   const expandirPanel = () => {
     panelRef.current?.snapToIndex(1);
   };
 
-  const { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion } =
+  const { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion, errorGps, reintentarGps } =
     useOrigenActual();
 
   const listaLugares = useMemo(() => {
@@ -85,9 +77,7 @@ export default function PantallaDestino() {
     )
       .filter(
         (d) => 
-          d.coordenadas &&
-          Number.isFinite(d.coordenadas.latitude) && 
-          Number.isFinite(d.coordenadas.longitude)
+          d.coordenadas && coordenadasValidas(d.coordenadas)
       )
       .map((d) => ({
         id: d.id,
@@ -112,40 +102,36 @@ export default function PantallaDestino() {
   const textoABuscar = editandoOrigen ? busquedaOrigen : busqueda;
   const esTextoDestinoElegido = !editandoOrigen && destino !== null && destino.nombre === busqueda;
   const busquedaValida = textoABuscar.trim().length >= 2 && !esTextoDestinoElegido;
-  const buscandoRemotoVisible = busquedaValida && buscandoRemoto;
+  const esCoordenada = leerCoordenadas(textoABuscar).tipo !== "texto";
+  const latitud = origen.id === ORIGEN_EJEMPLO.id ? undefined : origen.coordenadas.latitude;
+  const longitud = origen.id === ORIGEN_EJEMPLO.id ? undefined : origen.coordenadas.longitude;
+  const termino = textoABuscar.trim();
+  const clave = JSON.stringify([versionCuenta, editandoOrigen, termino, latitud, longitud, intento]);
+  const vista = consultaRemota?.clave === clave ? consultaRemota : undefined;
+  const lugaresRemotos = vista?.lugares;
+  const buscandoRemotoVisible = busquedaValida && !vista && recuperacion === "ausente";
 
-  // Búsqueda remota con debounce (Photon / OSM Nominatim)
   useEffect(() => {
-    const termino = textoABuscar.trim();
-    if (recuperacion !== "ausente" || termino.length < 2 || esTextoDestinoElegido) {
-      return;
-    }
-
-    let activo = true;
-
+    if (recuperacion !== "ausente" || !busquedaValida) return;
+    const control = new AbortController();
+    const punto = latitud !== undefined && longitud !== undefined ? { latitude: latitud, longitude: longitud } : undefined;
     const temporizador = setTimeout(async () => {
-      setBuscandoRemoto(true);
       try {
-        const encontrados = await buscarLugares(termino, origen.coordenadas);
-        if (activo) {
-          setLugaresRemotos(encontrados);
-        }
-      } catch {
-        if (activo) {
-          setLugaresRemotos([]);
-        }
-      } finally {
-        if (activo) {
-          setBuscandoRemoto(false);
-        }
+        const lugares = await buscarLugares(termino, punto, control.signal);
+        if (!control.signal.aborted) setConsultaRemota({ clave, lugares });
+      } catch (error) {
+        if (!control.signal.aborted) setConsultaRemota({
+          clave, lugares: [], error: error instanceof ErrorBusqueda ? error.message : "No se pudo buscar.",
+          reintentar: !(error instanceof ErrorBusqueda && error.tipo === "coordenadas"),
+        });
       }
     }, 350);
 
     return () => {
-      activo = false;
+      control.abort();
       clearTimeout(temporizador);
     };
-  }, [textoABuscar, esTextoDestinoElegido, origen.coordenadas, recuperacion]);
+  }, [clave, termino, latitud, longitud, busquedaValida, recuperacion]);
 
   // Si ya hay un destino elegido, se muestra la lista completa para poder cambiarlo.
   // Si hay término de búsqueda, combina coincidencias locales con resultados geocodificados.
@@ -155,15 +141,15 @@ export default function PantallaDestino() {
       return listaLugares;
     }
 
-    const locales = filtrarLugares(termino, listaLugares);
+    const locales = esCoordenada ? [] : filtrarLugares(termino, listaLugares);
     const nombresLocales = new Set(locales.map((l) => normalizar(l.nombre)));
-    const remotos = busquedaValida ? lugaresRemotos : [];
+    const remotos = busquedaValida ? lugaresRemotos ?? [] : [];
     const remotosUnicos = remotos.filter(
       (r) => !nombresLocales.has(normalizar(r.nombre))
     );
 
     return [...locales, ...remotosUnicos];
-  }, [textoABuscar, esTextoDestinoElegido, listaLugares, busquedaValida, lugaresRemotos]);
+  }, [textoABuscar, esTextoDestinoElegido, listaLugares, busquedaValida, lugaresRemotos, esCoordenada]);
 
   const cambiarBusqueda = (texto: string) => {
     setBusqueda(texto);
@@ -193,6 +179,7 @@ export default function PantallaDestino() {
   };
 
   const seleccionarPuntoMapa = (coordenadas: PuntoMapa) => {
+    if (!coordenadasValidas(coordenadas)) return;
     const seleccionarOrigen = editandoOrigen;
     const borradorVigente = () => {
       const actual = useViajeStore.getState();
@@ -201,13 +188,11 @@ export default function PantallaDestino() {
 
     Keyboard.dismiss();
 
-    const coordenadasTexto =
-      `${coordenadas.latitude.toFixed(6)}, ` +
-      `${coordenadas.longitude.toFixed(6)}`;
+    const detalleDelPunto = "Dirección sin identificar";
 
     Alert.alert(
       seleccionarOrigen ? "Seleccionar punto de recojo" : "Seleccionar destino",
-      `Ubicación seleccionada:\n${coordenadasTexto}\n\n¿Deseas utilizar este punto?`,
+      "¿Deseas utilizar el punto seleccionado en el mapa?",
       [
         {
           text: "Cancelar",
@@ -218,9 +203,9 @@ export default function PantallaDestino() {
           onPress: () => {
             if (!borradorVigente()) return;
             const lugarSeleccionado: Lugar = {
-              id: `mapa-${Date.now()}`,
+              id: `mapa-${coordenadas.latitude}-${coordenadas.longitude}`,
               nombre: "Punto seleccionado en el mapa",
-              detalle: coordenadasTexto,
+              detalle: detalleDelPunto,
               coordenadas,
             };
 
@@ -264,7 +249,7 @@ export default function PantallaDestino() {
                   [direccion?.city || direccion?.subregion, direccion?.region]
                     .filter(Boolean)
                     .join(", ") ||
-                  coordenadasTexto;
+                  detalleDelPunto;
                 if (!borradorVigente()) return;
 
                 const actualizarLugar = (anterior: Lugar): Lugar =>
@@ -279,11 +264,9 @@ export default function PantallaDestino() {
                     anterior ? actualizarLugar(anterior) : anterior
                   );
 
-                  setBusqueda((anterior) =>
-                    anterior === lugarSeleccionado.nombre
-                      ? nombre
-                      : anterior
-                  );
+                  if (useViajeStore.getState().destino?.id === lugarSeleccionado.id) {
+                    setBusqueda((anterior) => anterior === lugarSeleccionado.nombre ? nombre : anterior);
+                  }
                 }
               } catch (error) {
                 console.warn(
@@ -348,7 +331,7 @@ export default function PantallaDestino() {
       <View style={styles.zonaMapa}>
         <MapaBase
           centro={origen.coordenadas}
-          origen={origen.coordenadas}
+          origen={origen.id === ORIGEN_EJEMPLO.id ? undefined : origen.coordenadas}
           destino={destino?.coordenadas}
           margenInferior={margenMapa}
           style={{
@@ -363,251 +346,15 @@ export default function PantallaDestino() {
           }}
         />
 
-        {/* Panel deeslizable del mapa */}
-        <PanelDeslizableViaje
-          alCambiarAlturaPanel={setMargenMapa}
-          alCambiarEspacioOculto={setEspacioOculto}
-          referencia={panelRef}
-          footer={destino && !editandoOrigen ? (
-            <View style={[styles.pie, { backgroundColor: colores.superficie, borderTopColor: colores.linea }]}>
-              <BotonPrincipal
-                titulo="Confirmar destino"
-                mostrarIcono
-                icono="arrow-forward"
-                onPress={confirmarDestino}
-              />
-            </View>
-          ) : undefined}
-        >
-          <BottomSheetScrollView
-            style={styles.listaDeslizable}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={[
-              styles.contenidoPanel,
-              { paddingBottom: destino && !editandoOrigen ? ALTO_PIE_PANEL + espacioOculto : espacioOculto + 24 },
-            ]}
-          >
-            <View style={styles.ayudaMapa}>
-              <Ionicons
-                name="finger-print-outline"
-                size={15}
-                color={colores.secundario}
-              />
-              <Text style={[styles.ayudaMapaTexto, { color: colores.secundario }]}>
-                Mantén presionado el mapa para elegir {editandoOrigen ? "tu punto de recojo" : "un destino"}
-              </Text>
-            </View>
-
-            {/* Origen */}
-              <View
-                style={[
-                  styles.filaOrigen,
-                  {
-                    backgroundColor: colores.campo,
-                    borderColor: colores.linea,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.iconoOrigen,
-                    { backgroundColor: colores.exitoFondo },
-                  ]}
-                >
-                  <Ionicons
-                    name="radio-button-on"
-                    size={20}
-                    color={colores.exitoTexto}
-                  />
-                </View>
-
-                <View style={styles.textoOrigen}>
-                  <Text style={[styles.etiqueta, { color: colores.secundario }]}>
-                    PUNTO DE RECOJO
-                  </Text>
-
-                  {editandoOrigen ? (
-                    <BottomSheetTextInput
-                      value={busquedaOrigen}
-                      onFocus={expandirPanel}
-                      onChangeText={setBusquedaOrigen}
-                      placeholder="Buscar punto de recojo..."
-                      placeholderTextColor={colores.secundario}
-                      style={[styles.origenNombre, { color: colores.texto }]}
-                      autoFocus
-                      autoCorrect={false}
-                      returnKeyType="search"
-                    />
-                  ) : (
-                    <Pressable
-                      onPress={() => {
-                        setEditandoOrigen(true);
-                        setBusquedaOrigen("");
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel="Editar origen"
-                    >
-                      <Text
-                        style={[styles.origenNombre, { color: colores.texto }]}
-                        numberOfLines={1}
-                      >
-                        {origen.nombre}
-                      </Text>
-                      <Text
-                        style={[styles.etiqueta, { color: colores.secundario }]}
-                        numberOfLines={1}
-                      >
-                        {origen.detalle}
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-                <Pressable
-                  onPress={intercambiarLugares}
-                  accessibilityRole="button"
-                  accessibilityLabel="Intercambiar origen y destino"
-                  style={({ pressed }) => [
-                    styles.botonIntercambio,
-                    { 
-                      backgroundColor: pressed
-                        ? colores.exitoFondo
-                        : colores.superficie,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="swap-vertical"
-                    size={20}
-                    color={colores.exitoTexto}
-                  />
-                </Pressable>
-              </View>
-
-              {/* Destino */}
-              <View
-                style={[
-                  styles.campoDestino,
-                  {
-                    backgroundColor: colores.superficie,
-                    borderColor: colores.primario,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name="location-sharp"
-                  size={20}
-                  color={colores.exitoTexto}
-                />
-
-                <View style={styles.campoDestinoTexto}>
-                  <Text style={[styles.etiqueta, { color: colores.secundario }]}>
-                    DESTINO
-                  </Text>
-                  <BottomSheetTextInput
-                    value={busqueda}
-                    onFocus={expandirPanel}
-                    onChangeText={(texto) => {
-                      if (editandoOrigen) {
-                        setEditandoOrigen(false);
-                        setBusquedaOrigen("");
-                      }
-
-                      cambiarBusqueda(texto);
-                    }}
-                    placeholder={"¿A dónde vamos?"}
-                    placeholderTextColor={colores.secundario}
-                    style={[styles.input, { color: colores.texto }]}
-                    autoCorrect={false}
-                  />
-                </View>
-
-                {busqueda.length > 0 && (
-                  <Pressable onPress={limpiarBusqueda} hitSlop={10}>
-                    <Ionicons
-                      name="close-circle"
-                      size={22}
-                      color={colores.secundario}
-                    />
-                  </Pressable>
-                )}
-              </View>
-              <View style={styles.encabezadoSugerencias}>
-                <Text
-                  style={[
-                    styles.etiqueta,
-                    {
-                      color: colores.secundario,
-                      fontWeight: "800",
-                    },
-                  ]}
-                >
-                  {editandoOrigen
-                    ? "Lugares para recogerme"
-                    : textoABuscar.trim().length >= 2
-                      ? "Resultados de búsqueda"
-                      : "Lugares sugeridos"}
-                </Text>
-                {buscandoRemotoVisible && (
-                  <ActivityIndicator size="small" color={colores.primario} />
-                )}
-              </View>
-
-              {/* Sugerencias */}
-              <View style={styles.lista}>
-                {resultados.length === 0 && !buscandoRemoto && (
-                  <Text style={[styles.sinResultados, { color: colores.secundario }]}>
-                    No encontramos lugares con “{editandoOrigen ? busquedaOrigen : busqueda}”.
-                  </Text>
-                )}
-
-                {resultados.map((lugar) => {
-                  const elegido = editandoOrigen 
-                    ? lugar.id === origen.id
-                    : lugar.id === destino?.id;
-
-                  return (
-                    <Pressable
-                      key={lugar.id}
-                      onPress={() => seleccionarLugar(lugar)}
-                      style={({ pressed }) => [
-                        styles.lugar,
-                        (pressed || elegido) && {
-                          backgroundColor: colores.exitoFondo,
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name="location-sharp"
-                        size={20}
-                        color={elegido ? colores.exitoTexto : colores.secundario}
-                      />
-
-                      <View style={styles.lugarTextos}>
-                        <Text style={[styles.lugarNombre, { color: colores.texto }]}>
-                          {lugar.nombre}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.lugarDetalle,
-                            { color: colores.secundario },
-                          ]}
-                        >
-                          {lugar.detalle}
-                        </Text>
-                      </View>
-
-                      <Ionicons
-                        name={elegido ? "checkmark-circle" : "chevron-forward"}
-                        size={elegido ? 22 : 18}
-                        color={elegido ? colores.exitoTexto : colores.secundario}
-                      />
-                    </Pressable>
-                  );
-                })}
-              </View>
-          </BottomSheetScrollView>
-        </PanelDeslizableViaje>
+        <PanelSeleccionDestino {...{
+          colores, origen, destino, espacioOculto, panelRef, editandoOrigen, busquedaOrigen, busqueda,
+          textoABuscar, buscandoRemotoVisible, busquedaValida, vista, errorGps, resultados,
+          setMargenMapa, setEspacioOculto, confirmarDestino, expandirPanel, setBusquedaOrigen, setEditandoOrigen,
+          intercambiarLugares, cambiarBusqueda, limpiarBusqueda, reintentarGps, recargarFavoritos, seleccionarLugar,
+        }}
+          errorFavoritos={Boolean(errorFavoritos)}
+          reintentarBusqueda={() => setIntento((n) => n + 1)}
+        />
       </View>
 
       <ModalDivulgacionUbicacion
@@ -618,153 +365,3 @@ export default function PantallaDestino() {
     </GestureHandlerRootView>
   );
 }
-
-const styles = StyleSheet.create({
-  pantalla: {
-    flex: 1,
-  },
-
-  zonaMapa: {
-    flex: 1,
-    position: "relative",
-  },
-
-  contenidoPanel: {
-    paddingHorizontal: 16,
-    paddingBottom: 2,
-  },
-
-  listaDeslizable: {
-    flex: 1,
-  },
-
-  filaOrigen: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 14,
-    minHeight: 76,
-    borderRadius: 18,
-    borderWidth: 1,
-  },
-
-  iconoOrigen: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  textoOrigen: {
-    flex: 1,
-    gap: 3,
-  },
-
-  etiqueta: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-  },
-
-  origenNombre: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-
-  botonIntercambio: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  campoDestino: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginTop: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    minHeight: 68,
-    borderRadius: 18,
-    borderWidth: 1.5,
-  },
-
-  campoDestinoTexto: {
-    flex: 1,
-    gap: 3,
-  },
-
-  input: {
-    paddingVertical: 3,
-    fontSize: 16,
-    fontWeight: "600",
-  },
-
-  pie: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 10,
-    borderTopWidth: 1,
-  },
-
-  encabezadoSugerencias: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 18,
-    marginBottom: 4,
-  },
-
-  lista: {
-    paddingTop: 6,
-    paddingBottom: 10,
-  },
-
-  sinResultados: {
-    paddingVertical: 24,
-    textAlign: "center",
-    fontSize: 14,
-  },
-
-  lugar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    minHeight: 64,
-  },
-
-  lugarTextos: {
-    flex: 1,
-    gap: 3,
-  },
-
-  lugarNombre: {
-    fontSize: 15,
-    fontWeight: "700",
-  },
-
-  lugarDetalle: {
-    fontSize: 12,
-    lineHeight: 17,
-  },
-
-  ayudaMapa: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-  },
-
-  ayudaMapaTexto: {
-    fontSize: 11,
-    flexShrink: 1,
-  },
-
-});

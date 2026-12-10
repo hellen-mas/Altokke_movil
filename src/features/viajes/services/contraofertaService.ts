@@ -32,6 +32,14 @@ export interface ResultadoSeleccionOferta {
   estado: string;
 }
 
+function idOferta(valor: unknown): valor is string {
+  return typeof valor === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(valor);
+}
+
+function fechaOferta(valor: unknown): valor is string {
+  return typeof valor === "string" && Number.isFinite(Date.parse(valor));
+}
+
 export const contraofertaService = {
   /**
    * Valida localmente si una contraoferta cumple con los pisos y techos de Bagua.
@@ -77,18 +85,23 @@ export const contraofertaService = {
         return { success: false, mensaje: error.message };
       }
 
-      const res = data as unknown as { success: boolean; oferta_id: string };
+      if (!data || typeof data !== "object" || Array.isArray(data) || data.success !== true ||
+          !idOferta(data.oferta_id) || data.viaje_id !== input.viajeId ||
+          typeof data.tarifa !== "number" || !Number.isFinite(data.tarifa) || data.tarifa <= 0 ||
+          !fechaOferta(data.expira_en)) {
+        return { success: false, mensaje: "No se pudo confirmar si se registró la contraoferta." };
+      }
 
       // Notificación push no bloqueante al pasajero informando la propuesta
       notificarEventoPush({
         evento: "contraoferta",
         viajeId: input.viajeId,
         titulo: "¡Nueva contraoferta recibida!",
-        mensaje: `Un conductor te ha propuesto S/ ${Number(input.tarifaOfertada).toFixed(2)} por tu viaje.`,
-        datosExtra: { tarifa: input.tarifaOfertada },
+        mensaje: `Un conductor te ha propuesto S/ ${data.tarifa.toFixed(2)} por tu viaje.`,
+        datosExtra: { tarifa: data.tarifa },
       });
 
-      return { success: res?.success ?? true, oferta_id: res?.oferta_id };
+      return { success: true, oferta_id: data.oferta_id };
     } catch (err) {
       console.warn("Excepción al crear contraoferta:", err);
       return {
@@ -121,7 +134,16 @@ export const contraofertaService = {
       .order("tarifa_ofertada", { ascending: true })
       .abortSignal(signal);
     if (error) throw error;
-    return (data ?? []).map((oferta) => ({ ...oferta, estado: "pendiente" }));
+    if (!Array.isArray(data)) throw new Error("Lista de contraofertas inválida.");
+    return data.map((oferta) => {
+      if (!oferta || !idOferta(oferta.id) || oferta.viaje_id !== viajeId || !idOferta(oferta.conductor_id) ||
+          oferta.estado !== "pendiente" || !Number.isFinite(oferta.tarifa_ofertada) || oferta.tarifa_ofertada <= 0 ||
+          !Number.isInteger(oferta.tiempo_llegada_min) || oferta.tiempo_llegada_min < 1 || oferta.tiempo_llegada_min > 60 ||
+          !fechaOferta(oferta.expira_en) || !fechaOferta(oferta.creado_en) || !fechaOferta(oferta.actualizado_en)) {
+        throw new Error("Contraoferta inválida.");
+      }
+      return { ...oferta, estado: oferta.estado };
+    });
   },
 
   /**

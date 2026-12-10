@@ -82,6 +82,25 @@ export default function CentroAyudaConductor() {
     }
   };
 
+  const renderTema = (tema: (typeof TEMAS)[number], indice: number) => (
+    <Pressable
+      style={[styles.tema, indice === TEMAS.length - 1 && styles.ultimo]}
+      onPress={() => router.push(tema.ruta)}
+      accessibilityRole="button"
+    >
+      <View style={styles.temaIcono}>
+        <Ionicons name={tema.icono} size={19} color={c.primario} />
+      </View>
+
+      <View style={styles.temaInfo}>
+        <Text style={styles.temaTitulo}>{tema.titulo}</Text>
+        <Text style={styles.temaDescripcion}>{tema.descripcion}</Text>
+      </View>
+
+      <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
+    </Pressable>
+  );
+
   return (
     <View style={styles.container}>
 
@@ -123,25 +142,9 @@ export default function CentroAyudaConductor() {
           </Text>
 
           <View style={styles.temasCard}>
-            {TEMAS.map((tema, indice) => (
-              <Pressable
-                key={tema.titulo}
-                style={[styles.tema, indice === TEMAS.length - 1 && styles.ultimo]}
-                onPress={() => router.push(tema.ruta)}
-                accessibilityRole="button"
-              >
-                <View style={styles.temaIcono}>
-                  <Ionicons name={tema.icono} size={19} color={c.primario} />
-                </View>
-
-                <View style={styles.temaInfo}>
-                  <Text style={styles.temaTitulo}>{tema.titulo}</Text>
-                  <Text style={styles.temaDescripcion}>{tema.descripcion}</Text>
-                </View>
-
-                <Ionicons name="chevron-forward" size={18} color={c.textoSec} />
-              </Pressable>
-            ))}
+            {renderTema(TEMAS[0], 0)}
+            {renderTema(TEMAS[1], 1)}
+            {renderTema(TEMAS[2], 2)}
           </View>
         </View>
 

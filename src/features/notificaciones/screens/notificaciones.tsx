@@ -2,8 +2,13 @@ import { EncabezadoPantalla } from "@/features/pasajeros/components/EncabezadoPa
 import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
 import type { NotificacionItem } from "@/features/notificaciones/types/notificaciones";
 import { useAltokkeTheme, type ColoresTema } from "@/shared/theme/useAltokkeTheme";
+import { router } from "expo-router";
+import { useAuthStore } from "@/features/autenticacion/store/authStore";
+import { viajeService } from "@/features/viajes/services/viajeService";
+import { obtenerIdViajeNotificacion } from "@/features/notificaciones/services/navegacionNotificaciones";
+import { formatearFechaHora, formatearHora } from "@/shared/utils/formato";
 import { Ionicons } from "@expo/vector-icons";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -39,10 +44,7 @@ function formatearFecha(fechaIso: string, horaOriginal: string): string {
     if (minutos < 1) return "Ahora";
     if (minutos < 60) return `Hace ${minutos} min`;
 
-    return fecha.toLocaleTimeString("es-PE", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    return formatearHora(fecha);
   }
 
   const ayer = new Date(ahora);
@@ -52,10 +54,7 @@ function formatearFecha(fechaIso: string, horaOriginal: string): string {
     return "Ayer";
   }
 
-  return fecha.toLocaleDateString("es-PE", {
-    day: "numeric",
-    month: "short",
-  });
+  return formatearFechaHora(fecha);
 }
 
 function NotificacionFila({
@@ -186,9 +185,27 @@ export default function PantallaNotificaciones() {
     );
   }, [notificaciones, filtro]);
 
+  const consultaViaje = useRef<AbortController | null>(null);
+  useEffect(() => () => consultaViaje.current?.abort(), []);
+
   const abrirNotificacion = useCallback((id: string) => {
-    void marcarComoLeida(id);
-  }, [marcarComoLeida]);
+    consultaViaje.current?.abort();
+    const cuenta = useAuthStore.getState().userId;
+    const item = notificaciones.find((notificacion) => notificacion.id === id);
+    marcarComoLeida(id);
+    const viajeId = obtenerIdViajeNotificacion({ viaje_id: item?.viajeId });
+    if (!cuenta || !viajeId) return;
+    const consulta = new AbortController();
+    consultaViaje.current = consulta;
+    void viajeService.obtenerViajeActivoPasajero(cuenta, consulta.signal).then((viaje) => {
+      if (consulta.signal.aborted || viaje?.id !== viajeId || useAuthStore.getState().userId !== cuenta) return;
+      router.push(viaje.estado === "buscando" ? "/buscando-conductor" : "/viaje-activo");
+    }).catch(() => {
+      if (!consulta.signal.aborted && useAuthStore.getState().userId === cuenta) {
+        Alert.alert("No se pudo abrir el viaje", "Vuelve a intentarlo cuando tengas conexión.");
+      }
+    });
+  }, [marcarComoLeida, notificaciones]);
 
   const confirmarEliminar = useCallback((id: string) => {
     Alert.alert(

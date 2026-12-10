@@ -12,7 +12,8 @@ import { useRegistroPasajero } from "@/features/pasajeros/store/registroPasajero
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { useConsultaDniQuery as useConsultaDni } from "@/features/autenticacion/hooks/useConsultaDniQuery";
 import { esquemaPaso2 } from "@/features/pasajeros/utils/validacionesPasajero";
-import { sanitizarDNI, sanitizarTelefono } from "@/shared/utils/validaciones";
+import { normalizarTelefonoPeruano } from "@/features/autenticacion/utils/estadoPerfil";
+import { sanitizarDNI } from "@/shared/utils/validaciones";
 import { Ionicons } from "@expo/vector-icons";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { router } from "expo-router";
@@ -67,6 +68,7 @@ export default function PasajeroIdentidadScreen() {
     cargando: loadingDni,
     error: errorDniHook,
     esValido: identidadVerificada,
+    dniVerificado,
   } = useConsultaDni(dniActual, (nombres, apellidos) => {
     setValue("nombres", nombres, { shouldValidate: true });
     setValue("apellidos", apellidos, { shouldValidate: true });
@@ -78,7 +80,7 @@ export default function PasajeroIdentidadScreen() {
   const onSubmit = (data: any) => {
     Keyboard.dismiss();
 
-    if (!identidadVerificada) {
+    if (!identidadVerificada || data.dni !== dniVerificado) {
       setErrorDniManual("Primero debes validar tu DNI para continuar.");
       return;
     }
@@ -139,8 +141,16 @@ export default function PasajeroIdentidadScreen() {
                 nombreIcono="card-outline"
                 placeholder="Número de DNI (8 dígitos)"
                 keyboardType="numeric"
-                maxLength={15}
-                transformar={sanitizarDNI}
+                maxLength={8}
+                transformar={(valor) => {
+                  const dni = sanitizarDNI(valor);
+                  if (dni !== dniActual) {
+                    setValue("nombres", "");
+                    setValue("apellidos", "");
+                    setErrorDniManual("");
+                  }
+                  return dni;
+                }}
               />
               {loadingDni && (
                 <View style={styles.statusRow}>
@@ -250,7 +260,7 @@ export default function PasajeroIdentidadScreen() {
               placeholder="Número de celular (9 dígitos)"
               keyboardType="phone-pad"
               maxLength={15}
-              transformar={sanitizarTelefono}
+              transformar={normalizarTelefonoPeruano}
             />
 
             <CampoFechaNacimiento

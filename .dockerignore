@@ -17,5 +17,17 @@ yarn-error.log*
 *.keystore
 *.p8
 *.pem
+*.p12
+*.key
+*.mobileprovision
+**/.env
+**/.env.*
+**/*.jks
+**/*.keystore
+**/*.p8
+**/*.pem
+**/*.p12
+**/*.key
+**/*.mobileprovision
 .vscode
 .idea

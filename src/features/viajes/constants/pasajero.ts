@@ -1,3 +1,4 @@
+import type { ResumenPagoViaje } from "../utils/pagoViajePasajero";
 import type { PuntoMapa } from "@/features/viajes/types/tiposMapa";
 
 // Color institucional de la cabecera del pasajero
@@ -30,11 +31,14 @@ export const CONDUCTORES_CERCANOS: PuntoMapa[] = [
 export interface ViajeHistorial {
   id: string;
   fecha: Date;
+  inicio?: Date | null;
+  fin?: Date | null;
   origen: string;
   destino: string;
   /** Lugar de destino, para poder pedir el mismo viaje otra vez */
   lugarDestino?: Lugar;
   tarifa: number;
+  pago?: ResumenPagoViaje;
   estado: "completado" | "cancelado";
   /** Estrellas que el pasajero le dio al conductor (1 a 5), si calificó */
   calificacion?: number;

@@ -1,7 +1,7 @@
-export interface CoordenadaPunto {
-  latitude: number;
-  longitude: number;
-}
+import type { PuntoMapa } from "../types/tiposMapa";
+import { calcularMinutos, calcularTarifa, distanciaKm } from "../utils/viaje.ts";
+
+export type CoordenadaPunto = PuntoMapa;
 
 export interface ResultadoRutaMototaxi {
   coordenadasRuta: CoordenadaPunto[];
@@ -9,132 +9,106 @@ export interface ResultadoRutaMototaxi {
   distanciaKm: number;
   duracionEstimadaMinutos: number;
   tarifaSugeridaPen: number;
-  // true cuando OSRM falló y la ruta es una línea recta aproximada (hay que avisar al usuario)
   esRespaldo: boolean;
 }
 
-// Caché en memoria: si se pide otra vez la misma ruta, no se vuelve a consultar OSRM.
-// Las coordenadas se redondean a 5 decimales (~1 m) para que pequeñas variaciones del GPS
-// cuenten como la misma ruta. Solo se guardan rutas reales, nunca las de respaldo,
-// para que la próxima vez se reintente con OSRM.
 const cacheRutas = new Map<string, ResultadoRutaMototaxi>();
 const LIMITE_CACHE = 30;
 
-function claveRuta(origen: CoordenadaPunto, destino: CoordenadaPunto) {
+export function claveRuta(origen: PuntoMapa, destino: PuntoMapa) {
   return [origen.latitude, origen.longitude, destino.latitude, destino.longitude]
-    .map((valor) => valor.toFixed(5))
+    .map((valor) => {
+      const redondeado = valor.toFixed(5);
+      return redondeado === "-0.00000" ? "0.00000" : redondeado;
+    })
     .join(",");
 }
 
-/**
- * Servicio de trazado de rutas viales reales para viajes.
- * Emplea OSRM público con reintento automático y fallback euclidiano resiliente.
- */
+type RutaOsrm = { distance?: unknown; geometry?: { coordinates?: unknown } };
+
+function interpretarRuta(datos: unknown) {
+  const respuesta = datos as { routes?: RutaOsrm[] } | null;
+  const ruta = Array.isArray(respuesta?.routes) ? respuesta.routes[0] : undefined;
+  const metros = ruta?.distance;
+  const coords = ruta?.geometry?.coordinates;
+  if (typeof metros !== "number" || !Number.isFinite(metros) || metros < 0 ||
+      !Array.isArray(coords) || coords.length < 2) {
+    throw new Error("La respuesta de ruta no es válida.");
+  }
+  const puntos = coords.map((punto) => {
+    if (!Array.isArray(punto) || !Number.isFinite(punto[0]) || !Number.isFinite(punto[1]) ||
+        Math.abs(punto[0]) > 180 || Math.abs(punto[1]) > 90) {
+      throw new Error("La respuesta de ruta contiene un punto inválido.");
+    }
+    return { longitude: punto[0] as number, latitude: punto[1] as number };
+  });
+  return { metros, puntos };
+}
+
+function crearResultado(metros: number, puntos: PuntoMapa[], esRespaldo: boolean): ResultadoRutaMototaxi {
+  const km = metros / 1000;
+  return {
+    coordenadasRuta: puntos,
+    distanciaMetros: metros,
+    distanciaKm: Number(km.toFixed(2)),
+    duracionEstimadaMinutos: calcularMinutos(km, "normal"),
+    tarifaSugeridaPen: calcularTarifa(km, "normal"),
+    esRespaldo,
+  };
+}
+
 export async function calcularRutaMototaxi(
-  origen: CoordenadaPunto,
-  destino: CoordenadaPunto
+  origen: PuntoMapa,
+  destino: PuntoMapa,
+  signal?: AbortSignal
 ): Promise<ResultadoRutaMototaxi> {
+  const verificarCancelacion = () => {
+    if (signal?.aborted) throw new Error("Consulta de ruta cancelada.");
+  };
+
+  verificarCancelacion();
   const clave = claveRuta(origen, destino);
   const enCache = cacheRutas.get(clave);
   if (enCache) return enCache;
 
   const url = `https://router.project-osrm.org/route/v1/driving/${origen.longitude},${origen.latitude};${destino.longitude},${destino.latitude}?overview=full&geometries=geojson&steps=false`;
 
-  const intentarPeticion = async (timeoutMs: number): Promise<any> => {
+  const consultar = async (timeoutMs: number) => {
+    verificarCancelacion();
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const cancelar = () => controller.abort();
+    signal?.addEventListener("abort", cancelar);
+    const timeout = setTimeout(cancelar, timeoutMs);
     try {
       const respuesta = await fetch(url, { signal: controller.signal });
-      clearTimeout(timeoutId);
-      if (!respuesta.ok) {
-        throw new Error(`Servidor OSRM HTTP ${respuesta.status}`);
-      }
-      return await respuesta.json();
-    } catch (e) {
-      clearTimeout(timeoutId);
-      throw e;
+      if (!respuesta.ok) throw new Error(`Servidor OSRM HTTP ${respuesta.status}`);
+      const datos: unknown = await respuesta.json();
+      verificarCancelacion();
+      return interpretarRuta(datos);
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort", cancelar);
     }
   };
 
   try {
-    let data: any = null;
+    let ruta;
     try {
-      data = await intentarPeticion(5000);
-    } catch (primerError) {
-      console.warn("Reintentando consulta a OSRM tras fallo inicial:", primerError);
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      data = await intentarPeticion(4000);
+      ruta = await consultar(5000);
+    } catch {
+      verificarCancelacion();
+      ruta = await consultar(4000);
     }
-
-    if (!data?.routes || data.routes.length === 0) {
-      throw new Error("No se encontró una ruta vial conectada.");
-    }
-
-    const ruta = data.routes[0];
-    const distanciaMetros = Number(ruta.distance || 0);
-    const distanciaKm = Number((distanciaMetros / 1000).toFixed(2));
-
-    // Estimación base; se reemplaza por datos del servidor de rutas si se agregan.
-    const duracionEstimadaMinutos = Math.max(3, Math.ceil(distanciaKm / (22 / 60)) + 2);
-
-    // Tarifa referencial en soles por distancia recorrida.
-    const tarifaSugeridaPen = distanciaKm <= 1.5
-      ? 3.00
-      : Number((3.00 + (distanciaKm - 1.5) * 1.50).toFixed(2));
-
-    const coordenadasRuta: CoordenadaPunto[] = (ruta.geometry?.coordinates || []).map(
-      (coord: [number, number]) => ({
-        latitude: coord[1],
-        longitude: coord[0],
-      })
-    );
-
-    // Si OSRM responde sin geometría útil, se trata como fallo para usar el respaldo.
-    if (coordenadasRuta.length < 2) {
-      throw new Error("La ruta de OSRM no trae puntos suficientes.");
-    }
-
-    const resultado: ResultadoRutaMototaxi = {
-      coordenadasRuta,
-      distanciaMetros,
-      distanciaKm,
-      duracionEstimadaMinutos,
-      tarifaSugeridaPen,
-      esRespaldo: false,
-    };
-
-    // Se borra la ruta más antigua si la caché ya está llena.
+    verificarCancelacion();
+    const resultado = crearResultado(ruta.metros, ruta.puntos, false);
     if (cacheRutas.size >= LIMITE_CACHE) {
-      const masAntigua = cacheRutas.keys().next().value;
-      if (masAntigua !== undefined) cacheRutas.delete(masAntigua);
+      const antigua = cacheRutas.keys().next().value;
+      if (antigua !== undefined) cacheRutas.delete(antigua);
     }
     cacheRutas.set(clave, resultado);
-
     return resultado;
-  } catch (err) {
-    console.warn("Fallo persistente al consultar OSRM, generando ruta de respaldo:", err);
-
-    // Distancia de gran círculo: el cálculo plano anterior distorsionaba
-    // las rutas lejos del ecuador, especialmente al comparar longitudes.
-    const aRadianes = (grados: number) => (grados * Math.PI) / 180;
-    const diferenciaLatitud = aRadianes(destino.latitude - origen.latitude);
-    const diferenciaLongitud = aRadianes(destino.longitude - origen.longitude);
-    const haversine =
-      Math.sin(diferenciaLatitud / 2) ** 2 +
-      Math.cos(aRadianes(origen.latitude)) *
-        Math.cos(aRadianes(destino.latitude)) *
-        Math.sin(diferenciaLongitud / 2) ** 2;
-    const distAproxKm = Number(
-      (2 * 6371 * Math.asin(Math.sqrt(Math.min(1, haversine)))).toFixed(2)
-    );
-
-    return {
-      coordenadasRuta: [origen, destino],
-      distanciaMetros: Math.round(distAproxKm * 1000),
-      distanciaKm: distAproxKm,
-      duracionEstimadaMinutos: Math.max(4, Math.ceil(distAproxKm * 3)),
-      tarifaSugeridaPen: Math.max(3.00, Number((2.00 + distAproxKm * 2.26).toFixed(2))),
-      esRespaldo: true,
-    };
+  } catch {
+    verificarCancelacion();
+    return crearResultado(Math.round(distanciaKm(origen, destino) * 1000), [origen, destino], true);
   }
 }

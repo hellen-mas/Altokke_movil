@@ -1,11 +1,13 @@
-import { useIsFocused } from "@react-navigation/native";
-import { useQuery } from "@tanstack/react-query";
+import { useIsFocused } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { supabase } from "@/shared/api/supabase";
 import { useSeguimientoViaje } from "../context/ViajeContext";
 import { useViajeStore } from "../store/viajeStore";
 import {
-  leerEstadoConductor, opcionesConsultaConductor, type AsignacionConductor, type AsignacionRegistrada,
+  leerEstadoConductor, opcionesConsultaConductor, type AsignacionConductor, type AsignacionRegistrada, type ConductorViaje,
 } from "../utils/consultaConductorViaje";
+import { coordenadasValidas } from "../services/geocodingService";
 import type { ViajePasajero } from "../utils/viajePasajero";
 
 export type { ConductorViaje } from "../utils/consultaConductorViaje";
@@ -37,6 +39,14 @@ function conciliar(asignacion: AsignacionConductor, observada: AsignacionRegistr
   actual.conciliarViajeActivo(asignacion.viajeId, asignacion.versionCuenta, observada);
 }
 
+const LIMITE_SIN_CAMBIOS_MS = 30000;
+type Lectura = ConductorViaje & { cambioPosicionEn: number };
+
+function registrarLectura(conductor: ConductorViaje, anterior: Lectura | null | undefined): Lectura {
+  const sinCambio = anterior?.lat === conductor.lat && anterior.lng === conductor.lng;
+  return { ...conductor, cambioPosicionEn: sinCambio ? anterior.cambioPosicionEn : Date.now() };
+}
+
 export function useConductorViaje(viaje: ViajePasajero | null, refrescarCadaMs?: number) {
   const visible = useIsFocused();
   const { appActiva } = useSeguimientoViaje();
@@ -51,17 +61,40 @@ export function useConductorViaje(viaje: ViajePasajero | null, refrescarCadaMs?:
   } : null;
 
   const consultar = Boolean(asignacion && visible && appActiva);
+  const queryClient = useQueryClient();
+  const opciones = opcionesConsultaConductor(asignacion, leerConductor, leerAsignacion, conciliar);
   const consulta = useQuery({
-    ...opcionesConsultaConductor(asignacion, leerConductor, leerAsignacion, conciliar),
+    ...opciones,
+    queryFn: async (contexto): Promise<Lectura | null> => {
+      const conductor = await opciones.queryFn(contexto);
+      if (!conductor) return null;
+      const anterior = queryClient.getQueryData<Lectura | null>(opciones.queryKey);
+      return registrarLectura(conductor, anterior);
+    },
     enabled: consultar,
     refetchInterval: consultar ? refrescarCadaMs ?? false : false,
+    refetchOnReconnect: "always",
   });
+  const lectura = asignacion ? consulta.data : null;
+  const punto = lectura?.lat != null && lectura.lng != null
+    ? { latitude: lectura.lat, longitude: lectura.lng }
+    : null;
+  const posicion = punto && coordenadasValidas(punto) ? punto : null;
+  const caducaEn = lectura?.cambioPosicionEn ? lectura.cambioPosicionEn + LIMITE_SIN_CAMBIOS_MS : null;
+  const [vencida, setVencida] = useState<number | null>(null);
+  useEffect(() => {
+    if (!caducaEn) return;
+    const reloj = setTimeout(() => setVencida(caducaEn), Math.max(0, caducaEn - Date.now()));
+    return () => clearTimeout(reloj);
+  }, [caducaEn]);
 
   return {
     ...(porVerificar
       ? { estado: errorViaje ? "error" as const : "cargando" as const, conductor: null }
       : leerEstadoConductor(asignacion, consulta)),
     asignacion: asignacion ? JSON.stringify(asignacion) : null,
+    posicion,
+    posicionDesactualizada: Boolean(posicion && (consulta.isError || vencida === caducaEn)),
     reintentar: () => {
       if (porVerificar) void useViajeStore.getState().recuperarViajeActivo();
       else if (consultar) void consulta.refetch({ cancelRefetch: false });

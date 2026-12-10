@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import "react-native-url-polyfill/auto";
 import type { Database } from "@/shared/types/database.types";
 import { almacenamientoSeguro } from "@/shared/api/almacenamientoSeguro";
+import { describirErrorBackend } from "@/shared/utils/erroresDatabase";
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const supabaseKey =
@@ -41,6 +42,7 @@ export async function invocarEdgeFunction<T>(
       let mensaje = "No se pudo completar la operación con el servidor.";
       let codigo: string | undefined;
       let estadoHttp: number | undefined;
+      let diagnostico = describirErrorBackend(error);
 
       const contexto: unknown = error.context;
       if (
@@ -75,6 +77,11 @@ export async function invocarEdgeFunction<T>(
             !Array.isArray(detalle)
           ) {
             const datos = detalle as Record<string, unknown>;
+            const campos = describirErrorBackend(datos);
+            diagnostico = {
+              ...campos,
+              message: typeof datos.error === "string" ? datos.error : campos.message,
+            };
             if (typeof datos.error === "string") {
               mensaje = datos.error;
             } else if (typeof datos.message === "string") {
@@ -104,7 +111,7 @@ export async function invocarEdgeFunction<T>(
         mensaje = `No se pudo completar la operación (HTTP ${estadoHttp}).`;
       }
 
-      const fallo = new Error(mensaje) as Error & {
+      const fallo = new Error(mensaje, { cause: diagnostico }) as Error & {
         code?: string;
         status?: number;
       };
@@ -115,7 +122,8 @@ export async function invocarEdgeFunction<T>(
 
     if (data && typeof data === "object" && "error" in data && data.error) {
       const respuesta = data as { error: unknown; code?: unknown };
-      const fallo = new Error(String(respuesta.error)) as Error & {
+      const diagnostico = describirErrorBackend(respuesta.error);
+      const fallo = new Error(diagnostico.message ?? "No se pudo completar la operación con el servidor.", { cause: diagnostico }) as Error & {
         code?: string;
       };
       if (typeof respuesta.code === "string") {

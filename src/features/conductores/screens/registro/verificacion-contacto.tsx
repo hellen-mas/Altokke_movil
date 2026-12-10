@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
   },
 
   formulario: {
-    width: "100%",
+    alignSelf: "stretch",
     gap: 14,
     marginTop: 16,
   },

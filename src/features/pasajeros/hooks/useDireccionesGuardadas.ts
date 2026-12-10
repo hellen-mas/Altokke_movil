@@ -8,7 +8,9 @@ import {
   DireccionGuardada,
   pasajeroService,
 } from "@/features/pasajeros/services/pasajeroService";
-import { useViaje } from "@/features/viajes/context/ViajeContext";
+import { useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { useAuthStore } from "@/features/autenticacion/store/authStore";
 import type { PuntoMapa } from "@/features/viajes/types/tiposMapa";
 import { useReverseGeocode } from "@/features/pasajeros/hooks/useReverseGeocode";
 
@@ -27,8 +29,10 @@ export const ICONOS_DISPONIBLES: {
 
 export function useDireccionesGuardadas() {
   const { userId } = useAuth();
-  const { perfil, recargar } = usePerfilPasajero();
-  const { setDestino } = useViaje();
+  const { perfil, recargar, error, cargando } = usePerfilPasajero();
+  const { setDestino, versionCuenta } = useViaje();
+  const { abrirViaje } = useSeguimientoViaje();
+  const revisando = useRef(false);
   const mapaRef = useRef<any>(null);
 
   const [modalVisible, setModalVisible] = useState(false);
@@ -157,7 +161,7 @@ export function useDireccionesGuardadas() {
   ]);
 
   const pedirViajeHacia = useCallback(
-    (lugar: DireccionGuardada) => {
+    async (lugar: DireccionGuardada) => {
       const coordenadas = lugar.coordenadas;
 
       if (
@@ -184,6 +188,20 @@ export function useDireccionesGuardadas() {
         return;
       }
 
+      if (revisando.current || useAuthStore.getState().userId !== userId) return;
+      revisando.current = true;
+      try {
+        await useViajeStore.getState().recuperarViajeActivo({ silenciosa: true });
+      } finally {
+        revisando.current = false;
+      }
+      const estado = useViajeStore.getState();
+      if (estado.versionCuenta !== versionCuenta) return;
+      if (estado.recuperacion !== "ausente") {
+        if (estado.viajeActivo) abrirViaje();
+        else Alert.alert("No pudimos verificar tu viaje", "Inténtalo de nuevo.");
+        return;
+      }
       setDestino({
         id: lugar.id,
         nombre: lugar.nombre,
@@ -193,7 +211,7 @@ export function useDireccionesGuardadas() {
 
       router.push("/confirmar-viaje");
     },
-    [setDestino]
+    [setDestino, userId, versionCuenta, abrirViaje]
   );
 
   const eliminarDireccion = useCallback(
@@ -212,6 +230,9 @@ export function useDireccionesGuardadas() {
 
   return {
     direccionesGuardadas,
+    errorDirecciones: error,
+    cargandoDirecciones: cargando,
+    recargarDirecciones: recargar,
     modalVisible,
     nombre,
     setNombre,

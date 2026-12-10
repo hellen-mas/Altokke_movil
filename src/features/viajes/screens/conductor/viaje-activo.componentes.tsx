@@ -1,18 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Linking, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
-import { useUbicacionConductor } from "@/features/conductores/store/ubicacionConductorStore";
 import type { ColoresConductor } from "@/features/conductores/theme/temaConductor";
-import { BarraProgresoViaje } from "@/features/viajes/components/BarraProgresoViaje";
-import { BotonSosEmergencia } from "@/features/viajes/components/BotonSosEmergencia";
 import { IconoMototaxi } from "@/features/viajes/components/IconoMototaxi";
-import { MapaBase } from "@/features/viajes/components/MapaBase";
-import { CENTRO_BAGUA } from "@/features/viajes/constants/pasajero";
-import { usePuntoConLimite } from "@/features/viajes/hooks/use-punto-con-limite";
-import { useRutaReal } from "@/features/viajes/hooks/use-ruta-real";
-import { metaDeNavegacion, puntoValido, tiempoEsperando, urlNavegacion } from "@/features/viajes/utils/navegacionConductor";
 import { formatearSoles } from "@/shared/utils/formato";
 import type { crearEstilos } from "./viaje-activo.styles";
 
@@ -29,16 +20,6 @@ export const ACCION_POR_ESTADO: Record<
   esperando_pasajero: { texto: "Iniciar viaje", icono: "play", siguiente: "en_viaje" },
   en_viaje: { texto: "Finalizar carrera", icono: "flag", siguiente: "finalizado" },
 };
-
-export const ETAPA_POR_ESTADO: Record<string, number> = {
-  aceptado: 0,
-  en_camino_origen: 1,
-  esperando_pasajero: 2,
-  en_viaje: 3,
-  finalizado: 4,
-};
-
-export const ETAPAS_CONDUCTOR = ["Aceptado", "En camino", "Esperando", "En viaje", "Llegó"];
 
 export const TITULO_POR_ESTADO: Record<string, { titulo: string; descripcion: string }> = {
   aceptado: { titulo: "Viaje aceptado", descripcion: "Avisa cuando salgas a recoger al pasajero" },
@@ -296,125 +277,6 @@ export function VistaSinViajeConductor({
   );
 }
 
-function TiempoEspera({ styles, desde }: { styles: EstilosViaje; desde: string | null }) {
-  const [ahora, setAhora] = useState(() => Date.now());
-  useEffect(() => {
-    const intervalo = setInterval(() => setAhora(Date.now()), 1000);
-    return () => clearInterval(intervalo);
-  }, []);
-  const tiempo = tiempoEsperando(desde, ahora);
-  return <Text style={styles.textoEspera}>{tiempo ? `Esperando ${tiempo}` : "Tiempo de espera sin datos"}</Text>;
-}
-
-/** Va fuera del scroll: lo que se necesita en plena carrera no se pierde al desplazar. */
-export function BarraCarreraConductor({
-  styles,
-  estadoViaje,
-  viajeId,
-  recogida,
-  destino,
-  esperandoDesde,
-}: {
-  styles: EstilosViaje;
-  estadoViaje: string;
-  viajeId: string;
-  recogida: { latitude: number; longitude: number } | null;
-  destino: { latitude: number; longitude: number } | null;
-  esperandoDesde: string | null;
-}) {
-  const meta = metaDeNavegacion(estadoViaje);
-
-  const navegar = () => {
-    const punto = meta === "recogida" ? recogida : destino;
-    if (!punto) {
-      Alert.alert("Ubicación no disponible", "Este viaje no tiene coordenadas válidas. Usa la dirección escrita.");
-      return;
-    }
-    Linking.openURL(urlNavegacion(punto)).catch(() => {
-      Alert.alert("No se pudo abrir el mapa", `Busca estas coordenadas: ${punto.latitude}, ${punto.longitude}`);
-    });
-  };
-
-  return (
-    <View style={styles.barraCarrera}>
-      <View style={styles.barraCarreraPrincipal}>
-        {meta ? (
-          <Pressable style={styles.botonNavegar} onPress={navegar} accessibilityRole="button">
-            <Ionicons name="navigate" size={18} color="#FFFFFF" />
-            <Text style={styles.botonEtapaTexto}>
-              {meta === "recogida" ? "Navegar a la recogida" : "Navegar al destino"}
-            </Text>
-          </Pressable>
-        ) : (
-          <TiempoEspera styles={styles} desde={esperandoDesde} />
-        )}
-      </View>
-      <BotonSosEmergencia viajeId={viajeId} />
-    </View>
-  );
-}
-
-export function CabeceraYMapaViajeConductor({
-  styles,
-  encabezado,
-  estadoViaje,
-  viajeId,
-  origenLat,
-  origenLng,
-  destinoLat,
-  destinoLng,
-}: {
-  styles: EstilosViaje;
-  encabezado: { titulo: string; descripcion: string };
-  estadoViaje: string;
-  viajeId: string;
-  origenLat: number;
-  origenLng: number;
-  destinoLat: number;
-  destinoLng: number;
-}) {
-  // Se memorizan para que el mapa no vuelva a encuadrar en cada dibujado y respete el zoom manual
-  const origen = useMemo(() => puntoValido(origenLat, origenLng), [origenLat, origenLng]);
-  const destino = useMemo(() => puntoValido(destinoLat, destinoLng), [destinoLat, destinoLng]);
-
-  const posicion = useUbicacionConductor((estado) => estado.posicion);
-  const meta = metaDeNavegacion(estadoViaje);
-  // La posición se limita (50 m y 15 s) para no consultar la ruta con cada lectura del GPS
-  const ancla = usePuntoConLimite(meta ? posicion : null, `${viajeId}:${estadoViaje}`);
-  const { ruta: rutaRestante } = useRutaReal(ancla, meta === "recogida" ? origen : meta === "destino" ? destino : null);
-  const { ruta: rutaViaje } = useRutaReal(origen, destino);
-
-  return (
-    <>
-      <View style={styles.estadoRuta}>
-        <View style={styles.estadoIcono}>
-          <Ionicons name="navigate" size={20} color="#FFFFFF" />
-        </View>
-        <View style={styles.estadoInformacion}>
-          <Text style={styles.estadoTitulo}>{encabezado.titulo}</Text>
-          <Text style={styles.estadoDescripcion}>{encabezado.descripcion}</Text>
-        </View>
-      </View>
-
-      <BarraProgresoViaje
-        etapaActual={ETAPA_POR_ESTADO[estadoViaje] ?? 0}
-        etapas={ETAPAS_CONDUCTOR}
-      />
-
-      <View style={styles.mapaContainer}>
-        <MapaBase
-          centro={CENTRO_BAGUA}
-          origen={origen ?? undefined}
-          destino={destino ?? undefined}
-          ruta={ancla && rutaRestante.length > 1 ? rutaRestante : rutaViaje}
-          ubicacionActual={posicion}
-          style={styles.mapa}
-        />
-      </View>
-    </>
-  );
-}
-
 export function AccionesViajeConductor({
   styles,
   colores,
@@ -433,6 +295,7 @@ export function AccionesViajeConductor({
   onAvanzarEtapa,
   onConfirmarCobro,
   onAbrirCancelar,
+  onReportarIncidente,
 }: {
   styles: EstilosViaje;
   colores: ColoresConductor;
@@ -452,6 +315,7 @@ export function AccionesViajeConductor({
   onAvanzarEtapa: () => void;
   onConfirmarCobro: () => void;
   onAbrirCancelar: () => void;
+  onReportarIncidente: () => void;
 }) {
   return (
     <View style={styles.acciones}>
@@ -491,12 +355,7 @@ export function AccionesViajeConductor({
         <Pressable
           style={styles.botonCancelar}
           accessibilityRole="button"
-          onPress={() =>
-            router.push(
-              { pathname: "/conductor/cuenta/reportar-incidente", params: { origen: "viaje" } },
-              { withAnchor: true }
-            )
-          }
+          onPress={onReportarIncidente}
         >
           <Ionicons name="alert-circle-outline" size={19} color={colores.error} />
           <Text style={styles.botonCancelarTexto}>Reportar un incidente</Text>

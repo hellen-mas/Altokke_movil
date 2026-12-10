@@ -26,15 +26,6 @@ export default function InformacionPersonalConductor() {
     router.push("/conductor/cuenta/centro-ayuda");
   };
 
-  const campos = [
-    { icono: "person" as const, titulo: "Nombre completo", valor: perfil.nombre, editable: false },
-    { icono: "card" as const, titulo: "DNI", valor: perfil.dni || falta, editable: false },
-    { icono: "call" as const, titulo: "Teléfono", valor: perfil.telefono || falta, editable: false },
-    { icono: "mail" as const, titulo: "Correo electrónico", valor: perfil.correo || falta, editable: false },
-    { icono: "calendar" as const, titulo: "Fecha de nacimiento", valor: perfil.fechaNacimiento || falta, editable: false },
-    { icono: "people" as const, titulo: "Contacto de emergencia", valor: falta, editable: false },
-  ];
-
   return (
     <View style={styles.container}>
       <CabeceraConductor titulo="Información personal" mostrarAtras compacta />
@@ -51,15 +42,12 @@ export default function InformacionPersonalConductor() {
         <AvisoPerfil />
 
         <View style={styles.cardDatos}>
-          {campos.map((c) => (
-            <DatoPersonal
-              key={c.titulo}
-              icono={c.icono}
-              titulo={c.titulo}
-              valor={c.valor}
-              editable={false}
-            />
-          ))}
+          <DatoPersonal icono="person" titulo="Nombre completo" valor={perfil.nombre} />
+          <DatoPersonal icono="card" titulo="DNI" valor={perfil.dni || falta} />
+          <DatoPersonal icono="call" titulo="Teléfono" valor={perfil.telefono || falta} />
+          <DatoPersonal icono="mail" titulo="Correo electrónico" valor={perfil.correo || falta} />
+          <DatoPersonal icono="calendar" titulo="Fecha de nacimiento" valor={perfil.fechaNacimiento || falta} />
+          <DatoPersonal icono="people" titulo="Contacto de emergencia" valor={falta} />
         </View>
 
         <Pressable

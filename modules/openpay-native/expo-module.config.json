@@ -3,6 +3,12 @@
   "android": {
     "modules": [
       "expo.modules.openpaynative.OpenpayNativeModule"
+    ],
+    "gradleAarProjects": [
+      {
+        "name": "sdk",
+        "aarFilePath": "android/libs/openpay-android-release.aar"
+      }
     ]
   }
 }

@@ -4,26 +4,25 @@ import {
   ContenedorPantalla,
   EncabezadoPagina,
   MedidorPasswordSeguro,
-  PiePaginaAutenticacion,
 } from "@/shared/components/ui";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { useAuthStore } from "@/features/autenticacion/store/authStore";
 import { useCambiarPassword } from "@/features/autenticacion/hooks/useCambiarPassword";
 import { esquemaNuevaContrasena } from "@/features/autenticacion/utils/validacionesAuth";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { LinearGradient } from "expo-linear-gradient";
-import { router, useLocalSearchParams } from "expo-router";
+import { router } from "expo-router";
 import React from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Alert, StyleSheet, View } from "react-native";
 
 export default function NuevoPasswordScreen() {
-  const { origen } = useLocalSearchParams<{
-    origen?: string;
-  }>();
-  const esRecuperacionConductor = origen === "conductor";
-
+  const logout = useAuthStore((s) => s.logout);
+  const pendiente = useAuthStore((s) => s.recuperacionPendiente);
   const { colores, esOscuro } = useAltokkeTheme();
   const { cargando, cambiarPassword } = useCambiarPassword({
+    enRecuperacion: true,
+    cerrarSesionAlTerminar: true,
     onExito: () => {
       Alert.alert(
         "Contraseña actualizada",
@@ -92,28 +91,19 @@ export default function NuevoPasswordScreen() {
                   "Las contraseñas no coinciden o no cumplen con los requisitos de seguridad."
                 )
               )}
-              disabled={cargando}
+              disabled={cargando || !pendiente}
             />
           </View>
         </View>
 
         <View style={styles.bottomContainer}>
-          <PiePaginaAutenticacion
-            textoPregunta={
-              esRecuperacionConductor
-                ? "¿Deseas cancelar la recuperación?"
-                : "¿Deseas cancelar?"
-            }
-            textoEnlace={
-              esRecuperacionConductor
-                ? "Volver a mi cuenta"
-                : "Iniciar sesión"
-            }
-            ruta={
-              esRecuperacionConductor
-                ? "/conductor/cuenta"
-                : "/login"
-            }
+          <BotonPrincipal
+            titulo={pendiente ? "Cancelar recuperación" : "Solicitar un nuevo código"}
+            disabled={cargando}
+            onPress={() => {
+              if (pendiente) void logout().then(() => router.replace("/login"));
+              else router.replace("/recuperar-cuenta");
+            }}
           />
         </View>
       </ContenedorPantalla>

@@ -1,7 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useIsFocused } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   FlatList,
   KeyboardAvoidingView,
@@ -15,9 +17,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import {
-  useInAppComunicacion,
-} from "@/features/viajes/hooks/useInAppComunicacion";
+import { useInAppComunicacion } from "@/features/viajes/hooks/useInAppComunicacion";
+import { useUserId, useUserRole } from "@/features/autenticacion/hooks/useAuth";
+import { idChat, instanteChat, textoChat, type ContextoChat } from "../utils/chatViaje";
 
 export interface ModalChatInAppProps {
   visible: boolean;
@@ -26,71 +28,62 @@ export interface ModalChatInAppProps {
   usuarioActualId: string | null;
   rolUsuario: "conductor" | "pasajero";
   fotoParticipante?: string | null;
+  interlocutorId?: string;
+  aceptadoEn?: string | null;
+  verificando?: boolean;
 }
 
 export function ModalChatInApp({
-  visible,
-  onCerrar,
-  viajeId,
-  usuarioActualId,
-  rolUsuario,
-  fotoParticipante,
+  visible, onCerrar, viajeId, usuarioActualId, rolUsuario, fotoParticipante, interlocutorId, aceptadoEn, verificando,
 }: ModalChatInAppProps) {
-  const { colores } = useAltokkeTheme();
-  const insets = useSafeAreaInsets();
-  const [texto, setTexto] = useState("");
-  const [enviando, setEnviando] = useState(false);
-  const [errorEnvio, setErrorEnvio] = useState(false);
+  const cuenta = useUserId();
+  const enfocada = useIsFocused();
+  const rolActual = useUserRole();
+  const contexto = useMemo<ContextoChat | null>(() =>
+    idChat(viajeId) && idChat(usuarioActualId) && cuenta === usuarioActualId && rolActual === rolUsuario &&
+    (rolUsuario === "conductor" || idChat(interlocutorId))
+      ? { viajeId, usuarioId: usuarioActualId, rol: rolUsuario, interlocutorId, aceptadoEn } : null,
+    [viajeId, usuarioActualId, cuenta, rolActual, rolUsuario, interlocutorId, aceptadoEn]);
+  const clave = contexto ? JSON.stringify(contexto) : null;
+  const [claveAbierta, setClaveAbierta] = useState<string | null>(null);
 
-  const {
-    mensajes,
-    cargando,
-    quickRepliesDisponibles,
-    enviarTexto,
-    enviarQuickReply,
-    marcarComoLeidos,
-  } = useInAppComunicacion({
-    viajeId,
-    usuarioActualId,
-    rolUsuario,
-  });
-
-  const mensajesRecientes = useMemo(() => [...mensajes].reverse(), [mensajes]);
+  if (!visible && claveAbierta !== null) setClaveAbierta(null);
+  if (visible && enfocada && clave && claveAbierta === null) setClaveAbierta(clave);
 
   useEffect(() => {
-    if (visible) {
-      marcarComoLeidos();
-    }
-  }, [visible, marcarComoLeidos]);
+    if (visible && (!enfocada || !clave || (claveAbierta && claveAbierta !== clave))) onCerrar();
+  }, [visible, enfocada, clave, claveAbierta, onCerrar]);
 
-  const handleEnviar = async () => {
-    if (!texto.trim() || enviando) return;
-    const contenido = texto.trim();
-    setErrorEnvio(false);
-    setEnviando(true);
-    try {
-      const enviado = await enviarTexto(contenido);
-      if (enviado) setTexto((actual) => actual.trim() === contenido ? "" : actual);
-      else setErrorEnvio(true);
-    } finally {
-      setEnviando(false);
-    }
-  };
+  if (!contexto) return null;
+  return <ContenidoModalChat key={clave} contexto={contexto} onCerrar={onCerrar}
+    visible={visible && enfocada && claveAbierta === clave} verificando={verificando} fotoParticipante={fotoParticipante} />;
+}
 
-  const handleQuickReply = async (item: (typeof quickRepliesDisponibles)[number]) => {
-    if (enviando) return;
-    setEnviando(true);
-    try {
-      setErrorEnvio(false);
-      if (!(await enviarQuickReply(item))) setErrorEnvio(true);
-    } finally {
-      setEnviando(false);
+function ContenidoModalChat({
+  contexto, visible, onCerrar, fotoParticipante, verificando,
+}: Pick<ModalChatInAppProps, "visible" | "onCerrar" | "fotoParticipante" | "verificando"> & { contexto: ContextoChat }) {
+  const { colores } = useAltokkeTheme();
+  const insets = useSafeAreaInsets();
+  const {
+    mensajes, cargando, errorCarga, errorConexion, errorLectura, errorEnvio, enviando, habilitado, cerrada,
+    borrador: texto, cambiarBorrador, quickRepliesDisponibles, enviarTexto, enviarQuickReply,
+    recargar, reintentarLectura, habilitarEnvio,
+  } = useInAppComunicacion(contexto, visible && !verificando);
+  const { rol: rolUsuario, usuarioId: usuarioActualId } = contexto;
+  const mensajesRecientes = useMemo(() => habilitado && !verificando ? [...mensajes].reverse() : [],
+    [habilitado, verificando, mensajes]);
+  const envioBloqueado = !habilitado || verificando || enviando || errorEnvio === "incierto";
+
+  useEffect(() => {
+    if (visible && cerrada) {
+      onCerrar();
+      Alert.alert("Chat no disponible", "El chat se cerró o cambió la asignación del viaje.");
     }
-  };
+  }, [visible, cerrada, onCerrar]);
 
   return (
     <Modal
-      visible={visible}
+      visible={visible && !cerrada}
       animationType="slide"
       transparent={false}
       onRequestClose={onCerrar}
@@ -130,24 +123,45 @@ export function ModalChatInApp({
           </Pressable>
         </View>
 
+        {(errorCarga || errorConexion) && (
+          <View style={styles.avisoChat}>
+            <Text accessibilityRole="alert" style={{ color: colores.texto }}>
+              {errorCarga ? "No se pudieron consultar los mensajes." : "Se interrumpió la conexión en vivo."}
+            </Text>
+            <Pressable accessibilityRole="button" onPress={() => void recargar()} disabled={cargando}>
+              <Text style={{ color: colores.primario }}>Volver a consultar</Text>
+            </Pressable>
+          </View>
+        )}
+        {errorLectura && (
+          <View style={styles.avisoChat}>
+            <Text accessibilityRole="alert" style={{ color: colores.texto }}>
+              No se pudo confirmar la lectura de algunos mensajes.
+            </Text>
+            <Pressable accessibilityRole="button" onPress={reintentarLectura}>
+              <Text style={{ color: colores.primario }}>Reintentar lectura</Text>
+            </Pressable>
+          </View>
+        )}
+
         {/* Lista de mensajes */}
-        {cargando && mensajes.length === 0 ? (
+        {(verificando || cargando) && mensajesRecientes.length === 0 ? (
           <View style={styles.centro}>
             <ActivityIndicator size="small" color={colores.primario} />
             <Text style={[styles.textoVacio, { color: colores.secundario }]}>
-              Cargando mensajes...
+              {verificando ? "Verificando la asignación..." : "Cargando mensajes..."}
             </Text>
           </View>
-        ) : mensajes.length === 0 ? (
+        ) : mensajesRecientes.length === 0 ? (
           <View style={styles.centro}>
-            <Ionicons
-              name="chatbubbles-outline"
-              size={48}
-              color={colores.secundario}
-            />
-            <Text style={[styles.textoVacio, { color: colores.secundario }]}>
-              Comunícate de forma segura sin compartir tu número privado.
-            </Text>
+            {!errorCarga && (
+              <>
+                <Ionicons name="chatbubbles-outline" size={48} color={colores.secundario} />
+                <Text style={[styles.textoVacio, { color: colores.secundario }]}>
+                  Comunícate de forma segura sin compartir tu número privado.
+                </Text>
+              </>
+            )}
           </View>
         ) : (
           <FlatList
@@ -159,7 +173,7 @@ export function ModalChatInApp({
             showsVerticalScrollIndicator={false}
             renderItem={({ item }) => {
               const esMio = item.remitente_id === usuarioActualId;
-              const hora = new Date(item.creado_en).toLocaleTimeString("es-PE", {
+              const hora = new Date(instanteChat(item.creado_en)).toLocaleTimeString("es-PE", {
                 hour: "2-digit",
                 minute: "2-digit",
               });
@@ -229,8 +243,8 @@ export function ModalChatInApp({
                     borderColor: colores.linea,
                   },
                 ]}
-                onPress={() => handleQuickReply(item)}
-                disabled={enviando}
+                onPress={() => void enviarQuickReply(item.texto)}
+                disabled={envioBloqueado}
               >
                 <Text style={[styles.pillTexto, { color: colores.texto }]}>
                   {item.texto}
@@ -241,9 +255,18 @@ export function ModalChatInApp({
         </View>
 
         {errorEnvio && (
-          <Text accessibilityRole="alert" style={{ color: colores.texto, paddingHorizontal: 16 }}>
-            No se pudo enviar el mensaje. Inténtalo de nuevo.
-          </Text>
+          <View style={styles.avisoChat}>
+            <Text accessibilityRole="alert" style={{ color: colores.texto }}>
+              {errorEnvio === "incierto"
+                ? "El mensaje pudo haberse enviado. Revisa el chat antes de volver a enviarlo."
+                : "No se pudo enviar el mensaje. Inténtalo de nuevo."}
+            </Text>
+            {errorEnvio === "incierto" && !cargando && !errorCarga && (
+              <Pressable accessibilityRole="button" onPress={habilitarEnvio}>
+                <Text style={{ color: colores.primario }}>Ya revisé el chat</Text>
+              </Pressable>
+            )}
+          </View>
         )}
 
         {/* Input para escribir */}
@@ -269,9 +292,11 @@ export function ModalChatInApp({
             placeholder="Escribe un mensaje..."
             placeholderTextColor={colores.secundario}
             value={texto}
-            onChangeText={setTexto}
+            onChangeText={cambiarBorrador}
+            editable={habilitado && !verificando}
+            maxLength={500}
             returnKeyType="send"
-            onSubmitEditing={handleEnviar}
+            onSubmitEditing={() => void enviarTexto()}
             multiline={false}
           />
 
@@ -279,10 +304,10 @@ export function ModalChatInApp({
             style={[
               styles.botonEnviar,
               { backgroundColor: colores.primario },
-              (!texto.trim() || enviando) && { opacity: 0.5 },
+              (!textoChat(texto) || envioBloqueado) && { opacity: 0.5 },
             ]}
-            onPress={handleEnviar}
-            disabled={!texto.trim() || enviando}
+            onPress={() => void enviarTexto()}
+            disabled={!textoChat(texto) || envioBloqueado}
           >
             {enviando ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
@@ -297,6 +322,7 @@ export function ModalChatInApp({
 }
 
 const styles = StyleSheet.create({
+  avisoChat: { paddingHorizontal: 16, paddingVertical: 6 },
   contenedor: {
     flex: 1,
   },

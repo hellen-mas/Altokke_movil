@@ -9,6 +9,7 @@ import {
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
 import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { AvisoMapaViaje } from "@/features/viajes/components/AvisoMapaViaje";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { ContenidoViajeActivo } from "@/features/viajes/components/ContenidoViajeActivo";
 import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
@@ -21,16 +22,18 @@ import {
 import { useResumenViajeActivo } from "@/features/viajes/hooks/use-resumen-viaje";
 import { useClaveViaje, useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
 import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { useAperturaChatPasajero } from "@/features/viajes/hooks/useInAppComunicacion";
 import { useCancelarViaje } from "@/features/viajes/hooks/use-cancelar-viaje";
 import { usePuntoConLimite } from "@/features/viajes/hooks/use-punto-con-limite";
 import { useRutaReal } from "@/features/viajes/hooks/use-ruta-real";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
-import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import {
   formatearHora,
-  formatearSoles,
 } from "@/features/viajes/utils/viaje";
+import { obtenerResumenPago } from "@/features/viajes/utils/pagoViajePasajero";
+import { router } from "expo-router";
+import { horasRegistradasViaje } from "@/features/viajes/utils/viajePasajero";
 import { ModalCancelarViaje } from "../../components/ModalCancelarViaje";
 
 // Estados reales del viaje, en el orden en que avanza la barra de progreso
@@ -68,17 +71,15 @@ function SeguimientoActivo() {
   const [margenMapa, setMargenMapa] = useState(0);
   // Parte de la lista escondida bajo la pantalla según la posición del panel.
   const [espacioOculto, setEspacioOculto] = useState(ESPACIO_OCULTO_PANEL);
-  const { userId } = useAuth();
   const { viajeActivo: viaje, viajeActivoId, recuperacion, versionCuenta } = useViaje();
   const { conectado, conexionViaje, abrirViaje } = useSeguimientoViaje();
   const resumen = useResumenViajeActivo(viaje);
-  const [horaSalida] = useState(() => new Date());
-  const [asignacionChat, setAsignacionChat] = useState<string | null>(null);
 
   const consultaConductor = useConductorViaje(
     viaje, viaje?.estado === "finalizado" ? undefined : REFRESCO_UBICACION_MS,
   );
-  const { conductor, asignacion } = consultaConductor;
+  const { conductor, asignacion, posicion: ubicacionReal, posicionDesactualizada } = consultaConductor;
+  const { abrir: abrirChat, ...modalChat } = useAperturaChatPasajero(viaje);
 
   const estadoViaje = viaje?.estado ?? undefined;
   const etapa = estadoViaje ? ESTADOS_PROGRESO.indexOf(estadoViaje) : -1;
@@ -93,12 +94,6 @@ function SeguimientoActivo() {
     confirmarCancelacion,
   } = useCancelarViaje();
 
-  // Posición real del conductor (si la está enviando).
-  const ubicacionReal =
-    conductor?.lat != null && conductor?.lng != null
-      ? { latitude: conductor.lat, longitude: conductor.lng }
-      : null;
-
   // Tramo restante (P-06): del conductor al punto de recojo mientras va a buscar al
   // pasajero, y del conductor al destino durante el viaje. La posición se limita
   // (50 m y 15 s) para no consultar OSRM con cada actualización del GPS.
@@ -107,30 +102,31 @@ function SeguimientoActivo() {
   const objetivoConductor = yendoAlRecojo
     ? resumen?.origen
     : resumen?.destino.coordenadas;
-  const { ruta: rutaRestante } = useRutaReal(
+  const tramoRestante = useRutaReal(
     anclaConductor,
     terminado ? null : objetivoConductor
   );
 
-  if (!resumen || etapa < 0) return <EstadoRecuperacionViaje />;
+  if (!resumen || !viaje || etapa < 0) return <EstadoRecuperacionViaje />;
 
-  const { origen, origenLugar, destino, minutos, ruta, tarifa, tarifaAcordada } = resumen;
+  const { origen, origenLugar, destino, minutos, ruta } = resumen;
 
   // Con posición real se dibuja solo lo que falta recorrer; si no, la ruta completa.
-  const rutaMapa =
-    anclaConductor && !terminado && rutaRestante.length >= 2 ? rutaRestante : ruta;
+  const usarTramoRestante = Boolean(anclaConductor && !terminado && tramoRestante.ruta.length >= 2);
+  const rutaMapa = usarTramoRestante ? tramoRestante.ruta : ruta;
+  const posicionMoto = terminado ? null : ubicacionReal;
+  const ubicacionDesactualizada = !terminado && Boolean(posicionMoto) &&
+    (!conectado || posicionDesactualizada);
 
-  const posicionMoto =
-    conectado && ubicacionReal ? ubicacionReal : null;
-
-  const horaLlegada = minutos === null ? null : new Date(horaSalida.getTime() + minutos * 60000);
+  const { inicio: horaSalida, fin } = horasRegistradasViaje(viaje);
+  const horaLlegada = terminado ? fin : horaSalida && minutos !== null ? new Date(horaSalida.getTime() + minutos * 60000) : null;
 
   const compartirViaje = () => {
     Share.share({
       message: `Sigue mi viaje en Altokke: voy de ${origenLugar.nombre} a ${destino.nombre}.` +
-        (horaLlegada ? ` Llegada estimada: ${formatearHora(horaLlegada)}.` : ""),
-    }).catch((err) => {
-      console.warn("Aviso al compartir viaje:", err);
+        (horaLlegada ? ` ${terminado ? "Llegada registrada" : "Llegada estimada"}: ${formatearHora(horaLlegada)}.` : ""),
+    }).catch(() => {
+      Alert.alert("No se pudo compartir el viaje", "Inténtalo de nuevo.");
     });
   };
 
@@ -203,6 +199,12 @@ function SeguimientoActivo() {
           style={styles.mapaCompleto}
         />
 
+        <AvisoMapaViaje
+          aproximada={usarTramoRestante ? tramoRestante.esRespaldo : resumen.rutaEsRespaldo}
+          calculando={usarTramoRestante ? tramoRestante.cargando : resumen.cargandoRuta}
+          avisoUbicacion={ubicacionDesactualizada ? "Última posición del conductor. Sin actualización reciente." : undefined}
+        />
+
         {/* Botón de Pánico y Auxilio SOS */}
         <View style={styles.contenedorSos}>
           <BotonSosEmergencia
@@ -232,14 +234,13 @@ function SeguimientoActivo() {
               if (viajeActivoId) void useViajeStore.getState().conciliarViajeActivo(viajeActivoId, versionCuenta);
             }}
             terminado={terminado}
-            ubicacionReal={Boolean(ubicacionReal)}
+            ubicacionReal={Boolean(ubicacionReal) && !ubicacionDesactualizada}
             consultaConductor={consultaConductor}
             origenLugar={origenLugar}
             destino={destino}
             horaSalida={horaSalida}
             horaLlegada={horaLlegada}
-            tarifa={tarifa}
-            tarifaAcordada={tarifaAcordada}
+            pago={obtenerResumenPago(viaje)}
             esCancelable={esCancelable}
             cancelando={cancelando}
             colores={colores}
@@ -248,26 +249,23 @@ function SeguimientoActivo() {
                 "Comunicación segura",
                 "Por tu seguridad y privacidad (Ley 29733), comunícate con tu conductor a través del chat de la app.",
                 [
-                  { text: "Abrir chat", onPress: () => setAsignacionChat(asignacion) },
+                  { text: "Abrir chat", onPress: abrirChat },
                   { text: "Cancelar", style: "cancel" },
                 ]
               );
             }}
-            onEscribirConductor={() => setAsignacionChat(asignacion)}
+            onEscribirConductor={abrirChat}
             onCompartirViaje={compartirViaje}
+            onReportarProblema={() => router.push({ pathname: "/reportar-viaje", params: { viajeId: viaje.id } })}
             onSolicitarCancelacion={solicitarCancelacion}
             formatearHora={formatearHora}
-            formatearSoles={formatearSoles}
           />
         </PanelDeslizableViaje>
       </View>
 
       {/* MODAL DE CHAT IN-APP SEGURO */}
       <ModalChatInApp
-        visible={asignacion !== null && asignacion === asignacionChat}
-        onCerrar={() => setAsignacionChat(null)}
-        viajeId={viajeActivoId}
-        usuarioActualId={userId}
+        {...modalChat}
         rolUsuario="pasajero"
         fotoParticipante={conductor?.foto}
       />
@@ -383,6 +381,7 @@ const styles = StyleSheet.create({
   },
 
   tiempoValor: {
+    fontVariant: ["tabular-nums"],
     fontSize: 16,
     fontWeight: "800",
     color: "#286847",

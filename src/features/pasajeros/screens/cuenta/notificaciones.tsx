@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
-import { ScrollView, StyleSheet, Switch, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { Alert, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { EncabezadoPantalla } from "@/features/pasajeros/components/EncabezadoPantalla";
 import { ItemMenu } from "@/features/pasajeros/components/ItemMenu";
 import { useNotificaciones } from "@/features/notificaciones/hooks/useNotificaciones";
@@ -21,57 +21,28 @@ interface Opcion {
   subtitulo: string;
 }
 
-const TIPOS: Opcion[] = [
-  {
-    clave: "promociones",
-    icono: "pricetag-outline",
-    titulo: "Promociones y ofertas",
-    subtitulo: "Recibe novedades y descuentos exclusivos",
-  },
-  {
-    clave: "viaje",
-    icono: "navigate-outline",
-    titulo: "Actualizaciones de viaje",
-    subtitulo: "Estado de tu mototaxi en tiempo real",
-  },
-  {
-    clave: "recordatorios",
-    icono: "alarm-outline",
-    titulo: "Recordatorios",
-    subtitulo: "Avisos importantes y recomendaciones",
-  },
-];
-
-const CANALES: Opcion[] = [
-  {
-    clave: "correo",
-    icono: "mail-outline",
-    titulo: "Notificaciones por correo",
-    subtitulo: "Comprobantes y avisos en tu email",
-  },
-  {
-    clave: "push",
-    icono: "notifications-outline",
-    titulo: "Notificaciones push",
-    subtitulo: "Alertas emergentes en tu celular",
-  },
-  {
-    clave: "sms",
-    icono: "chatbubble-outline",
-    titulo: "Notificaciones por SMS",
-    subtitulo: "Mensajes de texto de seguridad",
-  },
-];
+const TIPOS: Opcion[] = [{
+  clave: "viaje", icono: "navigate-outline", titulo: "Actualizaciones de viaje",
+  subtitulo: "Avisos de tu viaje dentro de la aplicación",
+}];
 
 export default function Notificaciones() {
   const { colores } = useAltokkeTheme();
   const { preferencias, actualizarPreferencia } = useNotificaciones();
 
+  const bloqueo = useRef(false);
+  const [guardando, setGuardando] = useState(false);
   const cambiar = async (clave: Clave, value: boolean) => {
+    if (bloqueo.current) return;
+    bloqueo.current = true;
+    setGuardando(true);
     try {
       await actualizarPreferencia(clave, value);
-    } catch (err) {
-      console.warn("Aviso al guardar preferencias de notificación:", err);
+    } catch {
+      Alert.alert("No se pudo guardar", "Se conservó tu preferencia anterior.");
+    } finally {
+      bloqueo.current = false;
+      setGuardando(false);
     }
   };
 
@@ -85,6 +56,7 @@ export default function Notificaciones() {
       derecha={
         <Switch
           value={Boolean(preferencias[opcion.clave])}
+          disabled={guardando}
           onValueChange={(value) => cambiar(opcion.clave, value)}
           trackColor={{
             false: colores.progresoInactivo,
@@ -106,9 +78,6 @@ export default function Notificaciones() {
       >
         {TIPOS.map(renderItem)}
 
-        <View style={styles.separador} />
-
-        {CANALES.map(renderItem)}
       </ScrollView>
     </View>
   );
@@ -124,7 +93,4 @@ const styles = StyleSheet.create({
     paddingBottom: 30,
   },
 
-  separador: {
-    height: 16,
-  },
 });

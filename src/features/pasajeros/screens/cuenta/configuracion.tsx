@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -16,6 +16,7 @@ import { EncabezadoPantalla } from "@/features/pasajeros/components/EncabezadoPa
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { usePerfilPasajero } from "@/features/pasajeros/hooks/use-perfil-pasajero";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
+import { useAuthStore } from "@/features/autenticacion/store/authStore";
 import { authService } from "@/features/autenticacion/services/authService";
 import type { ModoApariencia } from "@/shared/theme/temaStore";
 
@@ -61,7 +62,7 @@ const CONFIGURACIONES: Record<ClaveModal, OpcionConfig> = {
   },
 };
 
-const CLAVES: ClaveModal[] = ["idioma", "tema", "unidades", "mapa"];
+const CLAVES: ClaveModal[] = ["tema"];
 
 const ETIQUETAS_TEMA: Record<ModoApariencia, string> = {
   automatico: "Automático (Sistema)",
@@ -86,7 +87,9 @@ function obtenerModoTema(valor: string): ModoApariencia {
 
 export default function Configuracion() {
   const { colores, modoPreferido, setModoPreferido } = useAltokkeTheme();
-  const { userId } = useAuth();
+  const { userId, logout } = useAuth();
+  const cerrandoCuenta = useRef(false);
+  const guardandoTema = useRef(false);
   const { perfil, guardarPreferencias } = usePerfilPasajero();
 
   const temaGuardado = perfil?.preferencias?.tema;
@@ -113,111 +116,31 @@ export default function Configuracion() {
   };
 
   const seleccionarOpcion = async (campo: ClavePreferencia, valor: string) => {
-    if (guardando) return;
-
-    if (!userId) {
-      Alert.alert(
-        "Sesión requerida",
-        "Inicia sesión para guardar tus preferencias.",
-      );
-      return;
-    }
-
-    const esCambioTema = campo === "tema";
-    const modoAnterior = modoPreferido;
-
-    const nuevoModo = esCambioTema ? obtenerModoTema(valor) : null;
-
+    if (campo !== "tema" || guardandoTema.current || cerrandoCuenta.current || !userId) return;
+    guardandoTema.current = true;
+    setGuardando(true);
     try {
-      setGuardando(true);
-
-      // Aplicar el tema inmediatamente.
-      if (nuevoModo) {
-        setModoPreferido(nuevoModo);
-      }
-
-      // Guardar la preferencia real en Supabase.
-      if (esCambioTema && nuevoModo) {
-        await guardarPreferencias({
-          tema: nuevoModo,
-        });
-      } else {
-        await guardarPreferencias({
-          [campo]: valor,
-        });
-      }
-
+      const modo = obtenerModoTema(valor);
+      await guardarPreferencias({ tema: modo });
+      if (useAuthStore.getState().userId !== userId) return;
+      setModoPreferido(modo);
       setModalClave(null);
     } catch {
-      // Restaurar el tema anterior si falla el guardado.
-      if (nuevoModo) {
-        setModoPreferido(modoAnterior);
-      }
-
-      Alert.alert(
-        "No se pudo guardar",
-        "Comprueba tu conexión e inténtalo nuevamente.",
-      );
+      Alert.alert("No se pudo guardar", "Se conservó la apariencia anterior.");
     } finally {
+      guardandoTema.current = false;
       setGuardando(false);
     }
   };
 
-  const [desactivandoCuenta, setDesactivandoCuenta] = useState(false);
-
-  const confirmarDesactivarCuenta = () => {
-    if (desactivandoCuenta || eliminandoCuenta) return;
-
-    Alert.alert(
-      "Desactivar cuenta",
-      "¿Deseas pausar temporalmente tu cuenta de Altokke? Tu perfil no estará visible y podrás reactivarla contactando con soporte.",
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Desactivar",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              setDesactivandoCuenta(true);
-              const servicio = authService as typeof authService & {
-                desactivarMiCuenta?: () => Promise<void>;
-              };
-              if (typeof servicio.desactivarMiCuenta === "function") {
-                await servicio.desactivarMiCuenta();
-              } else {
-                const usuario = await authService.obtenerUsuarioActual();
-                if (usuario?.id) {
-                  const { supabase } = await import("@/shared/api/supabase");
-                  await supabase
-                    .from("usuarios")
-                    .update({
-                      estado_cuenta: "desactivado",
-                      desactivado_en: new Date().toISOString(),
-                      motivo_desactivacion: "Solicitud del usuario",
-                    })
-                    .eq("id", usuario.id);
-                  await authService.cerrarSesion();
-                }
-              }
-              router.replace("/(auth)/bienvenida");
-            } catch (error: unknown) {
-              Alert.alert(
-                "No se pudo desactivar la cuenta",
-                error instanceof Error
-                  ? error.message
-                  : "Inténtalo nuevamente."
-              );
-            } finally {
-              setDesactivandoCuenta(false);
-            }
-          },
-        },
-      ]
-    );
-  };
+  const desactivandoCuenta = false;
+  const confirmarDesactivarCuenta = () => Alert.alert(
+    "Desactivación temporal no disponible",
+    "Por ahora puedes consultar esta opción con Soporte.",
+  );
 
   const confirmarEliminarCuenta = () => {
-    if (eliminandoCuenta) return;
+    if (cerrandoCuenta.current || guardandoTema.current || !userId) return;
 
     Alert.alert(
       "Eliminar cuenta",
@@ -228,10 +151,15 @@ export default function Configuracion() {
           text: "Eliminar cuenta",
           style: "destructive",
           onPress: async () => {
+            if (cerrandoCuenta.current || guardandoTema.current || useAuthStore.getState().userId !== userId) return;
+            cerrandoCuenta.current = true;
             try {
               setEliminandoCuenta(true);
-              await authService.eliminarMiCuenta();
-              router.replace("/(auth)/bienvenida");
+              await authService.eliminarMiCuenta(false);
+              if (useAuthStore.getState().userId === userId) {
+                await logout();
+                if (!useAuthStore.getState().userId) router.replace("/(auth)/bienvenida");
+              }
             } catch (error: unknown) {
               Alert.alert(
                 "No se pudo eliminar la cuenta",
@@ -240,6 +168,7 @@ export default function Configuracion() {
                   : "Inténtalo nuevamente.",
               );
             } finally {
+              cerrandoCuenta.current = false;
               setEliminandoCuenta(false);
             }
           },
@@ -508,7 +437,7 @@ export default function Configuracion() {
                 >
                   {desactivandoCuenta
                     ? "Desactivando..."
-                    : "Pausar mi cuenta temporalmente"}
+                    : "No disponible por el momento"}
                 </Text>
               </View>
 

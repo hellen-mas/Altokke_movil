@@ -66,6 +66,16 @@ export default function DocumentosConductor() {
         router.push("/registro-conductor/vehiculo");
     };
 
+    const renderDocumento = ({ campo, icono, nombre }: (typeof ARCHIVOS)[number]) => (
+        <DocumentoArchivo
+            titulo={nombre}
+            icono={icono}
+            archivo={formulario[campo]}
+            onPress={() => seleccionarArchivo(campo)}
+            deshabilitado={seleccionando}
+        />
+    );
+
     return (
         <SafeAreaView
             style={[styles.areaSegura, { backgroundColor: colores.fondo }]}
@@ -102,16 +112,9 @@ export default function DocumentosConductor() {
                             </Text>
                         </View>
 
-                        {ARCHIVOS.map(({ campo, icono, nombre }) => (
-                            <DocumentoArchivo
-                                key={campo}
-                                titulo={nombre}
-                                icono={icono}
-                                archivo={formulario[campo]}
-                                onPress={() => seleccionarArchivo(campo)}
-                                deshabilitado={seleccionando}
-                            />
-                        ))}
+                        {renderDocumento(ARCHIVOS[0])}
+                        {renderDocumento(ARCHIVOS[1])}
+                        {renderDocumento(ARCHIVOS[2])}
                     </View>
                     
                     <View style={styles.consejo}>

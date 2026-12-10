@@ -6,6 +6,11 @@ export interface ResultadoAvatar {
   ok: boolean;
   url?: string;
   error?: string;
+  causa?: unknown;
+}
+
+function base64Valido(valor?: string): boolean {
+  return Boolean(valor && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(valor));
 }
 
 export interface InfoFotoSeleccionada {
@@ -17,11 +22,6 @@ export interface InfoFotoSeleccionada {
  * Selector y optimizador de foto de perfil (1:1, 400x400 JPEG, calidad 70%)
  */
 export async function seleccionarFotoGaleria(): Promise<InfoFotoSeleccionada | null> {
-  const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!permiso.granted) {
-    throw new Error("Se requiere permiso para acceder a la galería de fotos.");
-  }
-
   const resultado = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
     allowsEditing: true,
@@ -35,15 +35,18 @@ export async function seleccionarFotoGaleria(): Promise<InfoFotoSeleccionada | n
 
   const foto = resultado.assets[0];
   // Algunos dispositivos ignoran el aspect: se recorta al centro para no estirar la foto
-  const lado = Math.min(foto.width, foto.height);
+  if (![foto.width, foto.height].every(Number.isFinite) || Math.min(foto.width, foto.height) < 1) {
+    throw new Error("La imagen seleccionada tiene dimensiones inválidas.");
+  }
+  const lado = Math.floor(Math.min(foto.width, foto.height));
 
   const optimizada = await manipulateAsync(
     foto.uri,
     [
       {
         crop: {
-          originX: (foto.width - lado) / 2,
-          originY: (foto.height - lado) / 2,
+          originX: Math.floor((foto.width - lado) / 2),
+          originY: Math.floor((foto.height - lado) / 2),
           width: lado,
           height: lado,
         },
@@ -53,6 +56,9 @@ export async function seleccionarFotoGaleria(): Promise<InfoFotoSeleccionada | n
     { compress: 0.7, format: SaveFormat.JPEG, base64: true }
   );
 
+  if (!optimizada.uri || !base64Valido(optimizada.base64)) {
+    throw new Error("No se pudo preparar la imagen seleccionada.");
+  }
   return {
     uri: optimizada.uri,
     base64: optimizada.base64 || undefined,
@@ -68,14 +74,15 @@ export async function validarFotoModeracion(
 ): Promise<{ ok: boolean; error?: string }> {
   try {
     const base64 = typeof uriOrInfo === "string" ? base64Param : (uriOrInfo.base64 || base64Param);
+    if (!base64Valido(base64)) return { ok: false, error: "La imagen seleccionada no es válida." };
     await invocarEdgeFunction("upload-avatar", {
       validateOnly: true,
       base64,
       mimeType: "image/jpeg",
     });
     return { ok: true };
-  } catch (err: any) {
-    return { ok: false, error: err.message || "La foto no cumple con las políticas de contenido." };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : "La foto no cumple con las políticas de contenido." };
   }
 }
 
@@ -89,13 +96,14 @@ export async function subirFotoAvatar(
 ): Promise<ResultadoAvatar> {
   try {
     const base64 = typeof uriOrInfo === "string" ? base64Param : (uriOrInfo.base64 || base64Param);
+    if (!base64Valido(base64)) return { ok: false, error: "La imagen seleccionada no es válida." };
     const data = await invocarEdgeFunction<{ url: string }>("upload-avatar", {
       userId,
       base64,
       mimeType: "image/jpeg",
     });
     return { ok: true, url: data.url };
-  } catch (err: any) {
-    return { ok: false, error: err.message || "Error al subir foto de perfil." };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : "Error al subir foto de perfil.", causa: err };
   }
 }

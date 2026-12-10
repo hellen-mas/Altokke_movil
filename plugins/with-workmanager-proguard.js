@@ -3,8 +3,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 
 const WORKMANAGER_RULES = [
-  "-keep class androidx.work.impl.WorkDatabase { *; }",
-  "-keep class androidx.work.impl.WorkDatabase_Impl { *; }",
+  "-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }",
 ];
 
 module.exports = function withWorkManagerProguard(config) {
@@ -22,9 +21,10 @@ module.exports = function withWorkManagerProguard(config) {
       if (error.code !== "ENOENT") throw error;
     }
 
-    const missingRules = WORKMANAGER_RULES.filter(
-      (rule) => !currentRules.includes(rule)
+    const activeRules = new Set(
+      currentRules.split(/\r?\n/).map((line) => line.split("#", 1)[0].trim().replace(/\s+/g, " "))
     );
+    const missingRules = WORKMANAGER_RULES.filter((rule) => !activeRules.has(rule));
     if (missingRules.length > 0) {
       await fs.mkdir(path.dirname(rulesPath), { recursive: true });
       await fs.writeFile(

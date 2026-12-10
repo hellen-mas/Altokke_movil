@@ -2,7 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ViajeHistorial } from "@/features/viajes/constants/pasajero";
-import { formatearFechaHora, formatearSoles } from "@/features/viajes/utils/viaje";
+import { formatearFechaHora, formatearHora, formatearSoles } from "@/features/viajes/utils/viaje";
+import { DetallePagoViaje } from "./DetallePagoViaje";
 import type { ColoresTema } from "@/shared/theme/useAltokkeTheme";
 
 interface TarjetaViajeHistorialProps {
@@ -43,7 +44,7 @@ export const TarjetaViajeHistorial = React.memo(function TarjetaViajeHistorial({
             style={[styles.fecha, { color: colores.secundario }]}
             numberOfLines={2}
           >
-            {formatearFechaHora(viaje.fecha)}
+            Solicitud: {formatearFechaHora(viaje.fecha)}
           </Text>
         </View>
 
@@ -127,10 +128,17 @@ export const TarjetaViajeHistorial = React.memo(function TarjetaViajeHistorial({
       >
         <View style={styles.tarifaBloque}>
           <Text style={[styles.tarifaEtiqueta, { color: colores.secundario }]}>
-            {completado ? "TARIFA REGISTRADA" : "TARIFA ESTIMADA"}
+            {(viaje.inicio || viaje.fin) && (
+        <View>
+          {viaje.inicio && <Text style={{ color: colores.secundario }}>Salida {formatearHora(viaje.inicio)}</Text>}
+          {viaje.fin && <Text style={{ color: colores.secundario }}>Llegada {formatearHora(viaje.fin)}</Text>}
+        </View>
+      )}
+
+      {completado && viaje.pago?.tarifaAcordada ? "TARIFA ACORDADA" : "TARIFA ESTIMADA"}
           </Text>
           <Text style={[styles.tarifa, { color: colores.texto }]}>
-            {formatearSoles(viaje.tarifa)}
+            {formatearSoles(viaje.pago ? viaje.pago.tarifa : viaje.tarifa)}
           </Text>
         </View>
 
@@ -157,6 +165,8 @@ export const TarjetaViajeHistorial = React.memo(function TarjetaViajeHistorial({
           </Text>
         </Pressable>
       </View>
+
+      {completado && viaje.pago && <DetallePagoViaje pago={viaje.pago} />}
 
       {/* Reportar inconveniente */}
       <Pressable

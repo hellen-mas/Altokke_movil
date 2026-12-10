@@ -1,3 +1,7 @@
+import { identidadSesion } from "../utils/recuperacion";
+import { resolverPerfilAcceso } from "../utils/estadoPerfil";
+import { esSesionRecuperacion, limpiarSesionRecuperacion, marcarSesionRecuperacion } from "../services/recuperacionSesion";
+import { limpiarCachesGeocodificacion } from "@/features/viajes/services/geocodingService";
 import { detenerRastreoSegundoPlano } from "@/features/conductores/services/rastreoGpsConductor";
 import { useRegistroConductor } from "@/features/conductores/store/registroConductorStore";
 import { eliminarTokenPush } from "@/features/notificaciones/services/pushTokenService";
@@ -37,9 +41,10 @@ export interface EstadoAutenticacion {
   overrideRole: RolUsuario;
   isAuthenticated: boolean;
   isLoading: boolean;
+  recuperacionPendiente: boolean;
   login: (rol: RolUsuario) => void;
   logout: () => Promise<void>;
-  setSession: (session: Session | null, rolConfirmado?: RolUsuario) => void;
+  setSession: (session: Session | null, rolConfirmado?: RolUsuario, enRecuperacion?: boolean) => void;
   init: () => () => void;
 }
 
@@ -54,13 +59,20 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
   overrideRole: null,
   isAuthenticated: false,
   isLoading: true,
+  recuperacionPendiente: false,
 
-  setSession: (session, rolConfirmado) => {
+  setSession: (session, rolConfirmado, enRecuperacion = false) => {
     const user = session?.user ?? null;
     if (user && user.id === usuarioCerrandoSesion) return;
+    const usuarioAnterior = get().userId;
+    if (usuarioAnterior && usuarioAnterior !== user?.id) {
+      limpiarCachesGeocodificacion();
+      useRegistroPasajero.getState().clearRegistro();
+      queryClient.removeQueries({ queryKey: ["identidad-dni"] });
+    }
     const roleFromMeta = (user?.user_metadata?.rol as RolUsuario) ?? (user ? "pasajero" : null);
     const override = user && get().userId === user.id ? get().overrideRole : null;
-    const userRole = rolConfirmado === undefined ? override || roleFromMeta : rolConfirmado;
+    const userRole = enRecuperacion ? null : rolConfirmado === undefined ? override || roleFromMeta : rolConfirmado;
     useViajeStore.getState().cambiarCuenta(userRole === "pasajero" ? user?.id ?? null : null);
     set({
       session,
@@ -70,11 +82,13 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
       overrideRole: override,
       isAuthenticated: Boolean(user),
       isLoading: false,
+      recuperacionPendiente: enRecuperacion,
     });
   },
 
   login: (rol) => {
-    const { userId, userRole } = get();
+    const { userId, userRole, recuperacionPendiente } = get();
+    if (recuperacionPendiente) return;
     const nuevoRol = rol || userRole;
     if (userId !== usuarioCerrandoSesion) {
       useViajeStore.getState().cambiarCuenta(nuevoRol === "pasajero" ? userId : null);
@@ -142,7 +156,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, ses) => {
+    } = supabase.auth.onAuthStateChange((evento, ses) => {
       if (ses?.user && usuarioCerrandoSesion && ses.user.id !== usuarioCerrandoSesion) {
         usuarioCerrandoSesion = null;
         versionCierreSesion++;
@@ -152,13 +166,22 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
       const verificacionVigente = () => activo && revisionActual === revision && cierre === versionCierreSesion;
 
       if (!ses?.user) {
+        const anterior = get().session;
+        if (evento === "SIGNED_OUT" && anterior) void limpiarSesionRecuperacion(anterior).catch(() => {});
         get().setSession(null);
         return;
       }
       if (ses.user.id === usuarioCerrandoSesion) return;
+      if (evento === "PASSWORD_RECOVERY") {
+        get().setSession(ses, null, true);
+        void marcarSesionRecuperacion(ses).catch(() => {});
+        return;
+      }
 
-      const mismaSesionActiva =
-        get().isAuthenticated && get().userId === ses.user.id;
+      const anterior = get().session;
+      const identidad = identidadSesion(ses);
+      const mismaSesionActiva = Boolean(anterior && identidad && identidadSesion(anterior) === identidad &&
+        get().isAuthenticated && get().userRole && !get().recuperacionPendiente);
 
       if (mismaSesionActiva) {
         get().setSession(ses, get().userRole);
@@ -176,34 +199,26 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
         const verificarCuenta = async () => {
           if (!verificacionVigente()) return;
           try {
+            if (await esSesionRecuperacion(ses)) {
+              if (verificacionVigente()) get().setSession(ses, null, true);
+              return;
+            }
+            if (!verificacionVigente()) return;
             const { data: usuario, error } = await supabase
               .from("usuarios")
-              .select("estado_cuenta, rol")
+              .select("estado_cuenta, rol, dni")
               .eq("id", ses.user.id)
-              .single();
+              .maybeSingle();
 
             if (!verificacionVigente()) return;
 
-            if (error || !usuario) {
-              console.warn(
-                "No se pudo verificar el estado de la cuenta en backend:",
-                error?.message ?? error
-              );
+            if (error) {
+              if (!mismaSesionActiva) get().setSession(null);
+              return;
+            }
 
-              // Si es un error de red o timeout, preservamos la sesion local para no expulsar al usuario
-              const esErrorConectividad =
-                !error ||
-                error.message?.includes("Network request failed") ||
-                error.message?.includes("Failed to fetch") ||
-                error.message?.includes("timeout");
-
-              if (esErrorConectividad) {
-                get().setSession(ses);
-                return;
-              }
-
-              // Si la cuenta fue eliminada o el error es de autorizacion, cerramos sesion
-              get().setSession(null);
+            if (!usuario) {
+              get().setSession(ses, null);
               return;
             }
 
@@ -222,7 +237,8 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
             }
 
             // Solo una cuenta activa obtiene acceso a la app.
-            get().setSession(ses, usuario.rol === "conductor" || usuario.rol === "pasajero" ? usuario.rol : null);
+            const perfil = resolverPerfilAcceso(usuario, null);
+            get().setSession(ses, perfil.tipo === "valido" ? perfil.rol : null);
           } catch (error) {
             if (!verificacionVigente()) return;
 
@@ -231,8 +247,7 @@ export const useAuthStore = create<EstadoAutenticacion>((set, get) => ({
               error
             );
 
-            // Ante excepcion de red imprevista, preservamos la sesion valida
-            get().setSession(ses);
+            if (!mismaSesionActiva) get().setSession(null);
           }
         };
 

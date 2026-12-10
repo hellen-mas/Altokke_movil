@@ -1,22 +1,24 @@
 
+import { abrirWhatsAppPasajero, normalizarParametro } from "../../utils/canalesPasajero";
+import { useAuthStore } from "@/features/autenticacion/store/authStore";
 import { useQuery } from "@tanstack/react-query";
 import { viajeService } from "@/features/viajes/services/viajeService";
 import { useAuth } from "@/features/autenticacion/hooks/useAuth";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Linking,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 
-import { useViaje } from "@/features/viajes/context/ViajeContext";
 import { EncabezadoPantalla } from "@/features/pasajeros/components/EncabezadoPantalla";
 import { TituloAltokke } from "@/shared/components/ui/TituloAltokke";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
@@ -56,35 +58,49 @@ const MOTIVOS = [
 type Motivo = (typeof MOTIVOS)[number]["id"];
 
 export default function ReportarViaje() {
-  const { viajeId } =
-    useLocalSearchParams<{ viajeId: string }>();
+  const { viajeId: parametro } = useLocalSearchParams<{ viajeId: string | string[] }>();
+  const viajeId = normalizarParametro(parametro);
+  const { userId } = useAuth();
+  return <FormularioReporte key={JSON.stringify([userId, viajeId])} userId={userId} viajeId={viajeId} />;
+}
 
+function FormularioReporte({ userId, viajeId }: { userId: string | null; viajeId?: string }) {
+  const abriendo = useRef(false);
+  const montado = useRef(false);
   const { colores } = useAltokkeTheme();
-  const { historial } = useViaje();
+
+  useEffect(() => {
+    montado.current = true;
+    return () => { montado.current = false; };
+  }, []);
+
+  const vigente = () => montado.current && useAuthStore.getState().userId === userId;
 
   const [motivo, setMotivo] = useState<Motivo | null>(null);
   const [descripcion, setDescripcion] = useState("");
   const [enviando, setEnviando] = useState(false);
 
-  const { userId } = useAuth();
   const consulta = useQuery({
     queryKey: ["viaje-reporte", userId, viajeId],
     enabled: Boolean(userId && viajeId),
-    queryFn: () => viajeService.obtenerDatosViajeParaReporte(viajeId),
+    queryFn: ({ signal }) => viajeId && userId ? viajeService.obtenerDatosViajeParaReporte(viajeId, userId, signal) : null,
   });
-  const viaje = consulta.data ?? historial.find((v) => v.id === viajeId);
+  const viaje = consulta.data;
   const estadoViaje = viaje?.estado;
-  const etiquetaEstado = estadoViaje === "completado" || estadoViaje === "finalizado"
+  const etiquetaEstado = estadoViaje === "finalizado"
     ? "Completado"
     : estadoViaje?.startsWith("cancelado")
       ? "Cancelado"
-      : "En curso";
+      : estadoViaje ? "En curso" : "Sin información";
+  const tarifa = typeof viaje?.tarifa === "number" && Number.isFinite(viaje.tarifa)
+    ? formatearSoles(viaje.tarifa)
+    : "Sin información";
   const motivoSeleccionado = MOTIVOS.find(
     (item) => item.id === motivo
   );
 
   const enviarReporte = () => {
-    if (!viaje || enviando) return;
+    if (!viaje || enviando || !vigente()) return;
 
     if (!motivo) {
       Alert.alert(
@@ -107,10 +123,10 @@ export default function ReportarViaje() {
       "",
       `Motivo: ${motivoSeleccionado?.titulo}`,
       `Viaje: ${viaje.id}`,
-      `Fecha: ${formatearFechaHora(viaje.fecha)}`,
+      `Solicitud: ${formatearFechaHora(viaje.fecha)}`,
       `Origen: ${viaje.origen}`,
       `Destino: ${viaje.destino}`,
-      `Tarifa: ${formatearSoles(viaje.tarifa)}`,
+      `Tarifa: ${tarifa}`,
       `Estado: ${etiquetaEstado}`,
       "",
       "Descripción:",
@@ -125,19 +141,25 @@ export default function ReportarViaje() {
         {
           text: "Continuar",
           onPress: async () => {
+            if (abriendo.current || !vigente()) return;
+            abriendo.current = true;
+            setEnviando(true);
             try {
-              setEnviando(true);
-              const url =
-                `https://wa.me/51913714910?text=${encodeURIComponent(mensaje)}`;
-
-              await Linking.openURL(url);
-            } catch {
-              Alert.alert(
-                "No se pudo abrir WhatsApp",
-                "Verifica que puedas acceder a WhatsApp e inténtalo nuevamente."
-              );
+              if (await abrirWhatsAppPasajero(Linking, mensaje, vigente)) return;
+              if (!vigente()) return;
+              Alert.alert("WhatsApp no disponible", "Puedes compartir el mensaje en otro canal.", [
+                { text: "Cancelar", style: "cancel" },
+                { text: "Compartir", onPress: () => {
+                  if (vigente()) {
+                    void Share.share({ message: mensaje }).catch(() => {
+                      if (vigente()) Alert.alert("No se pudo compartir", "Vuelve a intentarlo.");
+                    });
+                  }
+                } },
+              ]);
             } finally {
-              setEnviando(false);
+              abriendo.current = false;
+              if (vigente()) setEnviando(false);
             }
           },
         },
@@ -180,7 +202,7 @@ export default function ReportarViaje() {
               <Text style={{ color: colores.exitoTexto }}>Reintentar consulta</Text>
             </Pressable>
           )}
-          <Pressable onPress={() => router.back()}>
+          <Pressable onPress={() => router.replace("/actividad")}>
             <Text style={{ color: colores.exitoTexto }}>
               Volver a Actividad
             </Text>
@@ -218,6 +240,12 @@ export default function ReportarViaje() {
           Cuéntanos qué ocurrió para que podamos
           orientarte con tu solicitud.
         </Text>
+
+        {consulta.isError && (
+          <Text accessibilityRole="button" style={{ color: colores.error }} onPress={() => void consulta.refetch()}>
+            Mostramos el último resumen del viaje. Reintentar consulta
+          </Text>
+        )}
 
         {/* Viaje seleccionado */}
         <Text
@@ -291,7 +319,7 @@ export default function ReportarViaje() {
                 { color: colores.texto },
               ]}
             >
-              {formatearSoles(viaje.tarifa)}
+              {tarifa}
             </Text>
           </View>
         </View>

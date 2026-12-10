@@ -3,7 +3,8 @@ import { useRutaReal } from "@/features/viajes/hooks/use-ruta-real";
 import { calcularMinutos, calcularTarifa, distanciaKm } from "@/features/viajes/utils/viaje";
 import { obtenerLugaresViaje, type ViajePasajero } from "../utils/viajePasajero";
 
-export type ServicioViaje = Exclude<TipoServicio, "reserva">;
+type ServicioViaje = Exclude<TipoServicio, "reserva">;
+export { type ServicioViaje };
 
 export function useResumenViaje() {
   const { origen, destino, tipoServicio, metodoPago } = useViaje();
@@ -40,7 +41,9 @@ export function useResumenViaje() {
 
 export function useResumenViajeActivo(viaje: ViajePasajero | null) {
   const lugares = viaje ? obtenerLugaresViaje(viaje) : null;
-  const { ruta } = useRutaReal(lugares?.origen.coordenadas, lugares?.destino.coordenadas);
+  const { ruta, esRespaldo: rutaEsRespaldo, cargando: cargandoRuta } = useRutaReal(
+    lugares?.origen.coordenadas, lugares?.destino.coordenadas,
+  );
   if (!viaje || !lugares) return null;
 
   const { origen, destino } = lugares;
@@ -60,5 +63,7 @@ export function useResumenViajeActivo(viaje: ViajePasajero | null) {
     tarifaAcordada: viaje.tarifa_final !== null,
     minutos: servicio ? calcularMinutos(kilometros, servicio) : null,
     ruta,
+    rutaEsRespaldo,
+    cargandoRuta,
   };
 }

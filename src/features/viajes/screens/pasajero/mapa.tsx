@@ -35,7 +35,7 @@ export default function PantallaMapa() {
   const { hayNoLeidas } = useNotificaciones();
   const nombre = useNombrePasajero();
   const { perfil, recargar } = usePerfilPasajero();
-  const { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion } =
+  const { mostrarDivulgacion, aceptarDivulgacion, rechazarDivulgacion, errorGps, reintentarGps } =
     useOrigenActual();
 
   const tipoServicio = useViajeStore((s) => s.tipoServicio);
@@ -190,7 +190,7 @@ export default function PantallaMapa() {
       >
         {/* Cabecera */}
         <CabeceraPasajero
-          titulo={nombre ? `Hola, ${nombre} !` : "Hola !"}
+          titulo={nombre ? `¡Hola, ${nombre}!` : "¡Hola!"}
           subtitulo="¿A dónde te llevamos hoy?"
           paddingInferior={4}
           hayNotificaciones={hayNoLeidas}
@@ -215,6 +215,11 @@ export default function PantallaMapa() {
           onContinuarViaje={continuarViaje}
         />
 
+        {errorGps && (
+          <Text accessibilityRole="button" style={[styles.avisoTexto, { color: colores.error }]} onPress={reintentarGps}>
+            {errorGps} Reintentar
+          </Text>
+        )}
         {errorRecuperacion && (
           <Text accessibilityRole="alert" style={[styles.avisoTexto, { color: colores.error }]}>
             {errorRecuperacion}

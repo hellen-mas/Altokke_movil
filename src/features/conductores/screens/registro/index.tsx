@@ -138,6 +138,7 @@ export default function DatosPersonalesConductor() {
                 value={dni}
                 onChangeText={cambiarDni}
                 keyboardType="number-pad"
+                style={{ fontVariant: ["tabular-nums"] }}
                 maxLength={8}
                 variante={esOscuro ? "oscuro" : "claro"}
                 error={!!errorDni}

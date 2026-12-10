@@ -1,21 +1,23 @@
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
 import { DatosConductorPasajero } from "@/features/viajes/components/DatosConductorPasajero";
 import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
-import { useClaveViaje, useViaje } from "@/features/viajes/context/ViajeContext";
-import { useResumenViajeActivo } from "@/features/viajes/hooks/use-resumen-viaje";
+import { useClaveViaje, useSeguimientoViaje, useViaje } from "@/features/viajes/context/ViajeContext";
+import { DetallePagoViaje } from "@/features/viajes/components/DetallePagoViaje";
+import { obtenerResumenPago } from "@/features/viajes/utils/pagoViajePasajero";
+import { useViajeStore } from "@/features/viajes/store/viajeStore";
+import { crearLugarViaje, horasRegistradasViaje, type ViajePasajero } from "@/features/viajes/utils/viajePasajero";
+import { calificando, crearControlCalificacion, MAX_COMENTARIO_CALIFICACION } from "@/features/viajes/utils/calificacionViaje";
 import { useConductorViaje } from "@/features/viajes/hooks/use-conductor-viaje";
-import { useAuth } from "@/features/autenticacion/hooks/useAuth";
+import { useUserId } from "@/features/autenticacion/hooks/useAuth";
+import { useAuthStore } from "@/features/autenticacion/store/authStore";
 import { viajeService } from "@/features/viajes/services/viajeService";
-import {
-  formatearHora,
-  formatearSoles,
-  NOMBRE_METODO_PAGO,
-} from "@/features/viajes/utils/viaje";
+import { formatearFechaHora, formatearSoles } from "@/shared/utils/formato";
 import { BotonPrincipal } from "@/shared/components/ui";
 import { useAltokkeTheme } from "@/shared/theme/useAltokkeTheme";
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -27,7 +29,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-const MAX_COMENTARIO = 500;
 const COLOR_ESTRELLA = "#F5B301";
 
 const ETIQUETAS: {
@@ -83,73 +84,70 @@ function Estrellas({
 }
 
 export default function PantallaCalificacion() {
-  return <CalificacionViaje key={useClaveViaje()} />;
+  const clave = useClaveViaje();
+  const userId = useUserId();
+  const viaje = useViajeStore((s) => s.viajeActivo);
+  if (!viaje || viaje.estado !== "finalizado" || viaje.pasajero_id !== userId) return <EstadoRecuperacionViaje />;
+
+  return <CalificacionViaje key={`${clave}:${viaje.conductor_id ?? ""}`} viaje={viaje} />;
 }
 
-function CalificacionViaje() {
+function CalificacionViaje({ viaje }: { viaje: ViajePasajero }) {
   const { colores } = useAltokkeTheme();
-  const { userId } = useAuth();
-  const { registrarViaje, viajeActivoId, viajeActivo: viaje, limpiarViaje, versionCuenta } = useViaje();
-  const resumen = useResumenViajeActivo(viaje);
+  const { registrarViaje, limpiarViaje, versionCuenta } = useViaje();
+  const { conexionViaje } = useSeguimientoViaje();
   const insets = useSafeAreaInsets();
-  const [fecha] = useState(() => new Date());
-  const [estrellas, setEstrellas] = useState(0);
-  const [etiquetas, setEtiquetas] = useState<string[]>([]);
-  const [comentario, setComentario] = useState("");
-  const [enviado, setEnviado] = useState(false);
-
+  const [control] = useState(() => crearControlCalificacion(viaje.conductor_id ? {
+    viajeId: viaje.id, autorId: viaje.pasajero_id, receptorId: viaje.conductor_id,
+  } : null, viajeService, () => {
+    const actual = useViajeStore.getState();
+    const sesion = useAuthStore.getState();
+    return actual.versionCuenta === versionCuenta && sesion.userId === viaje.pasajero_id &&
+      actual.usuarioId === viaje.pasajero_id && actual.viajeActivo?.id === viaje.id &&
+      actual.viajeActivo.estado === "finalizado" && actual.viajeActivo.conductor_id === viaje.conductor_id;
+  }));
+  const { estado, borrador } = useSyncExternalStore(control.suscribir, control.obtenerVista, control.obtenerVista);
+  const { puntuacion: estrellas, comentario, etiquetas } = borrador;
+  useLayoutEffect(() => {
+    control.iniciar();
+    return control.detener;
+  }, [control]);
   const consultaConductor = useConductorViaje(viaje);
-  if (!resumen || viaje?.estado !== "finalizado") return <EstadoRecuperacionViaje />;
-
-  const { origenLugar, destino, metodoPago, tarifa } = resumen;
+  const pago = obtenerResumenPago(viaje);
+  const { fin } = horasRegistradasViaje(viaje);
+  const confirmada = estado.tipo === "registrada" || estado.tipo === "existente" ? estado : null;
+  const ocupada = calificando(estado);
+  const formularioBloqueado = ocupada || estado.tipo === "noDisponible" || estado.tipo === "saliendo";
+  const envioBloqueado = formularioBloqueado || (estado.tipo !== "incierta" && estrellas === 0);
+  const mensaje = estado.tipo === "rechazada" ? "No se pudo guardar la calificación. Puedes volver a intentarlo."
+    : estado.tipo === "incierta" ? "No pudimos verificar si ya hay una calificación. Consulta antes de enviarla."
+    : estado.tipo === "sinRegistro" ? "No encontramos una calificación guardada. Puedes enviarla."
+    : estado.tipo === "noDisponible" ? "No hay un conductor asociado para calificar este viaje." : null;
 
   const alternarEtiqueta = (id: string) => {
-    setEtiquetas((actuales) =>
-      actuales.includes(id)
-        ? actuales.filter((etiqueta) => etiqueta !== id)
-        : [...actuales, id],
-    );
+    control.editar((anterior) => ({
+      ...anterior,
+      etiquetas: anterior.etiquetas.includes(id) ? anterior.etiquetas.filter((etiqueta) => etiqueta !== id)
+        : [...anterior.etiquetas, id],
+    }));
   };
 
-  const guardarViaje = (calificacion?: number) => {
-    if (!viajeActivoId) return;
-    registrarViaje(viajeActivoId, versionCuenta, {
-      origen: origenLugar.nombre,
-      destino: destino.nombre,
-      lugarDestino: destino,
-      tarifa,
+  const salir = () => control.salir((calificacion) => {
+    const actual = useViajeStore.getState().viajeActivo;
+    if (!actual) return;
+    const ultimoPago = obtenerResumenPago(actual);
+    registrarViaje(actual.id, versionCuenta, {
+      origen: actual.origen_texto,
+      destino: actual.destino_texto,
+      lugarDestino: crearLugarViaje(`destino-viaje-${actual.id}`, actual.destino_texto, actual.destino_lat, actual.destino_lng),
+      tarifa: actual.tarifa_final ?? actual.tarifa_estimada,
+      pago: ultimoPago,
+      ...horasRegistradasViaje(actual),
       estado: "completado",
       calificacion,
     });
-  };
-
-  const irAlInicio = () => {
-    if (viajeActivoId) limpiarViaje(viajeActivoId, versionCuenta);
-  };
-
-  const enviarCalificacion = async () => {
-    guardarViaje(estrellas);
-    if (viajeActivoId && userId) {
-      try {
-        await viajeService.registrarCalificacion(
-          viajeActivoId,
-          userId,
-          null,
-          estrellas,
-          comentario,
-          etiquetas
-        );
-      } catch (err) {
-        console.warn("Aviso al registrar calificación:", err);
-      }
-    }
-    setEnviado(true);
-  };
-
-  const omitir = () => {
-    guardarViaje();
-    irAlInicio();
-  };
+    limpiarViaje(actual.id, versionCuenta);
+  });
 
   return (
     <KeyboardAvoidingView
@@ -167,6 +165,13 @@ function CalificacionViaje() {
           mostrarRegreso={false}
         />
         <EstadoRecuperacionViaje enContenido />
+        {conexionViaje === "interrumpido" && (
+          <Text accessibilityRole="button" style={{ color: colores.error }} onPress={() => {
+            void useViajeStore.getState().conciliarViajeActivo(viaje.id, versionCuenta);
+          }}>
+            Mostramos el último estado del pago. Consultar de nuevo
+          </Text>
+        )}
 
         {/* Viaje finalizado */}
         <View
@@ -205,13 +210,15 @@ function CalificacionViaje() {
             >
               Completado
             </Text>
-            <Text style={[styles.detalle, { color: colores.secundario }]}>
-              Hoy, {formatearHora(fecha)}
-            </Text>
+            {fin && (
+              <Text style={[styles.detalle, { color: colores.secundario }]}>
+                {formatearFechaHora(fin)}
+              </Text>
+            )}
           </View>
         </View>
 
-        {enviado ? (
+        {confirmada ? (
           <View style={styles.gracias}>
             <View
               style={[
@@ -222,84 +229,87 @@ function CalificacionViaje() {
               <Ionicons name="heart" size={40} color={colores.exitoTexto} />
             </View>
             <Text style={[styles.graciasTitulo, { color: colores.texto }]}>
-              ¡Gracias por calificar!
+              {estado.tipo === "registrada" ? "¡Gracias por calificar!" : "Ya calificaste este viaje"}
             </Text>
             <Text style={[styles.graciasTexto, { color: colores.secundario }]}>
-              Tu opinión ayuda a mejorar Altokke.
+              {estado.tipo === "registrada" ? "Tu opinión ayuda a mejorar Altokke." : "Esta es tu calificación registrada."}
             </Text>
             <Estrellas
-              valor={estrellas}
+              valor={confirmada.calificacion.puntuacion}
               tamano={30}
               colorInactivo={colores.linea}
             />
           </View>
-        ) : (
-          <>
-            {/* Resumen del viaje */}
-            <Text style={[styles.seccion, { color: colores.texto }]}>
-              Resumen del viaje
-            </Text>
-            <View
-              style={[
-                styles.tarjetaResumen,
-                {
-                  backgroundColor: colores.campo,
-                  borderColor: colores.linea,
-                },
-              ]}
-            >
-              <View style={styles.recorrido}>
-                <View style={styles.filaLugar}>
-                  <Ionicons
-                    name="radio-button-on"
-                    size={18}
-                    color={colores.exitoTexto}
-                  />
-                  <Text
-                    style={[styles.lugar, { color: colores.texto }]}
-                    numberOfLines={1}
-                  >
-                    {origenLugar.nombre}
-                  </Text>
-                </View>
-                <View style={styles.filaLugar}>
-                  <Ionicons
-                    name="location-sharp"
-                    size={18}
-                    color={colores.error}
-                  />
-                  <Text
-                    style={[styles.lugar, { color: colores.texto }]}
-                    numberOfLines={1}
-                  >
-                    {destino.nombre}
-                  </Text>
-                </View>
-              </View>
+        ) : null}
 
-              <View
-                style={[
-                  styles.tarifaFinal,
-                  { borderLeftColor: colores.linea },
-                ]}
+        {/* Resumen del viaje */}
+        <Text style={[styles.seccion, { color: colores.texto }]}>
+          Resumen del viaje
+        </Text>
+        <View
+          style={[
+            styles.tarjetaResumen,
+            {
+              backgroundColor: colores.campo,
+              borderColor: colores.linea,
+            },
+          ]}
+        >
+          <View style={styles.recorrido}>
+            <View style={styles.filaLugar}>
+              <Ionicons
+                name="radio-button-on"
+                size={18}
+                color={colores.exitoTexto}
+              />
+              <Text
+                style={[styles.lugar, { color: colores.texto }]}
+                numberOfLines={1}
               >
-                <Ionicons
-                  name="cash-outline"
-                  size={20}
-                  color={colores.exitoTexto}
-                />
-                <Text
-                  style={[styles.tarifaValor, { color: colores.texto }]}
-                >
-                  {formatearSoles(tarifa)}
-                </Text>
-                <Text style={[styles.detalle, { color: colores.secundario }]}>
-                  {metodoPago === "efectivo" ? "Pago en efectivo" :
-                    metodoPago ? `Pago con ${NOMBRE_METODO_PAGO[metodoPago]}` : "Método de pago sin información"}
-                </Text>
-              </View>
+                {viaje.origen_texto}
+              </Text>
             </View>
+            <View style={styles.filaLugar}>
+              <Ionicons
+                name="location-sharp"
+                size={18}
+                color={colores.error}
+              />
+              <Text
+                style={[styles.lugar, { color: colores.texto }]}
+                numberOfLines={1}
+              >
+                {viaje.destino_texto}
+              </Text>
+            </View>
+          </View>
 
+          <View
+            style={[
+              styles.tarifaFinal,
+              { borderLeftColor: colores.linea },
+            ]}
+          >
+            <Ionicons
+              name="cash-outline"
+              size={20}
+              color={colores.exitoTexto}
+            />
+            <Text
+              style={[styles.tarifaValor, { color: colores.texto }]}
+            >
+              {formatearSoles(pago.tarifa)}
+            </Text>
+            <Text style={[styles.detalle, { color: colores.secundario }]}>
+              {pago.tarifaAcordada ? "Tarifa acordada" : "Tarifa estimada"}
+            </Text>
+          </View>
+        </View>
+
+        <DetallePagoViaje pago={pago} />
+
+        {!confirmada && (
+          <>
             <Text style={[styles.seccion, { color: colores.texto }]}>
               Tu conductor
             </Text>
@@ -318,7 +328,7 @@ function CalificacionViaje() {
                 valor={estrellas}
                 tamano={40}
                 colorInactivo={colores.progresoInactivo}
-                onCambiar={setEstrellas}
+                onCambiar={formularioBloqueado ? undefined : (puntuacion) => control.editar((actual) => ({ ...actual, puntuacion }))}
               />
               <Text
                 style={[
@@ -338,6 +348,7 @@ function CalificacionViaje() {
                   <Pressable
                     key={etiqueta.id}
                     onPress={() => alternarEtiqueta(etiqueta.id)}
+                    disabled={formularioBloqueado}
                     style={[
                       styles.etiqueta,
                       {
@@ -391,17 +402,21 @@ function CalificacionViaje() {
             >
               <TextInput
                 value={comentario}
-                onChangeText={setComentario}
+                onChangeText={(texto) => control.editar((actual) => ({ ...actual, comentario: texto }))}
                 placeholder="Cuéntanos cómo fue tu viaje..."
                 placeholderTextColor={colores.secundario}
                 multiline
-                maxLength={MAX_COMENTARIO}
+                editable={!formularioBloqueado}
+                maxLength={MAX_COMENTARIO_CALIFICACION}
                 style={[styles.comentarioInput, { color: colores.texto }]}
               />
               <Text style={[styles.contador, { color: colores.secundario }]}>
-                {comentario.length}/{MAX_COMENTARIO}
+                {comentario.length}/{MAX_COMENTARIO_CALIFICACION}
               </Text>
             </View>
+            {mensaje && (
+              <Text accessibilityRole="alert" style={{ color: colores.texto }}>{mensaje}</Text>
+            )}
           </>
         )}
       </ScrollView>
@@ -416,42 +431,44 @@ function CalificacionViaje() {
           },
         ]}
       >
-        {enviado ? (
-          <BotonPrincipal titulo="Volver al inicio" onPress={irAlInicio} />
+        {confirmada ? (
+          <BotonPrincipal titulo="Volver al inicio" onPress={salir} />
         ) : (
           <>
             <Pressable
-              onPress={enviarCalificacion}
-              disabled={estrellas === 0}
+              onPress={() => {
+                if (estado.tipo === "incierta") void control.verificar();
+                else void control.enviar();
+              }}
+              disabled={envioBloqueado}
               style={({ pressed }) => [
                 styles.botonEnviar,
                 {
                   backgroundColor:
-                    estrellas === 0
+                    envioBloqueado
                       ? colores.progresoInactivo
                       : colores.primario,
                 },
                 pressed && { backgroundColor: colores.primarioPresionado },
               ]}
             >
-              <Ionicons
-                name="paper-plane"
-                size={20}
-                color={colores.textoBoton}
-              />
+              {ocupada ? <ActivityIndicator color={colores.textoBoton} /> : (
+                <Ionicons name="paper-plane" size={20} color={colores.textoBoton} />
+              )}
               <Text
                 style={[
                   styles.botonEnviarTexto,
                   { color: colores.textoBoton },
                 ]}
               >
-                Enviar calificación
+                {estado.tipo === "enviando" ? "Enviando calificación…" : estado.tipo === "verificando"
+                  ? "Verificando calificación…" : estado.tipo === "incierta" ? "Verificar calificación" : "Enviar calificación"}
               </Text>
             </Pressable>
 
-            <Pressable onPress={omitir} hitSlop={8}>
+            <Pressable onPress={salir} disabled={ocupada || estado.tipo === "saliendo"} hitSlop={8}>
               <Text style={[styles.omitir, { color: colores.secundario }]}>
-                Omitir
+                {estado.tipo === "incierta" ? "Volver al inicio" : "Omitir"}
               </Text>
             </Pressable>
           </>

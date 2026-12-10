@@ -295,6 +295,7 @@ const styles = StyleSheet.create ({
     fontWeight: "700",
   },
   contador: {
+    fontVariant: ["tabular-nums"],
     color: paletaColores.primaryHover,
     fontSize: 13,
     fontWeight: "700",
