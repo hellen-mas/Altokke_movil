@@ -3,11 +3,7 @@ import { router } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import type { ColoresConductor } from "@/features/conductores/theme/temaConductor";
-import { BarraProgresoViaje } from "@/features/viajes/components/BarraProgresoViaje";
-import { BotonSosEmergencia } from "@/features/viajes/components/BotonSosEmergencia";
 import { IconoMototaxi } from "@/features/viajes/components/IconoMototaxi";
-import { MapaBase } from "@/features/viajes/components/MapaBase";
-import { CENTRO_BAGUA } from "@/features/viajes/constants/pasajero";
 import { formatearSoles } from "@/shared/utils/formato";
 import type { crearEstilos } from "./viaje-activo.styles";
 
@@ -24,16 +20,6 @@ export const ACCION_POR_ESTADO: Record<
   esperando_pasajero: { texto: "Iniciar viaje", icono: "play", siguiente: "en_viaje" },
   en_viaje: { texto: "Finalizar carrera", icono: "flag", siguiente: "finalizado" },
 };
-
-export const ETAPA_POR_ESTADO: Record<string, number> = {
-  aceptado: 0,
-  en_camino_origen: 1,
-  esperando_pasajero: 2,
-  en_viaje: 3,
-  finalizado: 4,
-};
-
-export const ETAPAS_CONDUCTOR = ["Aceptado", "En camino", "Esperando", "En viaje", "Llegó"];
 
 export const TITULO_POR_ESTADO: Record<string, { titulo: string; descripcion: string }> = {
   aceptado: { titulo: "Viaje aceptado", descripcion: "Avisa cuando salgas a recoger al pasajero" },
@@ -290,56 +276,6 @@ export function VistaSinViajeConductor({
         </Pressable>
       </View>
     </View>
-  );
-}
-
-export function CabeceraYMapaViajeConductor({
-  styles,
-  encabezado,
-  estadoViaje,
-  viajeId,
-  origen,
-  destino,
-}: {
-  styles: EstilosViaje;
-  encabezado: { titulo: string; descripcion: string };
-  estadoViaje: string;
-  viajeId: string;
-  origen: { latitude: number; longitude: number };
-  destino: { latitude: number; longitude: number };
-}) {
-  return (
-    <>
-      <View style={styles.estadoRuta}>
-        <View style={styles.estadoIcono}>
-          <Ionicons name="navigate" size={20} color="#FFFFFF" />
-        </View>
-        <View style={styles.estadoInformacion}>
-          <Text style={styles.estadoTitulo}>{encabezado.titulo}</Text>
-          <Text style={styles.estadoDescripcion}>{encabezado.descripcion}</Text>
-        </View>
-      </View>
-
-      <BarraProgresoViaje
-        etapaActual={ETAPA_POR_ESTADO[estadoViaje] ?? 0}
-        etapas={ETAPAS_CONDUCTOR}
-      />
-
-      <View style={styles.mapaContainer}>
-        <MapaBase
-          centro={CENTRO_BAGUA}
-          origen={origen}
-          destino={destino}
-          interactivo={false}
-          style={styles.mapa}
-        />
-        <View style={styles.sosSuperpuesto}>
-          <BotonSosEmergencia
-            viajeId={viajeId}
-          />
-        </View>
-      </View>
-    </>
   );
 }
 

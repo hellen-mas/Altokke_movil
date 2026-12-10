@@ -15,11 +15,11 @@ import { viajeService } from "@/features/viajes/services/viajeService";
 import { crearCerrojo, mensajeParaConductor } from "@/features/viajes/utils/solicitudesConductor";
 import { formatearSoles } from "@/shared/utils/formato";
 import { crearEstilos } from "./viaje-activo.styles";
+import { CabeceraYMapaViajeConductor } from "./CabeceraYMapaViajeConductor";
 import {
   ACCION_POR_ESTADO,
   AccionesViajeConductor,
   AvisoViajeDesactualizado,
-  CabeceraYMapaViajeConductor,
   DetallesViajeConductor,
   ESTADOS_CANCELABLES,
   TITULO_POR_ESTADO,

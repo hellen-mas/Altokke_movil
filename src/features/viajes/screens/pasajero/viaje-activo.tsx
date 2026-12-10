@@ -9,6 +9,7 @@ import {
 import { CabeceraFlujoViaje } from "@/features/viajes/components/CabeceraFlujoViaje";
 import { ALTO_PIE_PANEL, ESPACIO_OCULTO_PANEL, PanelDeslizableViaje } from "@/features/viajes/components/PanelDeslizableViaje";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { AvisoMapaViaje } from "@/features/viajes/components/AvisoMapaViaje";
 import { MapaBase } from "@/features/viajes/components/MapaBase";
 import { ContenidoViajeActivo } from "@/features/viajes/components/ContenidoViajeActivo";
 import { EstadoRecuperacionViaje } from "@/features/viajes/components/EstadoRecuperacionViaje";
@@ -77,7 +78,7 @@ function SeguimientoActivo() {
   const consultaConductor = useConductorViaje(
     viaje, viaje?.estado === "finalizado" ? undefined : REFRESCO_UBICACION_MS,
   );
-  const { conductor, asignacion } = consultaConductor;
+  const { conductor, asignacion, posicion: ubicacionReal, posicionDesactualizada } = consultaConductor;
   const { abrir: abrirChat, ...modalChat } = useAperturaChatPasajero(viaje);
 
   const estadoViaje = viaje?.estado ?? undefined;
@@ -93,12 +94,6 @@ function SeguimientoActivo() {
     confirmarCancelacion,
   } = useCancelarViaje();
 
-  // Posición real del conductor (si la está enviando).
-  const ubicacionReal =
-    conductor?.lat != null && conductor?.lng != null
-      ? { latitude: conductor.lat, longitude: conductor.lng }
-      : null;
-
   // Tramo restante (P-06): del conductor al punto de recojo mientras va a buscar al
   // pasajero, y del conductor al destino durante el viaje. La posición se limita
   // (50 m y 15 s) para no consultar OSRM con cada actualización del GPS.
@@ -107,7 +102,7 @@ function SeguimientoActivo() {
   const objetivoConductor = yendoAlRecojo
     ? resumen?.origen
     : resumen?.destino.coordenadas;
-  const { ruta: rutaRestante } = useRutaReal(
+  const tramoRestante = useRutaReal(
     anclaConductor,
     terminado ? null : objetivoConductor
   );
@@ -117,11 +112,11 @@ function SeguimientoActivo() {
   const { origen, origenLugar, destino, minutos, ruta } = resumen;
 
   // Con posición real se dibuja solo lo que falta recorrer; si no, la ruta completa.
-  const rutaMapa =
-    anclaConductor && !terminado && rutaRestante.length >= 2 ? rutaRestante : ruta;
-
-  const posicionMoto =
-    conectado && ubicacionReal ? ubicacionReal : null;
+  const usarTramoRestante = Boolean(anclaConductor && !terminado && tramoRestante.ruta.length >= 2);
+  const rutaMapa = usarTramoRestante ? tramoRestante.ruta : ruta;
+  const posicionMoto = terminado ? null : ubicacionReal;
+  const ubicacionDesactualizada = !terminado && Boolean(posicionMoto) &&
+    (!conectado || posicionDesactualizada);
 
   const { inicio: horaSalida, fin } = horasRegistradasViaje(viaje);
   const horaLlegada = terminado ? fin : horaSalida && minutos !== null ? new Date(horaSalida.getTime() + minutos * 60000) : null;
@@ -204,6 +199,12 @@ function SeguimientoActivo() {
           style={styles.mapaCompleto}
         />
 
+        <AvisoMapaViaje
+          aproximada={usarTramoRestante ? tramoRestante.esRespaldo : resumen.rutaEsRespaldo}
+          calculando={usarTramoRestante ? tramoRestante.cargando : resumen.cargandoRuta}
+          avisoUbicacion={ubicacionDesactualizada ? "Última posición del conductor. Sin actualización reciente." : undefined}
+        />
+
         {/* Botón de Pánico y Auxilio SOS */}
         <View style={styles.contenedorSos}>
           <BotonSosEmergencia
@@ -233,7 +234,7 @@ function SeguimientoActivo() {
               if (viajeActivoId) void useViajeStore.getState().conciliarViajeActivo(viajeActivoId, versionCuenta);
             }}
             terminado={terminado}
-            ubicacionReal={Boolean(ubicacionReal)}
+            ubicacionReal={Boolean(ubicacionReal) && !ubicacionDesactualizada}
             consultaConductor={consultaConductor}
             origenLugar={origenLugar}
             destino={destino}
@@ -380,6 +381,7 @@ const styles = StyleSheet.create({
   },
 
   tiempoValor: {
+    fontVariant: ["tabular-nums"],
     fontSize: 16,
     fontWeight: "800",
     color: "#286847",

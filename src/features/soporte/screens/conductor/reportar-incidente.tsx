@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { supabase } from "@/shared/api/supabase";
+import { useAsyncLock } from "@/shared/hooks/useAsyncLock";
 import { CabeceraConductor } from "@/features/conductores/components/CabeceraConductor";
 import { AvisoInformativo } from "@/shared/components/ui";
 import { useTemaConductor, type ColoresConductor } from "@/features/conductores/theme/temaConductor";
@@ -28,7 +29,7 @@ export default function ReportarIncidenteConductor() {
     useState<TipoIncidente | null>(null);
 
   const [descripcion, setDescripcion] = useState("");
-  const [enviando, setEnviando] = useState(false);
+  const { bloqueado: enviando, ejecutarSeguro } = useAsyncLock();
 
   const enviarReporte = async () => {
     if (!tipo) {
@@ -39,83 +40,60 @@ export default function ReportarIncidenteConductor() {
       return;
     }
 
-    if (descripcion.trim().length < 10) {
+    const descripcionLimpia = descripcion.trim();
+    if (descripcionLimpia.length < 10 || descripcionLimpia.length > 600) {
       Alert.alert(
         "Describe el incidente",
-        "Escribe una descripción un poco más detallada (al menos 10 caracteres)."
+        "Escribe una descripción de entre 10 y 600 caracteres."
       );
       return;
     }
 
-    setEnviando(true);
-    try {
-      const { error } = await (supabase.rpc as any)("reportar_incidente", {
-        p_tipo: tipo,
-        p_descripcion: descripcion.trim(),
-      });
+    await ejecutarSeguro(async () => {
+      try {
+        const { data, error } = await supabase.rpc("reportar_incidente", {
+          p_tipo: tipo,
+          p_descripcion: descripcionLimpia,
+        }).retry(false);
 
-      if (error) {
-        // Fallback si la migración aún no se sincronizó
-        const { error: errDirect } = await (supabase.from as any)("auditoria_logs").insert({
-          accion: "INCIDENTE_REPORTADO",
-          entidad: "soporte_incidentes",
-          detalles: {
-            tipo,
-            descripcion: descripcion.trim(),
-            reportado_en: new Date().toISOString(),
-          },
-        });
-        if (errDirect) throw error;
+        if (error?.code === "PGRST202") {
+          Alert.alert("Reportes no disponibles", "El servicio de reportes aún no está habilitado.");
+          return;
+        }
+
+        if (error || !data || typeof data !== "object" || Array.isArray(data) ||
+            data.success !== true || typeof data.log_id !== "string" || !data.log_id) {
+          throw new Error("El reporte no se confirmó.");
+        }
+
+        Alert.alert(
+          "Reporte enviado",
+          "Tu reporte fue registrado en el sistema de Altokke con éxito. El equipo de soporte lo revisará a la brevedad."
+        );
+        setTipo(null);
+        setDescripcion("");
+      } catch {
+        Alert.alert("Envío sin confirmar", "No pudimos confirmar que el reporte se haya registrado. Tu descripción se conserva.");
       }
-
-      Alert.alert(
-        "Reporte enviado",
-        "Tu reporte fue registrado en el sistema de Altokke con éxito. El equipo de soporte lo revisará a la brevedad."
-      );
-
-      setTipo(null);
-      setDescripcion("");
-    } catch (err: any) {
-      Alert.alert(
-        "No se pudo enviar",
-        err?.message || "Ocurrió un error al enviar el reporte. Por favor inténtalo de nuevo."
-      );
-    } finally {
-      setEnviando(false);
-    }
+    });
   };
 
-  const opciones: {
-    tipo: TipoIncidente;
-    titulo: string;
-    icono: keyof typeof Ionicons.glyphMap;
-  }[] = [
-    {
-      tipo: "SEGURIDAD",
-      titulo: "Seguridad",
-      icono: "shield-outline",
-    },
-    {
-      tipo: "PASAJERO",
-      titulo: "Problema con pasajero",
-      icono: "person-outline",
-    },
-    {
-      tipo: "PAGO",
-      titulo: "Pago o tarifa",
-      icono: "cash-outline",
-    },
-    {
-      tipo: "VEHICULO",
-      titulo: "Vehículo",
-      icono: "car-outline",
-    },
-    {
-      tipo: "OTRO",
-      titulo: "Otro",
-      icono: "ellipsis-horizontal-outline",
-    },
-  ];
+  const renderOpcion = (opcion: TipoIncidente, titulo: string, icono: keyof typeof Ionicons.glyphMap) => {
+    const seleccionado = tipo === opcion;
+
+    return (
+      <Pressable
+        accessibilityRole="radio"
+        accessibilityState={{ checked: seleccionado }}
+        style={[styles.opcion, seleccionado && styles.opcionSeleccionada]}
+        onPress={() => setTipo(opcion)}
+      >
+        <Ionicons name={icono} size={20} color={seleccionado ? c.primario : c.textoSec} />
+        <Text style={[styles.opcionTexto, seleccionado && styles.opcionTextoSeleccionado]}>{titulo}</Text>
+        {seleccionado && <Ionicons name="checkmark-circle" size={18} color={c.primario} />}
+      </Pressable>
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -136,52 +114,11 @@ export default function ReportarIncidenteConductor() {
           </Text>
 
           <View style={styles.opciones}>
-            {opciones.map((opcion) => {
-              const seleccionado =
-                tipo === opcion.tipo;
-
-              return (
-                <Pressable
-                  key={opcion.tipo}
-                  style={[
-                    styles.opcion,
-                    seleccionado &&
-                      styles.opcionSeleccionada,
-                  ]}
-                  onPress={() =>
-                    setTipo(opcion.tipo)
-                  }
-                >
-                  <Ionicons
-                    name={opcion.icono}
-                    size={20}
-                    color={
-                      seleccionado
-                        ? c.primario
-                        : c.textoSec
-                    }
-                  />
-
-                  <Text
-                    style={[
-                      styles.opcionTexto,
-                      seleccionado &&
-                        styles.opcionTextoSeleccionado,
-                    ]}
-                  >
-                    {opcion.titulo}
-                  </Text>
-
-                  {seleccionado && (
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={18}
-                      color={c.primario}
-                    />
-                  )}
-                </Pressable>
-              );
-            })}
+            {renderOpcion("SEGURIDAD", "Seguridad", "shield-outline")}
+            {renderOpcion("PASAJERO", "Problema con pasajero", "person-outline")}
+            {renderOpcion("PAGO", "Pago o tarifa", "cash-outline")}
+            {renderOpcion("VEHICULO", "Vehículo", "car-outline")}
+            {renderOpcion("OTRO", "Otro", "ellipsis-horizontal-outline")}
           </View>
 
           <Text style={styles.tituloDescripcion}>

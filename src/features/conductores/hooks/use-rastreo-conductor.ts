@@ -1,10 +1,10 @@
 import { useUserId } from "@/features/autenticacion/hooks/useAuth";
 import { usePerfilConductor } from "@/features/conductores/hooks/use-perfil-conductor";
 import { useViajeConductor } from "@/features/conductores/hooks/use-viaje-conductor";
-import { conductorService } from "@/features/conductores/services/conductorService";
 import {
   detenerRastreoSegundoPlano,
   iniciarRastreoSegundoPlano,
+  publicarPosicionConductor,
   revisarImpedimentoGps,
 } from "@/features/conductores/services/rastreoGpsConductor";
 import { useUbicacionConductor } from "@/features/conductores/store/ubicacionConductorStore";
@@ -44,13 +44,16 @@ export function useRastreoConductor(habilitado: boolean) {
       if (vigente) useUbicacionConductor.getState().setProblema(problema);
     };
 
-    const publicar = async ({ coords }: Location.LocationObject) => {
-      if (!vigente) return;
+    let publicaEnSegundoPlano = false;
+    const publicar = async (posicion: Location.LocationObject) => {
+      const { coords, timestamp } = posicion;
+      if (!vigente || !Number.isFinite(timestamp) || Date.now() - timestamp > 30000) return;
       useUbicacionConductor
         .getState()
-        .setPosicion({ latitude: coords.latitude, longitude: coords.longitude });
+        .setPosicion({ latitude: coords.latitude, longitude: coords.longitude }, timestamp);
+      if (publicaEnSegundoPlano) return;
       try {
-        await conductorService.actualizarUbicacion(userId, coords.latitude, coords.longitude);
+        await publicarPosicionConductor(userId, posicion);
         if (vigente) useUbicacionConductor.getState().envioCorrecto();
       } catch (error) {
         console.warn("No se pudo transmitir la ubicación:", error);
@@ -68,9 +71,10 @@ export function useRastreoConductor(habilitado: boolean) {
         if (modo === "viaje") {
           const resultado = await iniciarRastreoSegundoPlano(userId);
           if (!vigente) return;
-          console.log("[GPS] segundo plano:", resultado);
-          if (resultado === "activo") return avisar(null);
-          limite = resultado === "sin_permiso_bg" ? "sin_permiso_bg" : "solo_primer_plano";
+          publicaEnSegundoPlano = resultado === "activo";
+          if (!publicaEnSegundoPlano) {
+            limite = resultado === "sin_permiso_bg" ? "sin_permiso_bg" : "solo_primer_plano";
+          }
         }
 
         const nueva = await Location.watchPositionAsync(
@@ -81,7 +85,6 @@ export function useRastreoConductor(habilitado: boolean) {
         // Si se canceló mientras se creaba, se retira para no dejar un watcher huérfano
         if (!vigente) return nueva.remove();
         suscripcion = nueva;
-        console.log("[GPS] watcher creado, modo:", modo);
         avisar(limite);
       } catch (error) {
         console.warn("No se pudo iniciar el GPS del conductor:", error);
@@ -108,10 +111,7 @@ export function useRastreoConductor(habilitado: boolean) {
       vigente = false;
       clearInterval(intervalo);
       app.remove();
-      if (suscripcion) {
-        suscripcion.remove();
-        console.log("[GPS] watcher retirado, modo:", modo);
-      }
+      suscripcion?.remove();
     };
   }, [modo, userId, intento]);
 }

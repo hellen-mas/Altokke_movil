@@ -27,6 +27,7 @@ export function MapaGoogle({
   const mapaRef = useRef<MapView>(null);
   const onErrorRef = useRef(onError);
   const ultimoEncuadre = useRef<PuntoMapa[]>([]);
+  const centroInicialAplicado = useRef<PuntoMapa | null>(null);
   const encuadreManual = useRef(false);
   const [mapaListo, setMapaListo] = useState(false);
   const [mapaCargado, setMapaCargado] = useState(false);
@@ -57,26 +58,33 @@ export function MapaGoogle({
 
   // Cuando hay origen y destino, se encuadra la ruta completa
   useEffect(() => {
+    if (!mapaListo || encuadreManual.current) return;
     if (!origen || !destino) {
       ultimoEncuadre.current = [];
+      const objetivo = origen ?? centro;
+      if (centroInicialAplicado.current || !origen) return;
+      centroInicialAplicado.current = objetivo;
+      mapaRef.current?.animateToRegion({
+        ...objetivo, latitudeDelta: ZOOM_INICIAL, longitudeDelta: ZOOM_INICIAL,
+      }, 400);
       return;
     }
-    if (!mapaListo || encuadreManual.current) return;
     const puntos = [origen, ...(ruta ?? []), destino];
     const anterior = ultimoEncuadre.current;
     if (puntos.length === anterior.length && puntos.every((punto, i) =>
       punto.latitude === anterior[i].latitude && punto.longitude === anterior[i].longitude
     )) return;
     ultimoEncuadre.current = puntos;
+    centroInicialAplicado.current = origen;
 
     mapaRef.current?.fitToCoordinates(puntos, {
       edgePadding: RELLENO_AJUSTE,
       animated: true,
     });
-  }, [mapaListo, origen, destino, ruta]);
+  }, [mapaListo, centro, origen, destino, ruta]);
 
   const centrarEnPasajero = () => {
-    encuadreManual.current = false;
+    encuadreManual.current = true;
     mapaRef.current?.animateToRegion(
       {
         ...posicionPasajero,
@@ -110,6 +118,12 @@ export function MapaGoogle({
         // Sube el logo del mapa y centra el contenido en la parte que sí se ve
         mapPadding={{ top: 0, left: 0, right: 0, bottom: margenMapa }}
         onPanDrag={() => { encuadreManual.current = true; }}
+        onRegionChange={(_region, detalles) => {
+          if (detalles?.isGesture) encuadreManual.current = true;
+        }}
+        onTouchMove={(evento) => {
+          if (evento.nativeEvent.touches.length > 1) encuadreManual.current = true;
+        }}
         scrollEnabled={interactivo}
         zoomEnabled={interactivo}
         rotateEnabled={false}
@@ -147,8 +161,8 @@ export function MapaGoogle({
         )}
 
         {/* Punto de recojo: permanece fijo */}
-        <Marker 
-          coordinate={origen ?? centro} 
+        {origen && <Marker
+          coordinate={origen}
           anchor={{ x: 0.5, y: 0.5 }}
           title="Punto de recojo"
         >
@@ -163,7 +177,7 @@ export function MapaGoogle({
               ]}
             />
           </View>
-        </Marker>
+        </Marker>}
 
         {/* Ubicación GPS actual del pasajero */}
         {ubicacionActual && (
@@ -202,10 +216,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#EAF0EC",
   },
 
-  mapa: {
-    width: "100%",
-    height: "100%",
-  },
+  mapa: StyleSheet.absoluteFill,
 
   halo: {
     width: 56,

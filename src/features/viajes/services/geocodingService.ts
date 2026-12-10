@@ -119,7 +119,7 @@ export async function obtenerDireccionInversa(lat: number, lon: number, signal?:
   const clave = `${lat},${lon}`;
   const cache = cacheInversa.leer(clave);
   if (cache) return cache;
-  const respaldo = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+  const respaldo = "Ubicación aproximada en el mapa";
   try {
     const { features } = objeto(await descargar(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}`, signal));
     const props = objeto(objeto(Array.isArray(features) ? features[0] : null).properties);
