@@ -869,6 +869,10 @@ export type Database = {
         };
         Returns: undefined;
       };
+      reportar_incidente: {
+        Args: { p_tipo: string; p_descripcion: string; p_viaje_id?: string | null }
+        Returns: Json
+      }
       obtener_motivo_expediente_kyc: { Args: Record<never, never>; Returns: string | null };
       reservar_otp_conductor: { Args: { p_telefono: string }; Returns: Json }
       cancelar_viaje_pasajero: {

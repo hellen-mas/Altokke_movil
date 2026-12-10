@@ -164,3 +164,25 @@ test("Edge Functions aíslan notificación de Openpay y validan secreto en cron 
   assert.match(uploadAvatar, /verificar_rate_limit/);
   assert.equal(uploadAvatar.includes("// @ts-nocheck"), false);
 });
+
+test("reportar_incidente conserva el contrato de esquema y no concede escritura directa de auditoría", () => {
+  const migracion = fs.readFileSync(
+    path.join(migrationsDir, "20261209000000_reportar_incidente_conductor.sql"),
+    "utf8",
+  );
+  const esquema = fs.readFileSync(path.join(root, "supabase", "schema.sql"), "utf8");
+  const funcion = extraerFuncion(migracion, "reportar_incidente");
+  assert.equal(funcion, extraerFuncion(esquema.replace(/\r\n/g, "\n"), "reportar_incidente"));
+  assert.match(funcion, /v_usuario_id UUID := auth\.uid\(\)/);
+  assert.match(funcion, /u\.rol = 'conductor'\s+AND u\.estado_cuenta = 'activo'\s+AND cp\.estado = 'aprobado'/);
+  assert.match(funcion, /WHERE id = p_viaje_id AND conductor_id = v_usuario_id/);
+  assert.match(funcion, /INSERT INTO public\.auditoria_logs \(usuario_id,[\s\S]*?VALUES \(\s*v_usuario_id,/);
+  assert.match(migracion, /FROM PUBLIC, anon, authenticated, service_role;/);
+  assert.match(migracion, /GRANT EXECUTE ON FUNCTION public\.reportar_incidente\(TEXT, TEXT, UUID\)\s+TO authenticated;/);
+  const pantalla = fs.readFileSync(
+    path.join(root, "src", "features", "soporte", "screens", "conductor", "reportar-incidente.tsx"),
+    "utf8",
+  );
+  assert.match(pantalla, /supabase\.rpc\("reportar_incidente"/);
+  assert.doesNotMatch(pantalla, /auditoria_logs/);
+});

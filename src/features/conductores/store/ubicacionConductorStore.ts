@@ -6,10 +6,11 @@ type Posicion = { latitude: number; longitude: number };
 
 type EstadoUbicacion = {
   posicion: Posicion | null;
+  horaPosicion: number;
   problema: ProblemaGps | null;
   /** Al cambiar, el rastreo se vuelve a crear */
   intento: number;
-  setPosicion: (posicion: Posicion) => void;
+  setPosicion: (posicion: Posicion, hora: number) => void;
   setProblema: (problema: ProblemaGps | null) => void;
   envioCorrecto: () => void;
   reintentar: () => void;
@@ -18,9 +19,11 @@ type EstadoUbicacion = {
 
 export const useUbicacionConductor = create<EstadoUbicacion>((set) => ({
   posicion: null,
+  horaPosicion: 0,
   problema: null,
   intento: 0,
-  setPosicion: (posicion) => set({ posicion }),
+  setPosicion: (posicion, hora) => set((estado) =>
+    hora > estado.horaPosicion ? { posicion, horaPosicion: hora } : estado),
   setProblema: (problema) => set({ problema }),
   // Un envío correcto solo borra los fallos de lectura o de envío, no los avisos de permisos
   envioCorrecto: () =>
@@ -28,5 +31,5 @@ export const useUbicacionConductor = create<EstadoUbicacion>((set) => ({
       estado.problema === "sin_envio" || estado.problema === "sin_gps" ? { problema: null } : estado
     ),
   reintentar: () => set((estado) => ({ intento: estado.intento + 1 })),
-  limpiar: () => set({ posicion: null, problema: null }),
+  limpiar: () => set({ posicion: null, horaPosicion: 0, problema: null }),
 }));

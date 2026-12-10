@@ -22,6 +22,24 @@ const CLAVE_CONDUCTOR_RASTREO = "@altokke:rastreo_conductor_id";
 
 let idConductorActivo: string | null = null;
 let operacionRastreo: Promise<unknown> = Promise.resolve();
+let envioGps: Promise<void> = Promise.resolve();
+let ultimaMuestraEnCola: { conductorId: string; hora: number } | null = null;
+
+export function publicarPosicionConductor(conductorId: string, posicion: Location.LocationObject) {
+  const { coords, timestamp } = posicion;
+  if (!Number.isFinite(timestamp) || Date.now() - timestamp > 30000 ||
+      ultimaMuestraEnCola?.conductorId === conductorId && timestamp <= ultimaMuestraEnCola.hora) {
+    return Promise.resolve();
+  }
+  const muestra = { conductorId, hora: timestamp };
+  ultimaMuestraEnCola = muestra;
+  const envio = envioGps.then(async () => {
+    if (ultimaMuestraEnCola !== muestra || Date.now() - timestamp > 30000) return;
+    await conductorService.actualizarUbicacion(conductorId, coords.latitude, coords.longitude);
+  });
+  envioGps = envio.catch(() => {});
+  return envio;
+}
 
 /**
  * Configura las referencias en memoria y persistencia para soportar Headless JS en Android.
@@ -55,16 +73,13 @@ if (!TaskManager.isTaskDefined(TAREA_RASTREO_GPS_CONDUCTOR)) {
 
     if (data) {
       const { locations } = data as { locations: Location.LocationObject[] };
-      const ultimaUbicacion = locations?.[locations.length - 1];
+      const ultimaUbicacion = locations?.reduce<Location.LocationObject | undefined>((ultima, muestra) =>
+        !ultima || muestra.timestamp > ultima.timestamp ? muestra : ultima, undefined);
       const conductorId = await resolverConductorActivo();
 
       if (ultimaUbicacion && conductorId) {
         try {
-          await conductorService.actualizarUbicacion(
-            conductorId,
-            ultimaUbicacion.coords.latitude,
-            ultimaUbicacion.coords.longitude
-          );
+          await publicarPosicionConductor(conductorId, ultimaUbicacion);
           useUbicacionConductor.getState().envioCorrecto();
         } catch (err) {
           console.warn("No se pudo transmitir ubicación GPS en segundo plano:", err);
